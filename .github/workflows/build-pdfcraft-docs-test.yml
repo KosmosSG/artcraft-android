@@ -1,0 +1,44 @@
+name: PDFCraft Docs Layout - Test APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build PDFCraft Docs variant
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x build.sh build-debug.sh 2>/dev/null || true
+          bash build.sh -pdfcraft -stable \
+            -appname="PDFCraft Docs" \
+            -packagename="com.artcraft.pdfcraftdocs" \
+            --noupdate
+
+      - name: Locate APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p test-apk
+          apk="$(find output -type f -name '*.apk' | head -n 1)"
+          test -n "$apk"
+          cp "$apk" "test-apk/pdfcraft-docs-test.apk"
+          sha256sum "test-apk/pdfcraft-docs-test.apk" | tee "test-apk/SHA256SUMS.txt"
+
+      - name: Upload test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdfcraft-docs-test
+          path: test-apk/
+          if-no-files-found: error

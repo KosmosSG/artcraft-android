@@ -1,6 +1,9 @@
 name: PDFCraft Docs Layout - Test APK
 
 on:
+  push:
+    branches:
+      - pdfcraft-honor-docs-layout-test
   workflow_dispatch:
 
 permissions:

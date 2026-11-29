@@ -196,17 +196,16 @@ pub fn artcraft_take_pc_txt2img_request() -> bool {
 ''')
 
     replace(host,
-'''        if self.ai_menu.show(ui, &mut self.inner.session) {
-            self.inner.sync_views();
-        }
-        self.inner.ui(ui, _frame);
+'''        self.inner.ui(ui, _frame);
+        self.shortcut_pad.show(ui.ctx(), &mut self.inner);
 ''',
 '''        self.inner.ui(ui, _frame);
+        self.shortcut_pad.show(ui.ctx(), &mut self.inner);
         if self.ai_menu.show(ui, &mut self.inner.session) {
             self.inner.sync_views();
         }
-        // Dispatch the legacy Pc action queue after the editor has processed the
-        // menu click. Text-to-Image itself is consumed by ai_menu.show() above,
+        // Dispatch the legacy Pc action queue after the editor and AI menu have
+        // processed the click. Text-to-Image is consumed by ai_menu.show() above,
         // so it cannot collide with the Stylus Wheel action (34).
         let pc_action = photocraft_ui_egui::menus::artcraft_take_pc_menu_action();
         match pc_action {

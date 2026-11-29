@@ -191,7 +191,7 @@ jobs:
           # EffectCraft top-left ArtCraft brand mark.
           LAUNCHER_ICON="tools/effectcraft/icon/artcraft-launcher-icon.png"
           test -s "$LAUNCHER_ICON"
-          test "$(sha256sum "$LAUNCHER_ICON" | cut -d' ' -f1)" = "51343ffb8a4303fcfe5b422d96bc40107918cbbb"
+          test "$(sha256sum "$LAUNCHER_ICON" | cut -d' ' -f1)" = "7b964522df335124bffa56213819951187c7fdb2e4fce3a337176cfab88c33ef"
           cp "$LAUNCHER_ICON" source/effectcraft/docs/brand/artcraft-mark.png
           cp "$LAUNCHER_ICON" source/effectcraft/EffectCraft.png
           test -s source/effectcraft/docs/brand/artcraft-mark.png

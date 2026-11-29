@@ -184,11 +184,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -s tools/approved-branding/assets/EffectCraft.png
-          # The builder reports the icon path relative to source/effectcraft. Stage the
-          # approved icon there so its relative_to(src) check succeeds deterministically.
-          cp tools/approved-branding/assets/EffectCraft.png source/effectcraft/EffectCraft.png
+          # Match the exact ArtCraft Launcher icon from the latest published
+          # stable launcher release (artcraft-launcher-v0.1.0-android.10).
+          # Use the same artwork for both the Android launcher icon and the
+          # EffectCraft top-left ArtCraft brand mark.
+          LAUNCHER_ICON="tools/effectcraft/icon/artcraft-launcher-icon.png"
+          test -s "$LAUNCHER_ICON"
+          test "$(sha256sum "$LAUNCHER_ICON" | cut -d' ' -f1)" = "51343ffb8a4303fcfe5b422d96bc40107918cbbb"
+          cp "$LAUNCHER_ICON" source/effectcraft/docs/brand/artcraft-mark.png
+          cp "$LAUNCHER_ICON" source/effectcraft/EffectCraft.png
+          test -s source/effectcraft/docs/brand/artcraft-mark.png
           test -s source/effectcraft/EffectCraft.png
+          test "$(sha256sum source/effectcraft/docs/brand/artcraft-mark.png | cut -d' ' -f1)" = "51343ffb8a4303fcfe5b422d96bc40107918cbbb"
+          test "$(sha256sum source/effectcraft/EffectCraft.png | cut -d' ' -f1)" = "51343ffb8a4303fcfe5b422d96bc40107918cbbb"
           bash build.sh -effectcraft \
             -packagename=com.artcraft.effectcraft.upstreamtest \
             -appicon=source/effectcraft/EffectCraft.png

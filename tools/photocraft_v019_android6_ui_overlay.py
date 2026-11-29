@@ -196,17 +196,18 @@ pub fn artcraft_take_pc_txt2img_request() -> bool {
 ''')
 
     replace(host,
-'''        self.inner.ui(ui, _frame);
+'''        if self.ai_menu.show(ui, &mut self.inner.session) {
+            self.inner.sync_views();
+        }
+        self.inner.ui(ui, _frame);
 ''',
 '''        self.inner.ui(ui, _frame);
-        // Text-to-Image uses its own one-shot signal, separate from numeric Pc
-        // menu actions. Open the existing consent-gated dialog on the UI frame.
-        if photocraft_ui_egui::menus::artcraft_take_pc_txt2img_request() {
-            self.ai_menu.open_from_pc(5);
+        if self.ai_menu.show(ui, &mut self.inner.session) {
+            self.inner.sync_views();
         }
-        // Dispatch the legacy Pc action queue. Text-to-Image is intentionally
-        // handled by its dedicated request flag in the final Pc menu, so it
-        // cannot collide with the Stylus Wheel action (34).
+        // Dispatch the legacy Pc action queue after the editor has processed the
+        // menu click. Text-to-Image itself is consumed by ai_menu.show() above,
+        // so it cannot collide with the Stylus Wheel action (34).
         let pc_action = photocraft_ui_egui::menus::artcraft_take_pc_menu_action();
         match pc_action {
             1 => {
@@ -242,6 +243,8 @@ pub fn artcraft_take_pc_txt2img_request() -> bool {
         }
     ''')
     # The action queue is consumed exactly once by the dispatch block above.
+    # Text-to-Image is consumed by AndroidAiMenu::show(), which now runs after
+    # inner.ui so the clicked Pc-menu request opens the panel in the same frame.
     # Validate that staged shape directly; do not rewrite it a second time.
     h=host.read_text(encoding="utf-8")
     if h.count("let pc_action = photocraft_ui_egui::menus::artcraft_take_pc_menu_action();") != 1:

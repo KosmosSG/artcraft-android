@@ -198,7 +198,7 @@ jobs:
           test -s source/effectcraft/EffectCraft.png
           test "$(sha256sum source/effectcraft/docs/brand/artcraft-mark.png | cut -d' ' -f1)" = "7b964522df335124bffa56213819951187c7fdb2e4fce3a337176cfab88c33ef"
           test "$(sha256sum source/effectcraft/EffectCraft.png | cut -d' ' -f1)" = "7b964522df335124bffa56213819951187c7fdb2e4fce3a337176cfab88c33ef"
-          bash build.sh -effectcraft \
+          echo "DEBUG: workspace=$(pwd)"\n          test -f build.sh\n          test -f lib/build-common.sh\n          bash -x build.sh -effectcraft \
             -packagename=com.artcraft.effectcraft.upstreamtest \
             -appicon=source/effectcraft/EffectCraft.png
           APK="$(find output -maxdepth 1 -type f -name 'effectcraft-0.25.1.apk' -print -quit)"

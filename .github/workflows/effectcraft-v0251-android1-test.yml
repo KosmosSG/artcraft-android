@@ -11,7 +11,7 @@ on:
       - .github/workflows/effectcraft-v0251-android1-test.yml
       - tools/effectcraft/upstream-lock.json
       - tools/effectcraft/verify_upstream.py
-      - tools/effectcraft/prepare_candidate.py
+      - tools/effectcraft/prepare_candidate.py\n      - tools/effectcraft/icon/artcraft-launcher-icon.png
 
 permissions:
   contents: read
@@ -51,6 +51,7 @@ jobs:
           ACTUAL="$(git diff --name-only "$BASELINE" HEAD | sort)"
           EXPECTED="$(printf '%s\n' \
             .github/workflows/effectcraft-v0251-android1-test.yml \
+            tools/effectcraft/icon/artcraft-launcher-icon.png \
             tools/effectcraft/upstream-lock.json \
             tools/effectcraft/verify_upstream.py \
             tools/effectcraft/prepare_candidate.py | sort)"

@@ -23,11 +23,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          chmod +x build.sh build-debug.sh 2>/dev/null || true
-          bash build.sh -pdfcraft -stable \
+          chmod +x build.sh
+          bash build.sh -pdfcraft \
             -appname="PDFCraft Docs" \
-            -packagename="com.artcraft.pdfcraftdocs" \
-            --noupdate
+            -packagename="com.artcraft.pdfcraftdocs"
 
       - name: Locate APK
         shell: bash

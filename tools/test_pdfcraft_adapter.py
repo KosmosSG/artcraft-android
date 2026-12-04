@@ -347,5 +347,5 @@ if tomllib.loads((dst / "Cargo.toml").read_text())["workspace"]["package"]["vers
     assert tools_ui.count("Stack::new().fill().scroll(Scroll::vertical()).show(ui, |ui, _| all_tools_body(app, ui));") == 1
     assert "pdfcraft_tools_scroll_area" not in tools_ui
     assert "egui::ScrollArea" not in tools_ui and "egui::ScrollArea" not in all_tools_ui
-    assert 'Panel::new(tl!("All tools"))' in all_tools_ui
+    assert 'Panel::new(tl!("All tools").to_owned())' in all_tools_ui
 print('PASS: embedded Python syntax, guarded patches, idempotence, Android generator, identity/version and Help bridge')

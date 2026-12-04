@@ -54,12 +54,13 @@ jobs:
           '''
           arboard_new = '''[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
           # Help ▸ Check for updates and Android's platform clipboard bridge.
-          craft = { workspace = true, features = ["update", "platform-clipboard-system", "dialogs"] }
+          craft = { workspace = true, features = ["update", "dialogs"] }
           # Control-channel tokens.
           getrandom = "0.4"
 
           [target.'cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))'.dependencies]
-          # Create ▸ Clipboard (desktop image clipboard).
+          # Desktop system clipboard; excluded from Android, which uses platform-clipboard.
+          craft = { workspace = true, features = ["platform-clipboard-system"] }
           arboard = { version = "3.6", default-features = false, features = ["image-data"] }
           '''
           if eframe_old not in text:
@@ -68,7 +69,7 @@ jobs:
               raise SystemExit("Expected arboard target dependency block changed; refusing an unsafe patch.")
           text = text.replace(eframe_old, eframe_new, 1).replace(arboard_old, arboard_new, 1)
           manifest.write_text(text)
-          print("Disabled desktop-only arboard/egui clipboard integration for Android.")
+          print("Disabled desktop-only arboard/egui system clipboard integration for Android.")
           PY
 
       - name: Build PDFCraft Docs variant

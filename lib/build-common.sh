@@ -2817,7 +2817,7 @@ impl eframe::App for AndroidShell {{
         # Official PDFCraft v0.20.0's eframe App::on_exit now expects an
         # optional Glow context even when the Android renderer is WGPU.
         # Keep the v0.19 lifecycle signature untouched for the published baseline.
-        if tomllib.loads((src / "Cargo.toml").read_text())["workspace"]["package"]["version"] in ("0.20.0", "0.21.1", "0.22.0"):
+        if tomllib.loads((src / "Cargo.toml").read_text())["workspace"]["package"]["version"] in ("0.20.0", "0.21.1", "0.22.0", "0.23.2"):
             old_signature = "    fn on_exit(&mut self) {\n"
             if shell.count(old_signature) != 1:
                 raise SystemExit("PDFCraft v0.20 on_exit signature anchor changed")

@@ -75,7 +75,47 @@ jobs:
               raise SystemExit("Expected arboard target dependency block changed; refusing an unsafe patch.")
           text = text.replace(eframe_old, eframe_new, 1).replace(arboard_old, arboard_new, 1)
           manifest.write_text(text)
-          print("Disabled desktop-only arboard/egui system clipboard integration for Android.")
+
+          # Android has no craft-libs SystemClipboard backend. Use the in-memory clipboard
+          # for internal copy/paste, while desktop builds retain the OS clipboard.
+          app = Path("source/pdfcraft/crates/ui-egui/src/app.rs")
+          app_text = app.read_text()
+          old_clipboard = '            let clipboard = Clipboard::new(craft::platform::clipboard::SystemClipboard::new());'
+          new_clipboard = '''            #[cfg(target_os = "android")]
+                      let clipboard = Clipboard::new(craft::platform::clipboard::MemoryClipboard::default());
+                      #[cfg(not(target_os = "android"))]
+                      let clipboard = Clipboard::new(craft::platform::clipboard::SystemClipboard::new());'''
+          if app_text.count(old_clipboard) != 1:
+              raise SystemExit("Expected one AppServices::system clipboard initializer; refusing an unsafe patch.")
+          app.write_text(app_text.replace(old_clipboard, new_clipboard, 1))
+
+          # Android cannot publish copied files to an OS clipboard through this backend.
+          # Keep the desktop implementation and give Android a clear Save Image As fallback.
+          image_pick = Path("source/pdfcraft/crates/ui-egui/src/canvas/image_pick.rs")
+          pick_text = image_pick.read_text()
+          old_method = '''    #[cfg(not(target_arch = "wasm32"))]
+          fn put_file_on_clipboard(&mut self, name: &str, bytes: &[u8]) -> Result<(), String> {
+              let dir = clipboard_dir().ok_or("there is no folder for the copied file")?;
+              let path = write_clipboard_file(&dir, name, bytes)?;
+              // PLAN: assumed PdfCraftApp.clipboard: craft::platform::clipboard::Clipboard (pdf-hub-w1, the services given to with_host)
+              self.clipboard.write(&[Flavor::files(&[path])]).map(|_| ()).map_err(|e| e.to_string())
+          }'''
+          new_method = '''    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
+          fn put_file_on_clipboard(&mut self, name: &str, bytes: &[u8]) -> Result<(), String> {
+              let dir = clipboard_dir().ok_or("there is no folder for the copied file")?;
+              let path = write_clipboard_file(&dir, name, bytes)?;
+              // PLAN: assumed PdfCraftApp.clipboard: craft::platform::clipboard::Clipboard (pdf-hub-w1, the services given to with_host)
+              self.clipboard.write(&[Flavor::files(&[path])]).map(|_| ()).map_err(|e| e.to_string())
+          }
+
+          #[cfg(all(not(target_arch = "wasm32"), target_os = "android"))]
+          fn put_file_on_clipboard(&mut self, _name: &str, _bytes: &[u8]) -> Result<(), String> {
+              Err("Android cannot copy files to the system clipboard yet; use Save Image As".to_string())
+          }'''
+          if old_method not in pick_text:
+              raise SystemExit("Expected desktop file-clipboard method changed; refusing an unsafe patch.")
+          image_pick.write_text(pick_text.replace(old_method, new_method, 1))
+          print("Patched Android clipboard to use MemoryClipboard and disabled unsupported file clipboard export.")
           PY
 
       - name: Build PDFCraft Docs variant

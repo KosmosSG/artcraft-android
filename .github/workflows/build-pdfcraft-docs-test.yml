@@ -31,6 +31,12 @@ jobs:
           set -euo pipefail
           mkdir -p source
           git clone --depth 1 https://github.com/storytold/pdfcraft.git source/pdfcraft
+          # PDFCraft pins an older winit fork; its egui revision requires the newer
+          # Storytold winit API (IME reset events). Keep the pinned compatible revision,
+          # then build-common.sh overlays this repo's Android mouse/scroll backend.
+          rm -rf source/pdfcraft/vendor/winit
+          git clone https://github.com/storytold/winit.git source/pdfcraft/vendor/winit
+          git -C source/pdfcraft/vendor/winit checkout a517b3846ee8457d84ee4975110bfda6797c44dc
           python3 - <<'PY'
           from pathlib import Path
           import sys

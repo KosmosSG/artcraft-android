@@ -187,11 +187,15 @@ with tempfile.TemporaryDirectory() as folder:
         assert 'PDFCRAFT_ANDROID_PC_APPEARANCE' in menu
         assert 'ui.menu_button("Appearance", |ui|' in menu
         assert 'self.set_theme_preference(preference)' in menu
-    comments_input = (dst / 'crates/ui-egui/src/tools/comments/input.rs').read_text()
-    comments_state = (dst / 'crates/ui-egui/src/tools/comments/state.rs').read_text()
+    comments_input_path = dst / 'crates/ui-egui/src/tools/comments/input.rs'
+    comments_state_path = dst / 'crates/ui-egui/src/tools/comments/state.rs'
+    comments_input = comments_input_path.read_text() if comments_input_path.is_file() else ''
+    comments_state = comments_state_path.read_text() if comments_state_path.is_file() else ''
     if tomllib.loads((dst / 'Cargo.toml').read_text())['workspace']['package']['version'] == '0.23.2':
-        # Legacy pressure and draw-sampling anchors are intentionally not
-        # injected into the new upstream craft::review annotation model.
+        # v0.23.2 moved comment interaction into tool/bridge/composer modules;
+        # the legacy input.rs file is gone. Do not inject old pressure hooks.
+        assert not comments_input_path.exists()
+        assert comments_state_path.is_file()
         assert 'PDFCRAFT_ANDROID_INK_PRESSURE_CAPTURE' not in comments_input
         assert 'PDFCRAFT_ANDROID_INK_PRESSURE_STATE' not in comments_state
         assert 'PDFCRAFT_ANDROID_INK_PRESSURE_COMMIT' not in comments_input

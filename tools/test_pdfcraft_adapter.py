@@ -141,25 +141,37 @@ with tempfile.TemporaryDirectory() as folder:
     menu = (dst / 'crates/ui-egui/src/menus.rs').read_text()
     canvas = (dst / 'crates/ui-egui/src/canvas.rs').read_text()
     app = (dst / 'crates/ui-egui/src/app.rs').read_text()
-    assert 'PDFCRAFT_ANDROID_SELECT_TOUCH_NOT_SCROLL' in canvas
-    assert 'PDFCRAFT_ANDROID_BARE_TOOL_KEYS' in app
-    keys = (dst / 'crates/ui-egui/src/app/keys.rs').read_text()
-    prompt = (dst / 'crates/ui-egui/src/dialogs/prompts.rs').read_text()
-    assert 'ARTCRAFT_ANDROID_DCS' in prompt
-    assert 'PDFCRAFT_ANDROID_DCS_MODAL_FALLBACK' in prompt
-    assert 'egui::ImeEvent::Commit(text)' in prompt
-    assert 'PDFCRAFT_ANDROID_REPEAT_VH' in keys
-    assert 'PDFCRAFT_ANDROID_VH_EVENT_FALLBACK' in keys
-    assert 'event::WindowEvent::PanGesture' in (root/'tools/pdfcraft/android_input_patch.py').read_text()
-    assert 'ARTCRAFT_ANDROID_REPEAT_TOOL_KEYS' in keys
-    assert 'pdfcraft-touch-select-hint' not in canvas
-    assert 'Touch: swipe to scroll' not in canvas
-    assert 'PDFCRAFT_ANDROID_TOUCH_HINT_REMOVED' in (root / 'tools/pdfcraft/android_interaction_patch.py').read_text()
-    # Android.8 deliberately removes the duplicate H/V command consumer.
-    # Native PdfCraftApp::tool_keys remains the sole shortcut dispatcher.
-    assert 'self.android_bare_tool_keys(ctx);' not in app
-    assert 'ARTCRAFT_ANDROID_REPEAT_KEYS' in app
-    assert 'QuickTool::Hand' in app and 'Key::H' in app and 'QuickTool::Select' in app
+    version = tomllib.loads((dst / 'Cargo.toml').read_text())['workspace']['package']['version']
+    if version == '0.23.2':
+        # PageView in craft-ui owns the canvas press; no legacy egui ScrollArea
+        # exists. Gesture translation stays in the isolated Android winit adapter.
+        assert 'PageView::new(tl!("Pages")' in canvas and '.navigation(navigation)' in canvas
+        assert 'egui::ScrollArea' not in canvas and 'DragScroll::' not in canvas
+        gesture = (root/'tools/pdfcraft/android_input_patch.py').read_text()
+        onefinger = (root/'tools/pdfcraft/android_onefinger_patch.py').read_text()
+        trackpad = (root/'tools/pdfcraft/android_trackpad_patch.py').read_text()
+        assert 'WindowEvent::PanGesture' in gesture
+        assert 'PdfTouchMode::SinglePan' in onefinger and 'PdfTouchMode::SingleSelect' in onefinger
+        assert 'PDFCRAFT_ANDROID_TRACKPAD_SCROLL_LOCK' in trackpad
+    else:
+        assert 'PDFCRAFT_ANDROID_SELECT_TOUCH_NOT_SCROLL' in canvas
+        assert 'PDFCRAFT_ANDROID_BARE_TOOL_KEYS' in app
+        keys = (dst / 'crates/ui-egui/src/app/keys.rs').read_text()
+        prompt = (dst / 'crates/ui-egui/src/dialogs/prompts.rs').read_text()
+        assert 'ARTCRAFT_ANDROID_DCS' in prompt
+        assert 'PDFCRAFT_ANDROID_DCS_MODAL_FALLBACK' in prompt
+        assert 'egui::ImeEvent::Commit(text)' in prompt
+        assert 'PDFCRAFT_ANDROID_REPEAT_VH' in keys
+        assert 'PDFCRAFT_ANDROID_VH_EVENT_FALLBACK' in keys
+        assert 'event::WindowEvent::PanGesture' in (root/'tools/pdfcraft/android_input_patch.py').read_text()
+        assert 'ARTCRAFT_ANDROID_REPEAT_TOOL_KEYS' in keys
+        assert 'pdfcraft-touch-select-hint' not in canvas
+        assert 'Touch: swipe to scroll' not in canvas
+        assert 'PDFCRAFT_ANDROID_TOUCH_HINT_REMOVED' in (root / 'tools/pdfcraft/android_interaction_patch.py').read_text()
+        # Android.8 deliberately removes the duplicate H/V command consumer.
+        assert 'self.android_bare_tool_keys(ctx);' not in app
+        assert 'ARTCRAFT_ANDROID_REPEAT_KEYS' in app
+        assert 'QuickTool::Hand' in app and 'Key::H' in app and 'QuickTool::Select' in app
     if tomllib.loads((dst / 'Cargo.toml').read_text())['workspace']['package']['version'] == '0.23.2':
         commands = (dst / 'crates/ui-egui/src/commands.rs').read_text()
         assert 'PDFCRAFT_ANDROID_V0232_MENU' in menu

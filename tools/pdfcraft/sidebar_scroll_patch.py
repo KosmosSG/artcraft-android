@@ -35,7 +35,7 @@ def apply(src: Path):
         assert "use craft::ui::layout_components::Stack;" in tools
         assert "Scroll::vertical()" in tools
         assert "egui::ScrollArea::vertical()" not in tools
-        assert ".show(ui, |ui, cx|" in expanded and 'Panel::new(tl!("All tools"))' in expanded
+        assert ".show(ui, |ui, cx|" in expanded and 'Panel::new(tl!("All tools").to_owned())' in expanded
         assert "egui::ScrollArea" not in expanded
         print("PASS: v0.23.2 tools sidebar uses the pinned craft-ui Stack/Panel scroll owners; legacy egui ScrollArea patch correctly omitted")
         return

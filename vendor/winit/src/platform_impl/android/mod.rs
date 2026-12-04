@@ -1295,6 +1295,12 @@ impl Window {
         String::new()
     }
 
+    // Android IME composition is managed by the platform input connection.
+    // These winit reset hooks are intentionally no-ops on this backend.
+    pub fn reset_ime(&self) {}
+
+    pub fn reset_ime_with_request(&self, _request_id: u64) {}
+
     pub fn reset_dead_keys(&self) {}
 }
 

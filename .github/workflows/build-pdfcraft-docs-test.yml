@@ -41,6 +41,24 @@ jobs:
           from pathlib import Path
           import sys
 
+          # The suite Android backend predates winit's new IME-reset hooks.
+          # Android owns composition through its input connection, so these hooks
+          # are intentionally no-ops on this backend. build-common.sh overlays
+          # this patched suite backend into the isolated PDFCraft checkout.
+          android_backend = Path("vendor/winit/src/platform_impl/android/mod.rs")
+          backend_text = android_backend.read_text()
+          old_reset = "    pub fn reset_dead_keys(&self) {}"
+          new_reset = """    pub fn reset_ime(&self) {}
+
+          pub fn reset_ime_with_request(&self, _request_id: u64) {}
+
+          pub fn reset_dead_keys(&self) {}"""
+          if old_reset not in backend_text:
+              raise SystemExit("Expected Android winit reset_dead_keys hook changed; refusing an unsafe patch.")
+          if "pub fn reset_ime_with_request" not in backend_text:
+              backend_text = backend_text.replace(old_reset, new_reset, 1)
+              android_backend.write_text(backend_text)
+
           manifest = Path("source/pdfcraft/crates/ui-egui/Cargo.toml")
           text = manifest.read_text()
 

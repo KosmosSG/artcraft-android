@@ -25,6 +25,52 @@ jobs:
           set -euo pipefail
           rustup target add aarch64-linux-android
 
+      - name: Prepare Android-compatible PDFCraft dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p source
+          git clone --depth 1 https://github.com/storytold/pdfcraft.git source/pdfcraft
+          python3 - <<'PY'
+          from pathlib import Path
+          import sys
+
+          manifest = Path("source/pdfcraft/crates/ui-egui/Cargo.toml")
+          text = manifest.read_text()
+
+          # PDFCraft's desktop clipboard feature pulls arboard into the Android build.
+          # Android uses the Craft platform clipboard bridge instead.
+          eframe_old = 'eframe = { workspace = true, features = ["default_fonts", "wgpu", "glow", "accesskit", "persistence", "links", "clipboard"] }'
+          eframe_new = 'eframe = { workspace = true, features = ["default_fonts", "wgpu", "glow", "accesskit", "persistence", "links"] }'
+          arboard_old = '''[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+          # Help ▸ Check for updates: the facade's update crate builds only natively. The file service and the save flow
+          # (`dialogs`) sit on rfd's blocking panels and threads, so they are native too; the web saves through the
+          # platform's BrowserFiles (`editing/save.rs`).
+          craft = { workspace = true, features = ["update", "platform-clipboard-system", "dialogs"] }
+          # Control-channel tokens.
+          getrandom = "0.4"
+          # Create ▸ Clipboard (images; already in the tree through egui-winit).
+          arboard = { version = "3.6", default-features = false, features = ["image-data"] }
+          '''
+          arboard_new = '''[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+          # Help ▸ Check for updates and Android's platform clipboard bridge.
+          craft = { workspace = true, features = ["update", "platform-clipboard-system", "dialogs"] }
+          # Control-channel tokens.
+          getrandom = "0.4"
+
+          [target.'cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))'.dependencies]
+          # Create ▸ Clipboard (desktop image clipboard).
+          arboard = { version = "3.6", default-features = false, features = ["image-data"] }
+          '''
+          if eframe_old not in text:
+              raise SystemExit("Expected eframe feature declaration changed; refusing an unsafe patch.")
+          if arboard_old not in text:
+              raise SystemExit("Expected arboard target dependency block changed; refusing an unsafe patch.")
+          text = text.replace(eframe_old, eframe_new, 1).replace(arboard_old, arboard_new, 1)
+          manifest.write_text(text)
+          print("Disabled desktop-only arboard/egui clipboard integration for Android.")
+          PY
+
       - name: Build PDFCraft Docs variant
         shell: bash
         run: |

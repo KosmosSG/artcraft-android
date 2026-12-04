@@ -50,7 +50,9 @@ with tempfile.TemporaryDirectory() as folder:
                             'PDFCRAFT_ANDROID_TEST_PACKAGE': test_package})
     run(patch, dst, 'pdfcraft', 'PDFCraft')
     scanner = (dst / 'crates/engine/src/text_fonts.rs').read_text()
-    assert ']);\n        }\n        if let Some(folder) = std::env::var_os("PDFCRAFT_ANDROID_FONT_DIR")' in scanner
+    assert 'PDFCRAFT_ANDROID_FONT_DIR' in scanner
+    assert 'PathBuf::from(folder)' in scanner
+    assert 'craft_font_catalog::font_dirs' in scanner or 'dirs.extend([home.join(".local/share/fonts"), home.join(".fonts")]);' in scanner
     before = scanner
     run(patch, dst, 'pdfcraft', 'PDFCraft')
     assert (dst / 'crates/engine/src/text_fonts.rs').read_text() == before

@@ -20,11 +20,11 @@ assert 'assets/pdfcraft/approved-icon.webp' not in workflow, 'candidate still ov
 # winit overlay; a skipped guard compiled but failed at egui-winit previously.
 assert '"\u0024{PDFCRAFT_REF:-}" == "v0.19.0"' in script
 assert '"\u0024{PDFCRAFT_REF:-}" == "v0.20.0"' in script, 'v0.19 IME winit overlay was skipped by builder'
-assert '"\u0024{PDFCRAFT_REF:-}" == "v0.22.0"' in script, 'v0.22 IME winit overlay was skipped by builder'
+assert '"\u0024{PDFCRAFT_REF:-}" == "v0.22.0"' in script and '"\u0024{PDFCRAFT_REF:-}" == "v0.23.2"' in script, 'v0.22/v0.23.2 IME winit overlay was skipped by builder'
 compat = (root / 'tools/pdfcraft/winit_v015_compat.py').read_text()
-assert '"0.22.0"' in compat and '"0.21.1", "0.22.0"' in compat, 'v0.22 winit/egui immutable pins are not audited'
+assert '"0.23.2"' in compat and "0dfcec0eb62fda5904137a63a6dd0c3d83295f45" in compat and "f5025284445ea19c35f746d96fc0b75468b3f560" in compat, 'v0.23.2 winit/egui immutable pins are not audited'
 arboard_guard = script.split('Official PDFCraft v0.17.0/v0.18.0 can resolve arboard', 1)[1].split('say 5 \"Preparing a builder-owned signing key', 1)[0]
-assert '"v0.22.0"' in arboard_guard, 'v0.22 Android arboard compatibility guard missing'
+assert '"v0.22.0"' in arboard_guard and '"v0.23.2"' in arboard_guard, 'v0.22/v0.23.2 Android arboard compatibility guard missing'
 
 
 blocks = re.findall(r"<<'PY'\n(.*?)\nPY", script, re.S)
@@ -35,7 +35,7 @@ for block in blocks:
 with tempfile.TemporaryDirectory() as folder:
     dst = Path(folder) / 'source'
     shutil.copytree(source, dst, ignore=shutil.ignore_patterns('.git', 'target'))
-    test_package = os.environ.get('PDFCRAFT_ANDROID_TEST_PACKAGE', 'com.artcraft.pdfcraft.v0220test1')
+    test_package = os.environ.get('PDFCRAFT_ANDROID_TEST_PACKAGE', 'com.artcraft.pdfcraft.v0232test1')
     # Rebuild the exact original Pc raster artwork used by protected Android.10.
     subprocess.run([sys.executable, str(root / 'tools/pdfcraft/pc_brand.py')], check=True)
     approved_icon = root / 'tools' / 'approved-branding' / 'assets' / 'PDFCraft.png'
@@ -46,7 +46,7 @@ with tempfile.TemporaryDirectory() as folder:
     def run(code, *args):
         subprocess.run([sys.executable, '-c', code, *map(str, args)], check=True,
                        env={**os.environ,
-                            'PDFCRAFT_ANDROID_VERSION_NAME': os.environ.get('PDFCRAFT_ANDROID_VERSION_NAME', '0.22.0-android.1'),
+                            'PDFCRAFT_ANDROID_VERSION_NAME': os.environ.get('PDFCRAFT_ANDROID_VERSION_NAME', '0.23.2-android.1'),
                             'PDFCRAFT_ANDROID_TEST_PACKAGE': test_package})
     run(patch, dst, 'pdfcraft', 'PDFCraft')
     scanner = (dst / 'crates/engine/src/text_fonts.rs').read_text()
@@ -57,7 +57,7 @@ with tempfile.TemporaryDirectory() as folder:
     run(generator, root, dst, 'pdfcraft', 'PDFCraft', '35', 'PDFCraft', test_package, str(approved_icon))
     android = dst / 'apps/pdfcraft-android'
     cargo = tomllib.loads((android / 'Cargo.toml').read_text())
-    assert cargo['package']['version'] == os.environ.get('PDFCRAFT_ANDROID_VERSION_NAME', '0.22.0-android.1')
+    assert cargo['package']['version'] == os.environ.get('PDFCRAFT_ANDROID_VERSION_NAME', '0.23.2-android.1')
     assert cargo['dependencies']['egui-winit']['path'] == '../../vendor/egui-winit'
     assert cargo['dependencies']['sha2'] == '0.10'
     assert cargo['package']['metadata']['android']['assets'] == 'ocr-assets'
@@ -74,7 +74,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert 'jni_str!("pdfFinishNativeLoop")' in native
     assert native.count('finish_pdfcraft_android_activity(') == 2
     on_exit_signature = ('fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>)'
-                         if tomllib.loads((dst / 'Cargo.toml').read_text())['workspace']['package']['version'] in ('0.20.0', '0.21.1', '0.22.0')
+                         if tomllib.loads((dst / 'Cargo.toml').read_text())['workspace']['package']['version'] in ('0.20.0', '0.21.1', '0.22.0', '0.23.2')
                          else 'fn on_exit(&mut self)')
     assert on_exit_signature in native
     assert native.index(on_exit_signature) < native.index('let result = eframe::run_native(')

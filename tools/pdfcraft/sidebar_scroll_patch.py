@@ -35,7 +35,7 @@ def apply(src: Path):
         assert "use craft::ui::layout_components::Stack;" in tools
         assert "Scroll::vertical()" in tools
         assert "egui::ScrollArea::vertical()" not in tools
-        assert ".show(ui, |ui, cx|" in expanded and "Panel::new(tl!(\\"All tools\\"))" in expanded
+        assert ".show(ui, |ui, cx|" in expanded and 'Panel::new(tl!("All tools"))' in expanded
         assert "egui::ScrollArea" not in expanded
         print("PASS: v0.23.2 tools sidebar uses the pinned craft-ui Stack/Panel scroll owners; legacy egui ScrollArea patch correctly omitted")
         return
@@ -53,7 +53,7 @@ def apply(src: Path):
             continue
         old = "egui::ScrollArea::vertical().auto_shrink([false, false])"
         assert content.count(old) == expected, f"{relative}: upstream sidebar changed"
-        content = content.replace(old, "pdfcraft_tools_scroll_area().auto_shrink([false, false])") + "\\n" + HELPER
+        content = content.replace(old, "pdfcraft_tools_scroll_area().auto_shrink([false, false])") + "\n" + HELPER
         path.write_text(content)
 
 

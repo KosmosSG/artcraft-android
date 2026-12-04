@@ -160,10 +160,21 @@ with tempfile.TemporaryDirectory() as folder:
     assert 'self.android_bare_tool_keys(ctx);' not in app
     assert 'ARTCRAFT_ANDROID_REPEAT_KEYS' in app
     assert 'QuickTool::Hand' in app and 'Key::H' in app and 'QuickTool::Select' in app
-    assert 'ARTCRAFT_ANDROID_TOOLS_VISIBLE' in menu
-    assert 'PDFCRAFT_ANDROID_PC_APPEARANCE' in menu
-    assert 'ui.menu_button("Appearance", |ui|' in menu
-    assert 'self.set_theme_preference(preference)' in menu
+    if tomllib.loads((dst / 'Cargo.toml').read_text())['workspace']['package']['version'] == '0.23.2':
+        commands = (dst / 'crates/ui-egui/src/commands.rs').read_text()
+        assert 'PDFCRAFT_ANDROID_V0232_MENU' in menu
+        assert 'PDFCRAFT_ANDROID_PC_APPEARANCE' in menu
+        assert 'PDFCRAFT_ANDROID_DECKCRAFT_APP_UPDATES' in menu
+        assert 'pub(crate) const ANDROID_TOOLS: &str = "view.android_tools";' in menu
+        assert 'view.push(self.menu_item(ANDROID_TOOLS, None, mac));' in menu
+        assert 'crate::menus::ANDROID_TOOLS => crate::menus::toggle_android_tools_visible()' in commands
+        assert 'pub(crate) fn toggle_android_tools_visible()' in menu
+        assert 'pub fn android_wheel_action(&mut self, ctx: &egui::Context' in commands
+    else:
+        assert 'ARTCRAFT_ANDROID_TOOLS_VISIBLE' in menu
+        assert 'PDFCRAFT_ANDROID_PC_APPEARANCE' in menu
+        assert 'ui.menu_button("Appearance", |ui|' in menu
+        assert 'self.set_theme_preference(preference)' in menu
     assert 'PDFCRAFT_ANDROID_INK_PRESSURE_CAPTURE' in (dst / 'crates/ui-egui/src/tools/comments/input.rs').read_text()
     assert 'PDFCRAFT_ANDROID_INK_PRESSURE_STATE' in (dst / 'crates/ui-egui/src/tools/comments/state.rs').read_text()
     assert 'PDFCRAFT_ANDROID_INK_PRESSURE_COMMIT' in (dst / 'crates/ui-egui/src/tools/comments/input.rs').read_text()
@@ -171,7 +182,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert 'PDFCRAFT_ANDROID_HONOR_FINGER_MOUSE' in (root / 'tools/pdfcraft/android_trackpad_patch.py').read_text()
     assert 'pub fn android_tools_visible(&self) -> bool' in menu
     assert 'pub fn set_android_tools_visible(&self, visible: bool)' in menu
-    assert 'view.push(self.menu_item(ANDROID_TOOLS, None, false))' in menu
+    assert 'view.push(self.menu_item(ANDROID_TOOLS, None, false))' in menu or 'view.push(self.menu_item(ANDROID_TOOLS, None, mac))' in menu
     assert 'PDFCRAFT_ANDROID_HELP_REQUEST' in menu
     assert 'PDFCRAFT_ANDROID_ICON_MENU' in menu
     assert 'crate::android_approved_brand::paint(ui.ctx(), ui.painter(), rect.shrink(2.0))' in menu
@@ -200,7 +211,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert 'PDFCRAFT_ANDROID_TRACKPAD_SCROLL_LOCK' in (root / 'tools/pdfcraft/android_trackpad_patch.py').read_text()
     assert 'PDFCRAFT_ANDROID_TRACKPAD_PHASED_SCROLL' in (root / 'tools/pdfcraft/android_trackpad_patch.py').read_text()
     assert 'PDFCRAFT_ANDROID4_TRACKPAD_NO_BUTTON_NO_CLICK' in (root / 'tools/pdfcraft/android_trackpad_patch.py').read_text()
-    assert 'ANDROID_TOOLS => Some(ARTCRAFT_ANDROID_TOOLS_VISIBLE.load(' in menu
+    assert 'ANDROID_TOOLS => Some(ARTCRAFT_ANDROID_TOOLS_VISIBLE.load(' in menu or 'crate::menus::ANDROID_TOOLS => crate::menus::toggle_android_tools_visible()' in (dst / 'crates/ui-egui/src/commands.rs').read_text()
     # The optional View toolbar and the separately approved stable Help dialog
     # are different interfaces. The Help dialog legitimately retains fonts_open.
     assert 'pub fn handle_menu(&mut self, action: u8)' in mobile

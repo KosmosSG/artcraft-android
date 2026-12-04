@@ -312,13 +312,33 @@ if app == "pdfcraft":
     # PDFCraft's *own embeddability validator* discover imported/shared TTF/OTF faces.
     # It does not alter how PDF fonts are embedded or how existing documents render.
     scanner = src / "crates/engine/src/text_fonts.rs"
-    needle = '            dirs.extend([home.join(".local/share/fonts"), home.join(".fonts")]);\n        }\n'
-    addition = '        if let Some(folder) = std::env::var_os("PDFCRAFT_ANDROID_FONT_DIR") { dirs.push(PathBuf::from(folder)); }\n'
-    if not scanner.is_file() or scanner.read_text().count(needle) != 1:
-        raise SystemExit("PDFCraft font-scanner API changed; refusing an unreviewed port")
+    if not scanner.is_file():
+        raise SystemExit("PDFCraft font-scanner module missing; refusing an unreviewed port")
     original = scanner.read_text()
-    if addition not in original:
-        scanner.write_text(original.replace(needle, needle + addition, 1))
+    marker = 'PDFCRAFT_ANDROID_FONT_DIR'
+    if marker not in original:
+        # v0.23.2 moved system font discovery into craft-font-catalog. Extend
+        # only the explicit installed_directories() roots; keep the bounded,
+        # symlink-safe discovery and embeddability validation unchanged.
+        catalog_anchor = '''pub fn installed_directories() -> Vec<PathBuf> {
+    craft_font_catalog::font_dirs(&craft_font_catalog::FontEnv::from_process())
+}'''
+        catalog_replacement = '''pub fn installed_directories() -> Vec<PathBuf> {
+    let mut dirs = craft_font_catalog::font_dirs(&craft_font_catalog::FontEnv::from_process());
+    #[cfg(target_os = "android")]
+    if let Some(folder) = std::env::var_os("PDFCRAFT_ANDROID_FONT_DIR") {
+        dirs.push(PathBuf::from(folder));
+    }
+    dirs
+}'''
+        legacy_anchor = '            dirs.extend([home.join(".local/share/fonts"), home.join(".fonts")]);\\n        }\\n'
+        legacy_addition = '        if let Some(folder) = std::env::var_os("PDFCRAFT_ANDROID_FONT_DIR") { dirs.push(PathBuf::from(folder)); }\\n'
+        if original.count(catalog_anchor) == 1:
+            scanner.write_text(original.replace(catalog_anchor, catalog_replacement, 1))
+        elif original.count(legacy_anchor) == 1:
+            scanner.write_text(original.replace(legacy_anchor, legacy_anchor + legacy_addition, 1))
+        else:
+            raise SystemExit("PDFCraft font-scanner API changed; refusing an unreviewed port")
         fixed.append("crates/engine/src/text_fonts.rs")
 
     # Guarded Android-only PDFCraft View-menu integration; never touches desktop.

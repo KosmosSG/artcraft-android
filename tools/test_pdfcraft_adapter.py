@@ -339,4 +339,13 @@ with tempfile.TemporaryDirectory() as folder:
     assert 'getBoolean(PDF_STARTUP_UPDATE_PREF, false)' in bridge
     assert 'pdfUpdateToast("PDFCraft update checks at startup: " + (enabled ? "ON" : "OFF"))' in bridge
     assert 'if self.startup_check { self.check_updates(false); }' in mobile
+# PDFCraft v0.23.2 moved the sidebar from egui ScrollArea to craft-ui Stack/Panel.
+# Keep the guarded adapter aligned with that upstream implementation and fail closed on drift.
+if tomllib.loads((dst / "Cargo.toml").read_text())["workspace"]["package"]["version"] == "0.23.2":
+    tools_ui = (dst / "crates/ui-egui/src/panels/tools.rs").read_text()
+    all_tools_ui = (dst / "crates/ui-egui/src/panels/all_tools_ui.rs").read_text()
+    assert tools_ui.count("Stack::new().fill().scroll(Scroll::vertical()).show(ui, |ui, _| all_tools_body(app, ui));") == 1
+    assert "pdfcraft_tools_scroll_area" not in tools_ui
+    assert "egui::ScrollArea" not in tools_ui and "egui::ScrollArea" not in all_tools_ui
+    assert "Panel::new(tl!(\\"All tools\\"))" in all_tools_ui
 print('PASS: embedded Python syntax, guarded patches, idempotence, Android generator, identity/version and Help bridge')

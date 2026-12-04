@@ -187,10 +187,19 @@ with tempfile.TemporaryDirectory() as folder:
         assert 'PDFCRAFT_ANDROID_PC_APPEARANCE' in menu
         assert 'ui.menu_button("Appearance", |ui|' in menu
         assert 'self.set_theme_preference(preference)' in menu
-    assert 'PDFCRAFT_ANDROID_INK_PRESSURE_CAPTURE' in (dst / 'crates/ui-egui/src/tools/comments/input.rs').read_text()
-    assert 'PDFCRAFT_ANDROID_INK_PRESSURE_STATE' in (dst / 'crates/ui-egui/src/tools/comments/state.rs').read_text()
-    assert 'PDFCRAFT_ANDROID_INK_PRESSURE_COMMIT' in (dst / 'crates/ui-egui/src/tools/comments/input.rs').read_text()
-    assert 'PDFCRAFT_ANDROID4_LOW_LATENCY_INK' in (dst / 'crates/ui-egui/src/tools/comments/input.rs').read_text()
+    comments_input = (dst / 'crates/ui-egui/src/tools/comments/input.rs').read_text()
+    comments_state = (dst / 'crates/ui-egui/src/tools/comments/state.rs').read_text()
+    if tomllib.loads((dst / 'Cargo.toml').read_text())['workspace']['package']['version'] == '0.23.2':
+        # Legacy pressure and draw-sampling anchors are intentionally not
+        # injected into the new upstream craft::review annotation model.
+        assert 'PDFCRAFT_ANDROID_INK_PRESSURE_CAPTURE' not in comments_input
+        assert 'PDFCRAFT_ANDROID_INK_PRESSURE_STATE' not in comments_state
+        assert 'PDFCRAFT_ANDROID_INK_PRESSURE_COMMIT' not in comments_input
+    else:
+        assert 'PDFCRAFT_ANDROID_INK_PRESSURE_CAPTURE' in comments_input
+        assert 'PDFCRAFT_ANDROID_INK_PRESSURE_STATE' in comments_state
+        assert 'PDFCRAFT_ANDROID_INK_PRESSURE_COMMIT' in comments_input
+        assert 'PDFCRAFT_ANDROID4_LOW_LATENCY_INK' in comments_input
     assert 'PDFCRAFT_ANDROID_HONOR_FINGER_MOUSE' in (root / 'tools/pdfcraft/android_trackpad_patch.py').read_text()
     assert 'pub fn android_tools_visible(&self) -> bool' in menu
     assert 'pub fn set_android_tools_visible(&self, visible: bool)' in menu

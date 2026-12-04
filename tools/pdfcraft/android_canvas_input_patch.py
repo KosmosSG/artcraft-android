@@ -27,7 +27,7 @@ if version == "0.23.2":
         raise SystemExit("PDFCraft v0.23.2 PageView navigation API changed; review Android gesture routing")
     if "egui::ScrollArea" in content or "DragScroll::" in content:
         raise SystemExit("Unexpected ScrollArea touch capture in v0.23.2 canvas; review before adapting")
-    root = Path(__file__).resolve().parents[1]
+    root = Path(__file__).resolve().parent
     input_patch = (root / "android_input_patch.py").read_text()
     one_finger = (root / "android_onefinger_patch.py").read_text()
     trackpad = (root / "android_trackpad_patch.py").read_text()

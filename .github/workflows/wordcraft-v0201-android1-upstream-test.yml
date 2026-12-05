@@ -1,6 +1,7 @@
 name: WordCraft v0.20.1 Android.1 Upstream Integration ARM64 TEMP TEST ONLY
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - integration/wordcraft-v0201-android1-test-20261206

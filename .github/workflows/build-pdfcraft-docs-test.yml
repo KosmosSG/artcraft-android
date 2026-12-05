@@ -48,27 +48,23 @@ jobs:
           # Android uses the Craft platform clipboard bridge instead.
           eframe_old = 'eframe = { workspace = true, features = ["default_fonts", "wgpu", "glow", "accesskit", "persistence", "links", "clipboard"] }'
           eframe_new = 'eframe = { workspace = true, features = ["default_fonts", "wgpu", "glow", "accesskit", "persistence", "links"] }'
-          arboard_old = '''[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-          # Help ▸ Check for updates: the facade's update crate builds only natively. The file service and the save flow
-          # (`dialogs`) sit on rfd's blocking panels and threads, so they are native too; the web saves through the
-          # platform's BrowserFiles (`editing/save.rs`).
-          craft = { workspace = true, features = ["update", "platform-clipboard-system", "dialogs"] }
-          # Control-channel tokens.
-          getrandom = "0.4"
-          # Create ▸ Clipboard (images; already in the tree through egui-winit).
-          arboard = { version = "3.6", default-features = false, features = ["image-data"] }
-          '''
-          arboard_new = '''[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-          # Help ▸ Check for updates and Android's platform clipboard bridge.
-          craft = { workspace = true, features = ["update", "dialogs"] }
-          # Control-channel tokens.
-          getrandom = "0.4"
-
+          # Keep update/dialog/agent features on native targets, but isolate the OS clipboard
+          # backend and arboard to desktop so Android uses the platform clipboard bridge.
+          craft_line = next((line for line in text.splitlines() if line.startswith('craft = { workspace = true, features = [') and '"automation-agents"' in line), None)
+          if craft_line is None or '"platform-clipboard-system"' not in craft_line:
+              raise SystemExit("Expected native craft feature declaration changed; refusing an unsafe patch.")
+          text = text.replace(craft_line, craft_line.replace('"platform-clipboard-system", ', ''), 1)
+          arboard_line = 'arboard = { version = "3.6", default-features = false, features = ["image-data"] }'
+          if text.count(arboard_line) != 1:
+              raise SystemExit("Expected one arboard dependency; refusing an unsafe patch.")
+          text = text.replace(arboard_line, '', 1)
+          desktop_block = '''
           [target.'cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))'.dependencies]
-          # Desktop system clipboard; excluded from Android, which uses platform-clipboard.
+          # Desktop system clipboard only.
           craft = { workspace = true, features = ["platform-clipboard-system"] }
           arboard = { version = "3.6", default-features = false, features = ["image-data"] }
           '''
+          text += desktop_block
           if eframe_old not in text:
               raise SystemExit("Expected eframe feature declaration changed; refusing an unsafe patch.")
           if arboard_old not in text:

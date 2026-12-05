@@ -3286,6 +3286,15 @@ p.write_text(s)
 PY
 fi
 
+# Resolve craft-platform's pinned git dependency before compilation, then patch its
+# Cargo checkout so Android selects the JNI clipboard adapter rather than Unix Wayland.
+if [[ "$APP" == "pdfcraft" && "${PDFCRAFT_REF:-}" == "v0.23.2" ]]; then
+    cargo tree --manifest-path "$SRC/Cargo.toml" --target aarch64-linux-android -i craft-platform >/dev/null ||
+        fail "Could not resolve the pinned craft-platform Android dependency"
+    python3 "$ROOT/tools/pdfcraft/android_craft_platform_clipboard_patch.py" ||
+        fail "Could not apply the pinned craft-platform Android clipboard adapter"
+fi
+
 say 6 "Building $TITLE ($MODE)..."
 mkdir -p "build/$APP/target" output logs
 export CARGO_TARGET_DIR="$ROOT/build/$APP/target"

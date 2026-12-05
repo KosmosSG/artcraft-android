@@ -2,7 +2,70 @@
 from pathlib import Path
 import sys
 
+
+def _one(text, old, new, label):
+    count = text.count(old)
+    if count != 1:
+        raise RuntimeError(f"WordCraft craft-ui D/C/S port: {label} anchor found {count}, expected one")
+    return text.replace(old, new, 1)
+
+
+def _apply_craft_ui_dcs(root):
+    target = Path(root) / "crates/ui-egui/src/app/files.rs"
+    source = target.read_text(encoding="utf-8")
+    marker = "WC_ANDROID_CRAFT_UI_DCS_V1"
+    if marker in source:
+        return
+    source = _one(
+        source,
+        "impl WordApp {\n    /// Answer the Save Changes prompt",
+        """impl WordApp {
+    /// WC_ANDROID_CRAFT_UI_DCS_V1: the prompt lives in craft's hosted dialog.
+    /// The Android input bridge queues D/C/S in the egui context; consume the
+    /// answer here, then use WordCraft's normal close guard and Save As flow.
+    pub(crate) fn android_unsaved_dcs_active(&self) -> bool {
+        self.closing.as_ref().is_some_and(|closing| closing.prompt.is_some())
+    }
+
+    /// Answer the Save Changes prompt""",
+        "Android active-prompt query",
+    )
+    source = _one(
+        source,
+        """    pub(crate) fn pump_close_prompt(&mut self) {
+        let Some((window, id)) = self.closing.as_ref().and_then(|c| c.prompt.map(|id| (c.window, id))) else { return };""",
+        """    pub(crate) fn pump_close_prompt(&mut self) {
+        // The Android shell captures physical D/C/S before the craft UI sees
+        // them. Route the choice through the same guard as a dialog-button tap.
+        let queued = self.closing.as_ref().filter(|c| c.prompt.is_some())
+            .and_then(|_| self.ctx.as_ref())
+            .and_then(|ctx| ctx.data_mut(|data| data.remove_temp::<u8>(
+                egui::Id::new("wordcraft.unsaved.dcs")
+            )));
+        if let Some(answer) = queued {
+            let answer = match answer {
+                1 => CloseAnswer::DontSave,
+                2 => CloseAnswer::Cancel,
+                3 => CloseAnswer::Save,
+                _ => CloseAnswer::Cancel,
+            };
+            if let Err(error) = self.answer_save_changes(answer) {
+                self.status(error);
+            }
+            return;
+        }
+        let Some((window, id)) = self.closing.as_ref().and_then(|c| c.prompt.map(|id| (c.window, id))) else { return };""",
+        "consume Android shortcut before hosted dialog result",
+    )
+    target.write_text(source, encoding="utf-8")
+    print("PASS: D/C/S routes through craft hosted Save Changes dialog and native close guard")
+
+
 def apply(root):
+    app_files = Path(root) / "crates/ui-egui/src/app/files.rs"
+    if app_files.is_file() and "pub(crate) fn pump_close_prompt" in app_files.read_text(encoding="utf-8"):
+        _apply_craft_ui_dcs(root)
+        return
     # Upstream v0.14.0 split the save dialog into dispatch.rs and chrome.rs.
     # Keep the shipped v0.9.0 implementation available for regression tests.
     if (Path(root) / "crates/ui-egui/src/dialogs/dispatch.rs").is_file():

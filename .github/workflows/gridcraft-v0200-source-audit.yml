@@ -6,6 +6,7 @@ on:
       - review/gridcraft-v0200-upstream-20261206
     paths:
       - '.github/workflows/gridcraft-v0200-source-audit.yml'
+      - 'tools/gridcraft/**'
   workflow_dispatch:
 
 permissions:

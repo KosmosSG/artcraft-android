@@ -26,6 +26,14 @@ assert '"0.23.2"' in compat and "0dfcec0eb62fda5904137a63a6dd0c3d83295f45" in co
 assert 'grep -qE' in script and '^name = "arboard"$' in script and '"$SRC/Cargo.lock"' in script, 'Cargo.lock arboard detection missing'
 assert 'cp -a "$ROOT/vendor/arboard" "$SRC/vendor/arboard"' in script, 'Android arboard JNI vendor step missing'
 assert 'arboard = { path = "vendor/arboard" }' in script, 'Android arboard path override missing'
+clipboard_patch = (root / 'tools/pdfcraft/android_craft_platform_clipboard_patch.py').read_text()
+compile(clipboard_patch, '<craft-platform-clipboard-patch>', 'exec')
+assert '9888a585552d872ec94734daf064f96a0a25c41e' in clipboard_patch, 'craft-platform patch is not pinned to PDFCraft v0.23.2 lockfile revision'
+assert 'not(any(target_os = "macos", target_os = "android"))' in clipboard_patch, 'Android is still selected into the Unix Wayland clipboard module'
+assert 'mod android;' in clipboard_patch and 'use self::android as platform;' in clipboard_patch, 'Android clipboard adapter module is not selected'
+assert 'handle.set_text(text.text.clone())' in clipboard_patch, 'Android clipboard adapter does not use JNI text clipboard'
+assert 'wl-clipboard-rs' not in clipboard_patch.lower(), 'Android adapter must not add a Wayland dependency'
+assert 'fn has(&mut self, mimes: &[&str]) -> bool' in clipboard_patch and 'target_os = "android"' in clipboard_patch, 'Android clipboard availability probe is missing'
 
 
 blocks = re.findall(r"<<'PY'\n(.*?)\nPY", script, re.S)

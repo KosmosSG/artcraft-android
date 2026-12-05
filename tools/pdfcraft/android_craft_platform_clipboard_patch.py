@@ -8,7 +8,7 @@ import sys
 # PDFCraft v0.23.2 pins craft-libs to this immutable git revision in Cargo.lock.
 REV = "9888a585552d872ec94734daf064f96a0a25c41e"
 cargo_home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")).resolve()
-matches = list((cargo_home / "git/checkouts").glob(f"craft-libs-*/{REV}"))
+matches = list((cargo_home / "git/checkouts").glob(f"craft-libs-*/{REV[:7]}*"))
 if len(matches) != 1:
     raise SystemExit(f"Expected one fetched craft-libs checkout at {REV}; found {len(matches)}")
 src = matches[0]

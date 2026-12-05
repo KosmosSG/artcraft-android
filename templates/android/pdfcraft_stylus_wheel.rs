@@ -359,7 +359,7 @@ impl Wheel {
         if !self.enabled && !self.customize_open { return; }
         let screen = ctx.content_rect();
         // Use the active egui style; v0.23.2 keeps its theme tokens private to the UI crate.
-        let visuals = ctx.style().visuals.clone();
+        let visuals = ctx.global_style().visuals.clone();
         let panel = visuals.panel_fill;
         let border = visuals.widgets.noninteractive.bg_stroke.color;
         let text = visuals.text_color();

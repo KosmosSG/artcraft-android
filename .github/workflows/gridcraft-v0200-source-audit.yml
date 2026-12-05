@@ -42,7 +42,7 @@ jobs:
         with:
           repository: storytold/gridcraft
           ref: 44e40fd606f821a810d902dae104b74cb99406e0
-          path: upstream-gridcraft
+          path: builder/source/gridcraft
           persist-credentials: false
 
       - name: Verify immutable source pins and Android baseline
@@ -50,11 +50,11 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git -C builder rev-parse HEAD)" = ac54d62d9d2d6f663295a4afd8972a7a3e79f9af
-          test "$(git -C upstream-gridcraft rev-parse HEAD)" = 44e40fd606f821a810d902dae104b74cb99406e0
+          test "$(git -C builder/source/gridcraft rev-parse HEAD)" = 44e40fd606f821a810d902dae104b74cb99406e0
           python3 - <<'PY'
           import tomllib
           from pathlib import Path
-          root = Path("upstream-gridcraft")
+          root = Path("builder/source/gridcraft")
           workspace = tomllib.loads((root / "Cargo.toml").read_text())["workspace"]
           package = workspace["package"]
           assert package["version"] == "0.20.0", package
@@ -147,19 +147,21 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p builder/source
-          cp -a upstream-gridcraft builder/source/gridcraft
           python3 tools/gridcraft/port_v0150_ui.py builder/source/gridcraft --verify-only
           python3 tools/gridcraft/port_v0150_save_dcs.py builder/source/gridcraft --verify-only
           python3 tools/gridcraft/port_v0150_touch_selection.py builder/source/gridcraft --verify-only
           python3 tools/gridcraft/port_v0150_builder_saf.py builder/lib/build-common.sh --verify-only
+          python3 tools/gridcraft/install_overlay.py builder
+          bash -n builder/lib/build-common.sh
+          test -f builder/tools/gridcraft_android/gridcraft_tools.rs
+          grep -F '0.20.0-android.1-test' builder/lib/android_project.py
           python3 -m py_compile tools/gridcraft/*.py tools/gridcraft/android_addons/*.py
           bash -n builder/lib/build-common.sh
 
       - name: Validate upstream Cargo workspace metadata (no build)
         env:
           CARGO_NET_OFFLINE: 'true'
-        run: cargo metadata --no-deps --format-version 1 --manifest-path upstream-gridcraft/Cargo.toml > gridcraft-cargo-metadata.json
+        run: cargo metadata --no-deps --format-version 1 --manifest-path builder/source/gridcraft/Cargo.toml > gridcraft-cargo-metadata.json
 
       - name: Publish source-only audit report
         if: always()

@@ -1,0 +1,176 @@
+name: GridCraft v0.20.0 upstream compatibility audit
+
+on:
+  push:
+    branches:
+      - review/gridcraft-v0200-upstream-20261206
+    paths:
+      - '.github/workflows/gridcraft-v0200-source-audit.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gridcraft-v0200-source-audit
+  cancel-in-progress: false
+
+jobs:
+  source-audit:
+    if: github.repository == 'KosmosSG/artcraft-android'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout protected Android.8 baseline-derived review branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Checkout exact previously tested Android builder
+        uses: actions/checkout@v4
+        with:
+          repository: MostafaXS1/artcraft-android
+          ref: ac54d62d9d2d6f663295a4afd8972a7a3e79f9af
+          path: builder
+          persist-credentials: false
+
+      - name: Checkout current upstream GridCraft 0.20.0 source
+        uses: actions/checkout@v4
+        with:
+          repository: storytold/gridcraft
+          ref: 44e40fd606f821a810d902dae104b74cb99406e0
+          path: upstream-gridcraft
+          persist-credentials: false
+
+      - name: Verify immutable source pins and Android baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C builder rev-parse HEAD)" = ac54d62d9d2d6f663295a4afd8972a7a3e79f9af
+          test "$(git -C upstream-gridcraft rev-parse HEAD)" = 44e40fd606f821a810d902dae104b74cb99406e0
+          test "$(git rev-parse HEAD)" = "$(git rev-parse gridcraft-v0.19.1-android.8)"
+          python3 - <<'PY'
+          import tomllib
+          from pathlib import Path
+          root = Path("upstream-gridcraft")
+          workspace = tomllib.loads((root / "Cargo.toml").read_text())["workspace"]
+          package = workspace["package"]
+          assert package["version"] == "0.20.0", package
+          assert package["rust-version"] == "1.95", package
+          app = tomllib.loads((root / "apps/gridcraft/Cargo.toml").read_text())["package"]
+          assert app["version"] == "0.20.0", app
+          print("PASS: exact upstream 0.20.0 source, Rust 1.95 floor, and Android.8 review baseline")
+          PY
+
+      - name: Probe Android port anchors before attempting any source modification
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          root = Path("upstream-gridcraft")
+          anchors = {
+            "crates/ui-egui/src/ribbon/title_bar.rs": [
+              "ui.add_space(TITLE_LEFT_PAD);",
+              "let more = icon_button(ui, Icon::More",
+            ],
+            "crates/ui-egui/src/ribbon/home.rs": [
+              "FONTS.iter()",
+            ],
+            "crates/ui-egui/src/fonts.rs": [
+              ".local/share/fonts",
+              "OnceLock",
+            ],
+            "crates/ui-egui/src/lib.rs": [
+              "pub struct SheetApp",
+              "fonts_seen",
+            ],
+            "crates/ui-egui/src/app.rs": [
+              "fonts_seen",
+              "pub fn logic",
+            ],
+            "crates/ui-egui/src/app/fonts.rs": [
+              "fonts_key",
+              "fonts_bound",
+            ],
+            "crates/ui-egui/src/services.rs": [
+              "pub struct Services",
+            ],
+            "crates/ui-egui/src/app/quit.rs": [
+              "SaveAnswer::Save",
+            ],
+            "crates/ui-egui/src/dialogs/show.rs": [
+              "answer_save_changes",
+              "Don't Save",
+            ],
+            "crates/ui-egui/src/app/commands.rs": [
+              "pub(crate) fn alert",
+            ],
+            "crates/ui-egui/src/grid/show.rs": [
+              "pub fn show",
+            ],
+            "crates/ui-egui/src/grid/interact.rs": [
+              "pub fn interact",
+            ],
+          }
+          results = {}
+          failures = []
+          for rel, needles in anchors.items():
+            path = root / rel
+            data = path.read_text() if path.is_file() else ""
+            counts = {needle: data.count(needle) for needle in needles}
+            results[rel] = {"exists": path.is_file(), "counts": counts}
+            if not path.is_file() or any(count == 0 for count in counts.values()):
+              failures.append(rel)
+          report = {
+            "upstream_version": "0.20.0",
+            "upstream_commit": "44e40fd606f821a810d902dae104b74cb99406e0",
+            "android_baseline": "gridcraft-v0.19.1-android.8",
+            "anchor_results": results,
+            "missing_anchor_files": failures,
+            "android_source_port_complete": False,
+            "apk_compiled": False,
+            "device_verified": False,
+            "production_signing_authorized": False,
+            "publishing_authorized": False,
+          }
+          Path("gridcraft-v0200-source-audit.json").write_text(json.dumps(report, indent=2) + "\n")
+          print(json.dumps(report, indent=2))
+          if failures:
+            raise SystemExit("Android source-port anchors have changed; manual adaptation is required")
+          PY
+
+      - name: Validate existing GridCraft Android overlay tests without changing source
+        run: |
+          python3 -m unittest discover -s tools/gridcraft -p 'test_*.py' -v
+          python3 -m py_compile tools/gridcraft/*.py tools/gridcraft/android_addons/*.py
+
+      - name: Stage Android overlay into disposable builder and check shell syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/gridcraft/install_overlay.py builder
+          bash -n builder/lib/build-common.sh
+          test -f builder/tools/gridcraft_android/gridcraft_tools.rs
+          echo "PASS: existing GridCraft-only overlay stages into the pinned builder"
+
+      - name: Validate upstream Cargo workspace metadata (no build)
+        env:
+          CARGO_NET_OFFLINE: 'true'
+        run: cargo metadata --no-deps --format-version 1 --manifest-path upstream-gridcraft/Cargo.toml > gridcraft-cargo-metadata.json
+
+      - name: Publish source-only audit report
+        if: always()
+        run: |
+          {
+            echo '### GridCraft v0.20.0 upstream compatibility audit'
+            echo 'Baseline: gridcraft-v0.19.1-android.8'
+            echo 'Upstream: storytold/gridcraft@44e40fd606f821a810d902dae104b74cb99406e0'
+            echo 'Builder: MostafaXS1/artcraft-android@ac54d62d9d2d6f663295a4afd8972a7a3e79f9af'
+            echo 'This workflow is source-only. It does not compile an APK, use signing keys, publish a release, or modify the protected baseline.'
+            if [ -f gridcraft-v0200-source-audit.json ]; then
+              echo 'Source compatibility report:'
+              cat gridcraft-v0200-source-audit.json
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

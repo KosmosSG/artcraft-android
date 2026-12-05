@@ -74,8 +74,7 @@ elif new_backend_has not in backend:
     raise SystemExit("SystemClipboard::has implementation changed; review required")
 
 android_source = '''//! Android clipboard offer adapter. Android has a text clipboard, not a Wayland/X11 offer list.
-use super::{Plan, State as _};
-use super::{super::backend::system_error, ClipboardError};
+use super::{Plan, ClipboardError, system_error};
 
 pub(super) struct State;
 

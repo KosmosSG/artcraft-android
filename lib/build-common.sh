@@ -3108,7 +3108,7 @@ fi
 # cannot compile for `aarch64-linux-android`. Vendor the builder's reviewed
 # Android-compatible JNI text-clipboard bridge and patch it in, just like rfd above.
 # Unsupported image/HTML operations may be limited; test these separately.
-if grep -rqE '\barboard\b' "$SRC"/crates/*/src 2>/dev/null; then
+if grep -qE '^name = "arboard"$' "$SRC/Cargo.lock" 2>/dev/null || grep -rqE '\barboard\b' "$SRC"/crates/*/src 2>/dev/null; then
     echo "Vendoring the JNI-backed Android arboard for $TITLE..."
     mkdir -p "$SRC/vendor"
     rm -rf "$SRC/vendor/arboard"

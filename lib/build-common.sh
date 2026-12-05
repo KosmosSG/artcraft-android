@@ -3295,6 +3295,13 @@ if [[ "$APP" == "pdfcraft" && "${PDFCRAFT_REF:-}" == "v0.23.2" ]]; then
         fail "Could not apply the pinned craft-platform Android clipboard adapter"
 fi
 
+# rfd 0.17.2 has no Android backend. PDFCraft's Android app uses the SAF bridge,
+# so retain the native error dialog only on desktop targets.
+if [[ "$APP" == "pdfcraft" && "${PDFCRAFT_REF:-}" == "v0.23.2" ]]; then
+    python3 "$ROOT/tools/pdfcraft/android_rfd_desktop_only_patch.py" "$ROOT/$SRC" ||
+        fail "Could not isolate PDFCraft's desktop-only rfd error dialog"
+fi
+
 say 6 "Building $TITLE ($MODE)..."
 mkdir -p "build/$APP/target" output logs
 export CARGO_TARGET_DIR="$ROOT/build/$APP/target"

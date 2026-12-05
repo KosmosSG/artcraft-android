@@ -3217,9 +3217,19 @@ fi
 # Verify the vendored package version and the resolved path dependency; never bypass
 # clipboard tests or silently fall back to a registry build without the Android backend.
 if [[ "$APP" == "pdfcraft" && ( "${PDFCRAFT_REF:-}" == "v0.17.0" || "${PDFCRAFT_REF:-}" == "v0.18.0" || "${PDFCRAFT_REF:-}" == "v0.19.0" || "${PDFCRAFT_REF:-}" == "v0.20.0" || "${PDFCRAFT_REF:-}" == "v0.21.1" || "${PDFCRAFT_REF:-}" == "v0.22.0" || "${PDFCRAFT_REF:-}" == "v0.23.2" ) ]]; then
-    grep -q 'arboard = { path = "vendor/arboard" }' "$SRC/Cargo.toml" ||
-        fail "PDFCraft Android clipboard patch missing"
-    grep -q '^version = "3.7.0"
+    python3 - "$SRC/Cargo.toml" "$SRC/vendor/arboard/Cargo.toml" "$SRC/Cargo.lock" <<'PY'
+from pathlib import Path
+import sys, tomllib
+workspace = tomllib.loads(Path(sys.argv[1]).read_text())
+vendor = tomllib.loads(Path(sys.argv[2]).read_text())
+lock = tomllib.loads(Path(sys.argv[3]).read_text())
+assert workspace.get("patch", {}).get("crates-io", {}).get("arboard") == {"path": "vendor/arboard"}, "workspace does not patch crates.io arboard to Android vendor"
+assert vendor["package"]["name"] == "arboard" and vendor["package"]["version"] == "3.7.0", "Android arboard vendor must be version 3.7.0"
+matches = [p for p in lock.get("package", []) if p["name"] == "arboard"]
+assert len(matches) == 1 and matches[0]["version"] == "3.7.0", "Cargo.lock must resolve exactly one arboard 3.7.0 package"
+print("PASS: PDFCraft Android arboard 3.7.0 JNI vendor and Cargo.lock resolution")
+PY
+fi
 
 # A `target/` directory left behind by running cargo inside a vendored crate must never be
 # copied into the app tree: it is hundreds of megabytes and cargo ignores nested target dirs

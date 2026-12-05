@@ -97,14 +97,14 @@ jobs:
           fn put_file_on_clipboard(&mut self, name: &str, bytes: &[u8]) -> Result<(), String> {
               let dir = clipboard_dir().ok_or("there is no folder for the copied file")?;
               let path = write_clipboard_file(&dir, name, bytes)?;
-              // PLAN: assumed PdfCraftApp.clipboard: craft::platform::clipboard::Clipboard (pdf-hub-w1, the services given to with_host)
+              // PLAN: assumed `PdfCraftApp.clipboard: craft::platform::clipboard::Clipboard` (pdf-hub-w1, the services given to `with_host`)
               self.clipboard.write(&[Flavor::files(&[path])]).map(|_| ()).map_err(|e| e.to_string())
           }'''
           new_method = '''    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
           fn put_file_on_clipboard(&mut self, name: &str, bytes: &[u8]) -> Result<(), String> {
               let dir = clipboard_dir().ok_or("there is no folder for the copied file")?;
               let path = write_clipboard_file(&dir, name, bytes)?;
-              // PLAN: assumed PdfCraftApp.clipboard: craft::platform::clipboard::Clipboard (pdf-hub-w1, the services given to with_host)
+              // PLAN: assumed `PdfCraftApp.clipboard: craft::platform::clipboard::Clipboard` (pdf-hub-w1, the services given to `with_host`)
               self.clipboard.write(&[Flavor::files(&[path])]).map(|_| ()).map_err(|e| e.to_string())
           }
 

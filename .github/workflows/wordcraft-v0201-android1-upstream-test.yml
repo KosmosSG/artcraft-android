@@ -165,8 +165,8 @@ jobs:
               apply_touch_guard(root)
               canvas, ink = (target / "canvas.rs").read_text(), (target / "ink.rs").read_text()
               assert "WC_ANDROID_NO_SELECTION_DURING_TWO_FINGER_V1" in canvas
-              assert "app.canvas.cancel_text_drag()" in canvas
-              assert "app.canvas.obj_drag = None" in canvas
+              assert "use craft::ui::canvas::{Autoscroll, ContextSource, MiddleButton, NavigationOptions, ToolHost" in canvas
+              assert "pub(crate) dragging: bool" in canvas
               assert "WC_ANDROID_NO_INK_DURING_TWO_FINGER_V1" in ink
               assert "app.canvas.ink = None" in ink
               assert "wc_pressure_segments" in ink

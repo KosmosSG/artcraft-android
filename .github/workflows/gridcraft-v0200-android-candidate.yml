@@ -1,0 +1,158 @@
+name: GridCraft v0.20.0 Android ARM64 disposable candidate (NOT production)
+
+on:
+  push:
+    branches:
+      - review/gridcraft-v0200-upstream-20261206
+    paths:
+      - '.github/workflows/gridcraft-v0200-android-candidate.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gridcraft-v0200-android-candidate
+  cancel-in-progress: false
+
+jobs:
+  candidate:
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/review/gridcraft-v0200-upstream-20261206'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_RELEASE_DEBUG: '0'
+    steps:
+      - name: Checkout Android.8-derived review branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Checkout exact tested Android builder
+        uses: actions/checkout@v4
+        with:
+          repository: MostafaXS1/artcraft-android
+          ref: ac54d62d9d2d6f663295a4afd8972a7a3e79f9af
+          path: builder
+          persist-credentials: false
+
+      - name: Checkout exact upstream GridCraft v0.20.0 source
+        uses: actions/checkout@v4
+        with:
+          repository: storytold/gridcraft
+          ref: 44e40fd606f821a810d902dae104b74cb99406e0
+          path: builder/source/gridcraft
+          persist-credentials: false
+
+      - name: Verify source pins and stage all Android-only ports
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C builder rev-parse HEAD)" = ac54d62d9d2d6f663295a4afd8972a7a3e79f9af
+          test "$(git -C builder/source/gridcraft rev-parse HEAD)" = 44e40fd606f821a810d902dae104b74cb99406e0
+          python3 -m pip install --disable-pip-version-check 'Pillow==11.3.0'
+          python3 -m py_compile tools/gridcraft/install_overlay.py tools/gridcraft/port_v0150_ui.py tools/gridcraft/port_v0150_save_dcs.py tools/gridcraft/port_v0150_touch_selection.py tools/gridcraft/port_v0150_builder_saf.py tools/gridcraft/android_addons/overlay.py tools/gridcraft/android_addons/font_catalog_patch.py
+          python3 tools/gridcraft/install_overlay.py builder
+          bash -n builder/lib/build-common.sh
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path("builder/source/gridcraft/crates/ui-egui/src")
+          title = (root / "ribbon/title_bar.rs").read_text()
+          show = (root / "grid/show.rs").read_text()
+          dialog = (root / "dialogs/show.rs").read_text()
+          fonts = (root / "fonts.rs").read_text()
+          native = Path("builder/tools/gridcraft_android/gridcraft_tools.rs").read_text()
+          assert "GRIDCRAFT_ANDROID_USER_ICON_V2" in title
+          assert "GRIDCRAFT_ANDROID_NATIVE_MENU_V1" in title
+          assert "GRIDCRAFT_ANDROID_TRACKPAD_DRAG_NO_SCROLL_V1" in show
+          assert "GC_TWO_FINGER_ONLY_PAN_V1" in show
+          assert "gridcraft_android_take_dcs" in dialog
+          assert "pub fn reload_catalog()" in fonts
+          assert "GC_ANDROID_CTRL_Q_V1" in native
+          assert "GC_ANDROID_SAVE_AS_SHORTCUT_V1" in native
+          assert "GRIDCRAFT_PHOTO_WHEEL_V1" in native
+          assert "fonts::bind_faces(&mut definitions, family, &fonts::faces_of(family))" in native
+          wheel = Path("builder/tools/gridcraft_android/gridcraft_stylus_wheel.rs").read_text()
+          assert "PhotoCraft Default radial layout" in wheel
+          android_project = Path("builder/lib/android_project.py").read_text()
+          assert "0.20.0-android.1-test" in android_project
+          assert "com.artcraft.gridcraft.candidate" in android_project
+          print("PASS: 0.20.0 Android menu, fonts, D/C/S, SAF, touch/trackpad, updater and stylus-wheel sources staged")
+          PY
+
+      - name: Set up Java 21 and Rust stable for ARM64 Android
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Install Android NDK 27 and verify Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustc --version
+          NDK="$ANDROID_HOME/ndk/27.2.12479018"
+          if [ ! -d "$NDK" ]; then
+            SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | head -1)"
+            "$SDKMANAGER" --install 'ndk;27.2.12479018'
+          fi
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+
+      - name: Build size-optimized ARM64 candidate with a fresh disposable key
+        shell: bash
+        timeout-minutes: 145
+        run: |
+          set -euo pipefail
+          test ! -e builder/keys/artcraft-builder.jks
+          ICON="$GITHUB_WORKSPACE/assets/gridcraft/launcher-user-20261103.png"
+          echo "e35af23c45ee75e1e026374c7b2458ac9f616cc82ffe39465f9c0ad3f3aeb7b2  $ICON" | sha256sum -c -
+          bash builder/build.sh -gridcraft -packagename=com.artcraft.gridcraft.candidate -appicon="$ICON"
+
+      - name: Verify disposable signer, package, version, ARM64 ABI and checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$(find builder/output -maxdepth 1 -type f -iname '*gridcraft*.apk' -print -quit)"
+          test -n "$APK" && test -s "$APK"
+          BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK" > apk-signing.txt
+          if grep -qi '09D292709D4DCCE84A65E828BDD8A2CE93DE62FA4DC6C584BD6269839DA8090D' apk-signing.txt; then
+            echo "::error::Candidate unexpectedly uses the protected production signing certificate"
+            exit 1
+          fi
+          "$BUILD_TOOLS/aapt" dump badging "$APK" > apk-badging.txt
+          grep -F "name='com.artcraft.gridcraft.candidate'" apk-badging.txt
+          grep -F "versionCode='16782336'" apk-badging.txt
+          grep -F "versionName='0.20.0-android.1-test'" apk-badging.txt
+          python3 - "$APK" <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              names = z.namelist()
+              assert "classes.dex" in names
+              assert any(x.startswith("lib/arm64-v8a/") and x.endswith(".so") for x in names)
+              assert all(not x.startswith("lib/") or x.startswith("lib/arm64-v8a/") for x in names)
+              assert not any(x.endswith((".jks", ".keystore", ".p12")) for x in names)
+          print("PASS: disposable-signed, separate-package, ARM64-only GridCraft candidate")
+          PY
+          mkdir -p candidate
+          cp "$APK" candidate/GridCraft-v0.20.0-android.1-ARM64-DISPOSABLE-TEST.apk
+          (cd candidate && sha256sum *.apk > SHA256SUMS.txt)
+          cp apk-signing.txt apk-badging.txt candidate/
+          du -h "$APK"
+
+      - name: Upload test APK only (no release, no production signing)
+        uses: actions/upload-artifact@v4
+        with:
+          name: GridCraft-v0200-ARM64-DISPOSABLE-TEST-NOT-PRODUCTION
+          path: candidate/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Destroy disposable signing material
+        if: always()
+        run: rm -rf builder/keys builder/output

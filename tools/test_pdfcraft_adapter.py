@@ -355,7 +355,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert 'if self.startup_check { self.check_updates(false); }' in mobile
 # PDFCraft v0.23.2 moved the sidebar from egui ScrollArea to craft-ui Stack/Panel.
 # Keep the guarded adapter aligned with that upstream implementation and fail closed on drift.
-if tomllib.loads((dst / "Cargo.toml").read_text())["workspace"]["package"]["version"] == "0.23.2":
+if version == "0.23.2":
     tools_ui = (dst / "crates/ui-egui/src/panels/tools.rs").read_text()
     all_tools_ui = (dst / "crates/ui-egui/src/panels/all_tools_ui.rs").read_text()
     assert tools_ui.count("Stack::new().fill().scroll(Scroll::vertical()).show(ui, |ui, _| all_tools_body(app, ui));") == 1

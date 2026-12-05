@@ -143,7 +143,8 @@ if "pub(crate) fn menu_bar_ui(&mut self, ui: &mut egui::Ui)" in text and "pub fn
                         ui.close();
                     }
                 });
-                // PDFCRAFT_ANDROID_PC_APPEARANCE: persist the owner-approved Light/Dark choices.\n                ui.menu_button("Appearance", |ui| {
+                // PDFCRAFT_ANDROID_PC_APPEARANCE: persist the owner-approved Light/Dark choices.
+                ui.menu_button("Appearance", |ui| {
                     if ui.selectable_label(self.theme_preference == craft::theme::ModeChoice::Light, "Light").clicked() {
                         theme_choice = Some(craft::theme::ModeChoice::Light); ui.close();
                     }
@@ -152,7 +153,8 @@ if "pub(crate) fn menu_bar_ui(&mut self, ui: &mut egui::Ui)" in text and "pub fn
                     }
                 });
                 ui.separator();
-                // PDFCRAFT_ANDROID_DECKCRAFT_APP_UPDATES: startup-check state mirrors Java preference.\n                ui.menu_button("App Updates", |ui| {
+                // PDFCRAFT_ANDROID_DECKCRAFT_APP_UPDATES: startup-check state mirrors Java preference.
+                ui.menu_button("App Updates", |ui| {
                     if ui.button("Check for Updates…").clicked() {
                         PDFCRAFT_ANDROID_HELP_REQUEST.store(4u8, std::sync::atomic::Ordering::Release); ui.close();
                     }

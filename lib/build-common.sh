@@ -2839,7 +2839,7 @@ impl eframe::App for AndroidShell {{
         hook = "        self.handle_clipboard_shortcuts(raw);"
         if shell.count(hook) != 1:
             raise SystemExit("PDFCraft raw input diagnostics hook changed")
-        shell = shell.replace(hook, hook + "\n        self.pdf_mobile.observe_raw_input(raw);\n        let text_editing = ctx.wants_keyboard_input();\n        self.pdf_mobile.wheel_input(ctx, raw, self.inner.active_ids().is_none() || text_editing || egui::Popup::is_any_open(ctx));", 1)
+        shell = shell.replace(hook, hook + "\n        self.pdf_mobile.observe_raw_input(raw);\n        let text_editing = ctx.egui_wants_keyboard_input();\n        self.pdf_mobile.wheel_input(ctx, raw, self.inner.active_ids().is_none() || text_editing || egui::Popup::is_any_open(ctx));", 1)
     # Install fonts before the first pass. Some apps (figcraft) lay out text with a named font family
     # ("semibold") that only exists after their theme installs the fonts, and egui applies `set_fonts`
     # at the *next* pass: installing from the app's own first frame is one pass too late, so the frame

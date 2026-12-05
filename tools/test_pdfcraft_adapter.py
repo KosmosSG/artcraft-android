@@ -52,8 +52,12 @@ with tempfile.TemporaryDirectory() as folder:
     original_icon = (root / 'tools/pdfcraft/pc-icon.b64').read_text().strip()
     import base64
     assert approved_icon.read_bytes() == base64.b64decode(original_icon, validate=True)
+    runner_script = Path(folder) / 'pdfcraft-adapter-runner.py'
     def run(code, *args):
-        subprocess.run([sys.executable, '-c', code, *map(str, args)], check=True,
+        # The generated builder is larger than the OS per-argument limit. Store
+        # the Python program in a temporary file and pass only its short path.
+        runner_script.write_text(code)
+        subprocess.run([sys.executable, str(runner_script), *map(str, args)], check=True,
                        env={**os.environ,
                             'PDFCRAFT_ANDROID_VERSION_NAME': os.environ.get('PDFCRAFT_ANDROID_VERSION_NAME', '0.23.2-android.1'),
                             'PDFCRAFT_ANDROID_TEST_PACKAGE': test_package})

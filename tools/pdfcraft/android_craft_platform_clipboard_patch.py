@@ -32,8 +32,8 @@ old_unix_use = '#[cfg(all(unix, not(target_os = "macos")))]\nuse self::unix as p
 new_unix_use = '#[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]\nuse self::unix as platform;\n#[cfg(target_os = "android")]\nuse self::android as platform;'
 old_unix_has = '#[cfg(all(unix, not(target_os = "macos")))]\n    let holds = unix::offered_has;'
 new_unix_has = '#[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]\n    let holds = unix::offered_has;'
-old_named_has = '#[cfg(any(windows, target_os = "macos"))]\\n    let holds = named_has;'
-new_named_has = '#[cfg(any(windows, target_os = "macos", target_os = "android"))]\\n    let holds = named_has;'
+old_named_has = '#[cfg(any(windows, target_os = "macos"))]\n    let holds = named_has;'
+new_named_has = '#[cfg(any(windows, target_os = "macos", target_os = "android"))]\n    let holds = named_has;'
 if old_unix_mod in mod:
     if mod.count(old_unix_mod) != 1:
         raise SystemExit("unexpected Unix module declaration count")

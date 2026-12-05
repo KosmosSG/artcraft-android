@@ -41,7 +41,7 @@ def _apply_craft_ui_stylus_ink(wordcraft_root: Path, curve_file: Path) -> None:
     source = one(
         source,
         "use crate::WordApp;\n",
-        'use crate::WordApp;\n#[cfg(target_os = "android")]\ninclude!("wordcraft-stylus-smoothing.rs.inc");\n'
+        'use crate::WordApp;\n// WC_ANDROID_CRAFT_UI_STYLUS_V1\n#[cfg(target_os = "android")]\ninclude!("wordcraft-stylus-smoothing.rs.inc");\n'
         '#[cfg(target_os = "android")]\ninclude!("wordcraft-stylus-pressure.rs.inc");\n',
         "Android-only smoothing and pressure helpers",
     )

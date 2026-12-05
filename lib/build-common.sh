@@ -1518,7 +1518,7 @@ fn saf_poll(bridge: &saf::Bridge, state: &SafState, _inbox: &SafInbox) {
         }
     }));
 ''',
-        "construct_expr": "PdfCraftApp::new()",
+        "construct_expr": "PdfCraftApp::new(&cc.egui_ctx)",
     },
     # ---- figcraft: a Services trait (not a struct) injected as Box<dyn Services>. ----
     "figcraft": {
@@ -1757,15 +1757,10 @@ PERSIST_RECIPES = {
     }''',
     },
     "pdfcraft": {
-        "load": '''if let Some(bytes) = persist_read(dir, "ui.json") {
-        if let Ok(json) = std::str::from_utf8(&bytes) {
-            inner.restore(json);
-        }
-    }
-    if let Some(recovery) = @UI@::RecoveryStore::default_dir() {
-        inner.enable_recovery(@UI@::RecoveryStore::new(recovery));
-    }''',
-        "save": '''persist_write(dir, "ui.json", inner.persist().as_bytes());''',
+        "load": '''// v0.23.2 loads settings and recovery through AppServices and its settings store.
+    // Android installs HOME/XDG paths before PdfCraftApp::new(ctx), so no legacy
+    // restore/RecoveryStore calls belong in the launcher wrapper.''',
+        "save": '''// v0.23.2 persists through PdfCraftApp's eframe::App::save/settings service.''',
     },
     "figcraft": {
         "load": '''if let Some(bytes) = persist_read(dir, "state.json") {
@@ -2100,10 +2095,10 @@ try:
             )
 
     serde_dep = 'serde_json = { workspace = true }\n' if (saf or _persist) else ''
-    # The SAF bridge for rfd-driven apps (pdfcraft) calls `rfd::artcraft_saf` from the launcher, so
-    # the launcher needs rfd as a direct dependency. The app's workspace patches it to the vendored
-    # Android copy (see below), which carries the artcraft_saf module.
-    rfd_dep = 'rfd = "0.17"\n' if re.search(r"\brfd::", ui_text) else ''
+    # PDFCraft's generated Android launcher directly drives the vendored rfd SAF bridge.
+    # Its upstream desktop-only rfd call sites are cfg-gated, so ui_text alone cannot
+    # discover the launcher's direct dependency.
+    rfd_dep = 'rfd = "0.17"\n' if app == "pdfcraft" or re.search(r"\brfd::", ui_text) else ''
     # Audio output on Android comes from the platform layer: the launcher compiles the app's own
     # desktop cpal module (copied in below, next to `mod audio;`) and injects it into the app, so
     # the launcher needs cpal as a direct dependency. Only these apps ship such a module; the third
@@ -2844,7 +2839,7 @@ impl eframe::App for AndroidShell {{
         hook = "        self.handle_clipboard_shortcuts(raw);"
         if shell.count(hook) != 1:
             raise SystemExit("PDFCraft raw input diagnostics hook changed")
-        shell = shell.replace(hook, hook + "\n        self.pdf_mobile.observe_raw_input(raw);\n        let gate = self.inner.menu_gate(ctx);\n        self.pdf_mobile.wheel_input(ctx, raw, self.inner.active_ids().is_none() || gate.modal || gate.text_editing || egui::Popup::is_any_open(ctx));", 1)
+        shell = shell.replace(hook, hook + "\n        self.pdf_mobile.observe_raw_input(raw);\n        let text_editing = ctx.wants_keyboard_input();\n        self.pdf_mobile.wheel_input(ctx, raw, self.inner.active_ids().is_none() || text_editing || egui::Popup::is_any_open(ctx));", 1)
     # Install fonts before the first pass. Some apps (figcraft) lay out text with a named font family
     # ("semibold") that only exists after their theme installs the fonts, and egui applies `set_fonts`
     # at the *next* pass: installing from the app's own first frame is one pass too late, so the frame
@@ -2862,7 +2857,8 @@ impl eframe::App for AndroidShell {{
 
     if app == "pdfcraft":
         creator = """Box::new(move |cc| {
-            let mut shell = shell;
+            let inner = PdfCraftApp::new(&cc.egui_ctx);
+            let mut shell = AndroidShell::new(inner, shell_app.clone(), saf_bridge, saf_state, saf_inbox);
             // GPU info is the actual adapter selected by eframe/wgpu, not
             // a hard-coded Adreno claim. The upstream hayro page rasterizer is
             // CPU-based; wgpu composites the page textures and application UI.
@@ -2885,6 +2881,17 @@ impl eframe::App for AndroidShell {{
             Ok(Box::new(shell))
         })"""
 
+    # PDFCraft's app must be created with eframe's actual Context. The shell is
+    # therefore constructed inside run_native's creator, not against a detached
+    # Context before the event loop starts.
+    if app == "pdfcraft":
+        android_shell_init = "    let shell_app = android_app.clone();\n"
+        inner_decl = ""
+        construct_expr = ""
+        post_construct = ""
+    else:
+        android_shell_init = f"    {inner_decl} = {construct_expr};\n{post_construct}    let shell = AndroidShell::new(inner, android_app.clone(), saf_bridge, saf_state, saf_inbox);\n"
+
     # PDFCraft already has only wgpu compiled into its Android launcher;
     # make that GPU compositor explicit, retaining egui-wgpu's default
     # high-performance preference and supported-backend fallback selection.
@@ -2906,8 +2913,7 @@ fn android_main(android_app: android_activity::AndroidApp) {{
     saf_bridge.request_storage_permission();
     let saf_state = saf_new_state();
     let saf_inbox = SafInbox::default();
-{saf_setup}    {inner_decl} = {construct_expr};
-{post_construct}    let shell = AndroidShell::new(inner, android_app.clone(), saf_bridge, saf_state, saf_inbox);
+{saf_setup}{android_shell_init}
     let options = eframe::NativeOptions {{
         viewport: egui::ViewportBuilder::default()
             .with_title("{title}")

@@ -159,11 +159,6 @@ jobs:
           CARGO_NET_OFFLINE: 'true'
         run: cargo metadata --no-deps --format-version 1 --manifest-path upstream-gridcraft/Cargo.toml > gridcraft-cargo-metadata.json
 
-      - name: Validate upstream Cargo workspace metadata (no build)
-        env:
-          CARGO_NET_OFFLINE: 'true'
-        run: cargo metadata --no-deps --format-version 1 --manifest-path upstream-gridcraft/Cargo.toml > gridcraft-cargo-metadata.json
-
       - name: Publish source-only audit report
         if: always()
         run: |

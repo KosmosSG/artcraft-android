@@ -102,7 +102,7 @@ jobs:
           assert source.count('impl CanvasTool for InkCanvasTool') == 1
           assert source.count('fn drag(&mut self, pointer: &ToolPointer') == 1
           assert source.count('const MIN_STEP_PX: f32 = 1.5;') == 1
-          assert source.count('let pts: Vec<Pos2> = preview.iter().map(|p| screen_of(pg, *p)).collect();') == 1
+          assert source.count('let pts: Vec<Pos2> = d.pts.iter().map(|p| screen_of(pg, *p)).collect();') == 1
           print("PASS: source preflight for smoother WordCraft stylus and noncontact hover")
           PY
           cp wordcraft/android/stylus_curve.rs.inc /tmp/wc_smoothing_test.rs

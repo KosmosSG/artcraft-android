@@ -71,7 +71,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import json
-          root = Path("upstream-gridcraft")
+          root = Path("builder/source/gridcraft")
           anchors = {
             "crates/ui-egui/src/ribbon/title_bar.rs": [
               "ui.add_space(TITLE_LEFT_PAD);",

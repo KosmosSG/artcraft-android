@@ -58,7 +58,7 @@ jobs:
           assert package["version"] == "0.20.0", package
           assert package["rust-version"] == "1.95", package
           app = tomllib.loads((root / "apps/gridcraft/Cargo.toml").read_text())["package"]
-          assert app["version"] == "0.20.0", app
+          assert app["version"] == {"workspace": True}, app
           print("PASS: exact upstream 0.20.0 source, Rust 1.95 floor, and Android.8 review baseline")
           PY
 

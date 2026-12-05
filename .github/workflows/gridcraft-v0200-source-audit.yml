@@ -111,7 +111,7 @@ jobs:
               "pub fn show",
             ],
             "crates/ui-egui/src/grid/interact.rs": [
-              "pub fn interact",
+              "pub(super) fn interact",
             ],
           }
           results = {}

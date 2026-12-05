@@ -3077,7 +3077,7 @@ if entry not in s:
 PY
 
 # rfd 0.17.2 is a transitive dependency in the PDFCraft v0.23.2 graph; checking
-# only for literal \`rfd::\` source references misses it (and silently leaves Cargo on crates.io).
+# only for literal rfd source references misses it (and silently leaves Cargo on crates.io).
 # Detect the locked dependency or an explicit manifest dependency, then force Cargo to resolve
 # the Android-compatible vendored implementation before compiling.
 if grep -q '^name = "rfd"$' "$SRC/Cargo.lock" 2>/dev/null ||

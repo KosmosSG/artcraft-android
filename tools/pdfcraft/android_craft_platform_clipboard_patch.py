@@ -1,13 +1,20 @@
 #!/usr/bin/env python3
 """Select the JNI-backed arboard clipboard on Android, not the Unix Wayland module."""
 from pathlib import Path
+import os
+import subprocess
 import sys
-import tomllib
 
-src = Path(sys.argv[1]).resolve()
-workspace = tomllib.loads((src / "Cargo.toml").read_text())
-if workspace.get("workspace", {}).get("package", {}).get("version") != "0.23.2":
-    raise SystemExit("PDFCraft Android clipboard adapter is pinned to workspace 0.23.2")
+# PDFCraft v0.23.2 pins craft-libs to this immutable git revision in Cargo.lock.
+REV = "9888a585552d872ec94734daf064f96a0a25c41e"
+cargo_home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")).resolve()
+matches = list((cargo_home / "git/checkouts").glob(f"craft-libs-*/{REV}"))
+if len(matches) != 1:
+    raise SystemExit(f"Expected one fetched craft-libs checkout at {REV}; found {len(matches)}")
+src = matches[0]
+actual = subprocess.check_output(["git", "-C", str(src), "rev-parse", "HEAD"], text=True).strip()
+if actual != REV:
+    raise SystemExit(f"craft-libs checkout is {actual}, expected immutable revision {REV}")
 
 offer_dir = src / "crates/platform/src/clipboard/offer"
 mod_path = offer_dir / "mod.rs"

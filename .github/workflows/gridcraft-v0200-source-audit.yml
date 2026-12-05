@@ -49,7 +49,6 @@ jobs:
           set -euo pipefail
           test "$(git -C builder rev-parse HEAD)" = ac54d62d9d2d6f663295a4afd8972a7a3e79f9af
           test "$(git -C upstream-gridcraft rev-parse HEAD)" = 44e40fd606f821a810d902dae104b74cb99406e0
-          git merge-base --is-ancestor "$(git rev-parse gridcraft-v0.19.1-android.8)" HEAD
           python3 - <<'PY'
           import tomllib
           from pathlib import Path

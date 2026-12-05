@@ -19,6 +19,14 @@ def one(text: str, old: str, new: str, label: str) -> str:
 def apply_pressure_ink(source_root: Path, pressure_module: Path) -> None:
     ink = source_root / "crates" / "ui-egui" / "src" / "ink.rs"
     code = ink.read_text(encoding="utf-8")
+    if "WC_ANDROID_CRAFT_UI_STYLUS_V1" in code:
+        if "include!(\"wordcraft-stylus-pressure.rs.inc\")" not in code:
+            raise RuntimeError("WordCraft craft-ui pressure module was not installed by the stylus port")
+        if "wc_pressure_segments" not in code or "pointer.sample.pressure" not in code:
+            raise RuntimeError("WordCraft craft-ui pressure capture/commit hooks are incomplete")
+        return
+    ink = source_root / "crates" / "ui-egui" / "src" / "ink.rs"
+    code = ink.read_text(encoding="utf-8")
     assert "WC_ANDROID_PRESSURE_STROKES_V1" in pressure_module.read_text(encoding="utf-8")
     code = one(
         code,

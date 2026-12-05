@@ -3076,24 +3076,30 @@ if entry not in s:
     p.write_text(s)
 PY
 
-# Some apps call `rfd` directly from a crate that ends up in the launcher's dependency graph
-# (PDFCraft does, in ~18 files), and rfd 0.17 ships no Android backend, so it fails to compile for
-# `aarch64-linux-android`. Vendor the builder's Android-compatible copy (a stub backend that
-# resolves dialogs to "cancelled") and patch it into the workspace so the launcher builds. Real
-# open/save on Android needs a platform adapter (see adapters/README.md).
-if grep -rqE '\brfd::' "$SRC"/crates/*/src 2>/dev/null; then
-    echo "Vendoring an Android-compatible rfd for $TITLE (native file dialogs become no-ops)..."
+# rfd 0.17.2 is a transitive dependency in the PDFCraft v0.23.2 graph; checking
+# only for literal `rfd::` source references misses it (and silently leaves Cargo on crates.io).
+# Detect the locked dependency or an explicit manifest dependency, then force Cargo to resolve
+# the Android-compatible vendored implementation before compiling.
+if grep -q '^name = "rfd"
+
+# Some apps also use arboard (the clipboard) from a crate in the launcher's dependency graph
+# (PDFCraft does). arboard ships no Android backend and its Unix backend needs X11/Wayland, so it
+# cannot compile for `aarch64-linux-android`. Vendor the builder's reviewed
+# Android-compatible JNI text-clipboard bridge and patch it in, just like rfd above.
+# Unsupported image/HTML operations may be limited; test these separately.
+if grep -qE '^name = "arboard"$' "$SRC/Cargo.lock" 2>/dev/null || grep -rqE '\barboard\b' "$SRC"/crates/*/src 2>/dev/null; then
+    echo "Vendoring the JNI-backed Android arboard for $TITLE..."
     mkdir -p "$SRC/vendor"
-    rm -rf "$SRC/vendor/rfd"
-    cp -a "$ROOT/vendor/rfd" "$SRC/vendor/rfd"
+    rm -rf "$SRC/vendor/arboard"
+    cp -a "$ROOT/vendor/arboard" "$SRC/vendor/arboard"
     python3 - "$SRC/Cargo.toml" <<'PY'
 from pathlib import Path
 import sys, tomllib
 p = Path(sys.argv[1])
 s = p.read_text()
-entry = 'rfd = { path = "vendor/rfd" }'
+entry = 'arboard = { path = "vendor/arboard" }'
 import re
-s = re.sub(r'^\s*rfd\s*=\s*\{.*?\}\s*(?:#.*)?\n?', '', s, flags=re.M)
+s = re.sub(r'^\s*arboard\s*=\s*\{.*?\}\s*(?:#.*)?\n?', '', s, flags=re.M)
 if entry not in s:
     header = "[patch.crates-io]"
     s = (s.replace(header, header + "\n" + entry, 1) if header in s
@@ -3101,6 +3107,480 @@ if entry not in s:
     tomllib.loads(s)
     p.write_text(s)
 PY
+fi
+
+# winit's stock Android backend only translates touch actions: `handle_input_event` maps
+# MotionAction::{Down,Move,Up,Cancel} to egui's `Touch` events and drops everything else
+# (`_ => None // TODO mouse events`), so a connected mouse degenerated into finger taps —
+# no right click, no wheel scrolling, no hover. Vendor the builder's patched winit (mouse
+# buttons, wheel -> MouseWheel, hover -> CursorMoved/Entered/Left, mouse-source moves no
+# longer masquerade as touch) and patch it into the workspace. PDFCraft already ships a
+# forked winit on the same upstream base: only its Android backend directory is
+# overwritten, so its non-Android customizations and its existing patch entry survive.
+echo "Vendoring the mouse/scroll-aware winit for $TITLE..."
+mkdir -p "$SRC/vendor"
+if [[ -d "$SRC/vendor/winit" ]]; then
+    rm -rf "$SRC/vendor/winit/src/platform_impl/android"
+    cp -a "$ROOT/vendor/winit/src/platform_impl/android" "$SRC/vendor/winit/src/platform_impl/android"
+else
+    rm -rf "$SRC/vendor/winit"
+    cp -a "$ROOT/vendor/winit" "$SRC/vendor/winit"
+fi
+# PDFCraft v0.15/v0.17/v0.18 pinned egui-winit needs winit's IME-reset API. The generic
+# builder's older mouse-aware vendor copy lacks it. For this disposable candidate
+# only, restore the exact official winit commit and reapply the guarded Android
+# mouse/scroll/hover backend. Do not silently fall back to touch-only input.
+if [[ "$APP" == "pdfcraft" && ( "${PDFCRAFT_REF:-}" == "v0.15.0" || "${PDFCRAFT_REF:-}" == "v0.17.0" || "${PDFCRAFT_REF:-}" == "v0.18.0" || "${PDFCRAFT_REF:-}" == "v0.19.0" || "${PDFCRAFT_REF:-}" == "v0.20.0" || "${PDFCRAFT_REF:-}" == "v0.21.1" || "${PDFCRAFT_REF:-}" == "v0.22.0" || "${PDFCRAFT_REF:-}" == "v0.23.2" ) ]]; then
+    python3 "$ROOT/tools/pdfcraft/winit_v015_compat.py" \
+        "$SRC" "$ROOT/vendor/winit/src/platform_impl/android"
+    # PDFCRAFT_ANDROID5_DESTROY_EXITS_NATIVE_LOOP: pinned Android winit
+    # ignores MainEvent::Destroy, leaving run_app_on_demand alive after
+    # Java finishAndRemoveTask. Patch only this staged PDFCraft vendor copy.
+    python3 "$ROOT/tools/pdfcraft/android_native_exit_patch.py" "$SRC/vendor/winit"
+fi
+python3 - "$SRC/Cargo.toml" <<'PY'
+from pathlib import Path
+import sys, tomllib
+p = Path(sys.argv[1])
+s = p.read_text()
+entry = 'winit = { path = "vendor/winit" }'
+# Remove any existing winit patch entry to avoid duplicate keys
+import re
+# Remove lines starting with winit = (possibly with whitespace) within patch.crates-io section
+# Simple approach: remove all occurrences of lines that look like winit patch
+s = re.sub(r'^\s*winit\s*=\s*\{.*?\}\s*(?:#.*)?\n?', '', s, flags=re.M)
+if entry not in s:
+    header = "[patch.crates-io]"
+    s = (s.replace(header, header + "\n" + entry, 1) if header in s
+         else s.rstrip() + "\n\n" + header + "\n" + entry + "\n")
+    tomllib.loads(s)
+    p.write_text(s)
+PY
+
+# The sync-picker ANR fix lives in android-activity's glue layer: while a blocking pick
+# parks the Rust main thread, JVM-thread lifecycle callbacks must not block on it (they
+# would be ANR'd by Android after ~5s). The builder's Android soft-keyboard bridge also
+# overrides android-activity's native `show_soft_input`/`hide_soft_input` so they drive the
+# Activity's own editable IME view (see templates/android/SafActivity.java) instead of the
+# unreliable decor-view call. Both fixes live in the vendored copy, so any launcher that uses
+# the SAF bridge (`ARTCRAFT_ANDROID_SAF_BRIDGE`) or the IME bridge (`mod ime_bridge`) needs it;
+# the others keep the crates.io dependency.
+if grep -qE 'ARTCRAFT_ANDROID_SAF_BRIDGE|mod ime_bridge' "$ANDROID_DIR/src/lib.rs"; then
+    echo "Vendoring the ANR-safe android-activity glue for $TITLE..."
+    rm -rf "$SRC/vendor/android-activity"
+    cp -a "$ROOT/vendor/android-activity" "$SRC/vendor/android-activity"
+    if [[ "$APP" == "pdfcraft" ]]; then
+        python3 "$ROOT/tools/pdfcraft/activity_history_patch.py" "$SRC/vendor/android-activity"
+        python3 "$ROOT/tools/pdfcraft/stylus_native_patch.py" "$SRC/vendor/android-activity"
+    fi
+    python3 - "$SRC/Cargo.toml" <<'PY'
+from pathlib import Path
+import sys, tomllib
+p = Path(sys.argv[1])
+s = p.read_text()
+entry = 'android-activity = { path = "vendor/android-activity" }'
+import re
+s = re.sub(r'^\s*android-activity\s*=\s*\{.*?\}\s*(?:#.*)?\n?', '', s, flags=re.M)
+if entry not in s:
+    header = "[patch.crates-io]"
+    s = (s.replace(header, header + "\n" + entry, 1) if header in s
+         else s.rstrip() + "\n\n" + header + "\n" + entry + "\n")
+    tomllib.loads(s)
+    p.write_text(s)
+PY
+fi
+
+# PDFCraft v0.23.2 requires arboard ^3.7. The upstream crate still has no Android
+# backend, so this candidate vendors the 3.7.0 manifest/API line with the reviewed
+# Android JNI clipboard backend retained in vendor/arboard/src/platform/android.rs.
+# Verify the vendored package version and the resolved path dependency; never bypass
+# clipboard tests or silently fall back to a registry build without the Android backend.
+if [[ "$APP" == "pdfcraft" && ( "${PDFCRAFT_REF:-}" == "v0.17.0" || "${PDFCRAFT_REF:-}" == "v0.18.0" || "${PDFCRAFT_REF:-}" == "v0.19.0" || "${PDFCRAFT_REF:-}" == "v0.20.0" || "${PDFCRAFT_REF:-}" == "v0.21.1" || "${PDFCRAFT_REF:-}" == "v0.22.0" || "${PDFCRAFT_REF:-}" == "v0.23.2" ) ]]; then
+    python3 - "$SRC/Cargo.toml" "$SRC/vendor/arboard/Cargo.toml" "$SRC/Cargo.lock" <<'PY'
+from pathlib import Path
+import sys, tomllib
+workspace = tomllib.loads(Path(sys.argv[1]).read_text())
+vendor = tomllib.loads(Path(sys.argv[2]).read_text())
+lock = tomllib.loads(Path(sys.argv[3]).read_text())
+assert workspace.get("patch", {}).get("crates-io", {}).get("arboard") == {"path": "vendor/arboard"}, "workspace does not patch crates.io arboard to Android vendor"
+assert vendor["package"]["name"] == "arboard" and vendor["package"]["version"] == "3.7.0", "Android arboard vendor must be version 3.7.0"
+matches = [p for p in lock.get("package", []) if p["name"] == "arboard"]
+assert len(matches) == 1 and matches[0]["version"] == "3.7.0", "Cargo.lock must resolve exactly one arboard 3.7.0 package"
+print("PASS: PDFCraft Android arboard 3.7.0 JNI vendor and Cargo.lock resolution")
+PY
+fi
+
+# A `target/` directory left behind by running cargo inside a vendored crate must never be
+# copied into the app tree: it is hundreds of megabytes and cargo ignores nested target dirs
+# of path dependencies anyway. `rm -rf` is a no-op when the glob matches nothing.
+rm -rf "$SRC/vendor"/*/target
+
+# The Android adapter (adapters/<app>/) supplies both the complete eframe shell and the SAF
+# file bridge, so the builder no longer rewrites apps/vectorcraft-android/src/lib.rs here. The
+# hardcoded eframe-bridge repairs that used to live at this point were removed: they installed
+# Services::default() (no file services) and could clobber the adapter.
+
+
+
+say 5 "Preparing a builder-owned signing key..."
+KEY="keys/artcraft-builder.jks"
+KEY_PASSWORD_FILE="keys/.keystore-password"
+mkdir -p keys
+chmod 700 keys
+if [[ ! -f "$KEY_PASSWORD_FILE" ]]; then
+    if [[ -f "$KEY" ]]; then
+        # Compatibility with earlier builder versions, which used this local-only password.
+        printf 'android\n' > "$KEY_PASSWORD_FILE"
+    else
+        python3 -c 'import secrets; print(secrets.token_urlsafe(24))' > "$KEY_PASSWORD_FILE"
+    fi
+    chmod 600 "$KEY_PASSWORD_FILE"
+fi
+KEY_PASSWORD="$(<"$KEY_PASSWORD_FILE")"
+if [[ ! -f "$KEY" ]]; then
+    command -v keytool >/dev/null 2>&1 || fail "keytool is required. Install a JDK (on Fedora: sudo dnf install java-25-openjdk-devel)."
+    keytool -genkeypair -noprompt -v \
+        -keystore "$KEY" -storetype JKS \
+        -storepass "$KEY_PASSWORD" -keypass "$KEY_PASSWORD" \
+        -alias artcraftbuilder -keyalg RSA -keysize 2048 -validity 10000 \
+        -dname "CN=ArtCraft Android Builder, OU=Local Builds, O=ArtCraft, C=US"
+    chmod 600 "$KEY"
+fi
+
+# cargo-apk versions that predate signing environment variables can still use the same key.
+# This path is relative to the generated Android crate's Cargo.toml and remains inside this builder.
+if [[ -f "$ANDROID_DIR/.artcraft-android-builder-generated" ]]; then
+    python3 - "$ANDROID_DIR/Cargo.toml" "$KEY_PASSWORD" <<'PY'
+from pathlib import Path
+import json, sys, tomllib
+p = Path(sys.argv[1])
+password = json.dumps(sys.argv[2])
+s = p.read_text()
+for profile in ("dev", "release"):
+    section = f"[package.metadata.android.signing.{profile}]"
+    if section not in s:
+        s = s.rstrip() + f"\n\n{section}\npath = \"../../../../keys/artcraft-builder.jks\"\nkeystore_password = {password}\n"
+tomllib.loads(s)
+p.write_text(s)
+PY
+fi
+
+# Resolve craft-platform's pinned git dependency before compilation, then patch its
+# Cargo checkout so Android selects the JNI clipboard adapter rather than Unix Wayland.
+if [[ "$APP" == "pdfcraft" && "${PDFCRAFT_REF:-}" == "v0.23.2" ]]; then
+    cargo tree --manifest-path "$SRC/Cargo.toml" --target aarch64-linux-android -i craft-platform >/dev/null ||
+        fail "Could not resolve the pinned craft-platform Android dependency"
+    python3 "$ROOT/tools/pdfcraft/android_craft_platform_clipboard_patch.py" ||
+        fail "Could not apply the pinned craft-platform Android clipboard adapter"
+fi
+
+# rfd 0.17.2 has no Android backend. PDFCraft's Android app uses the SAF bridge,
+# so retain the native error dialog only on desktop targets.
+if [[ "$APP" == "pdfcraft" && "${PDFCRAFT_REF:-}" == "v0.23.2" ]]; then
+    python3 "$ROOT/tools/pdfcraft/android_rfd_desktop_only_patch.py" "$ROOT/$SRC" ||
+        fail "Could not isolate PDFCraft's desktop-only rfd error dialog"
+fi
+
+say 6 "Building $TITLE ($MODE)..."
+mkdir -p "build/$APP/target" output logs
+export CARGO_TARGET_DIR="$ROOT/build/$APP/target"
+STAMP="$(date +%Y%m%d-%H%M%S)"
+BUILD_START_EPOCH="$(date +%s)"
+LOG="logs/$APP-$MODE-$STAMP.log"
+cd "$ANDROID_DIR"
+
+# The APK is named after the version the app's own source declares, so a release built from
+# `vectorcraft` v0.12.0 lands as `output/vectorcraft-0.12.0.apk` instead of a version-less
+# `vectorcraft-release.apk`. Read the workspace `[workspace.package] version` (the value cargo bakes
+# into the APK's own `versionName`) and fall back to the launcher crate's version for sources that do
+# not pin one at the workspace level.
+APP_VERSION="$(python3 - "$ROOT/$SRC" "$APP" <<'PY'
+import pathlib, sys, tomllib
+
+root, app = pathlib.Path(sys.argv[1]), sys.argv[2]
+for path in (
+    root / "Cargo.toml",
+    root / "apps" / app / "Cargo.toml",
+    root / "apps" / (app + "-android") / "Cargo.toml",
+):
+    try:
+        data = tomllib.loads(path.read_text())
+    except (OSError, tomllib.TOMLDecodeError):
+        continue
+    version = data.get("workspace", {}).get("package", {}).get("version")
+    if not version:
+        version = data.get("package", {}).get("version")
+    if isinstance(version, str) and version:
+        print(version)
+        break
+else:
+    print("0.0.0")
+PY
+)"
+
+# FigCraft and DeckCraft set `CRAFT_FONTS_DIR = "../craft-fonts"` (relative) in .cargo/config.toml.
+# cargo-subcommand, which cargo-apk uses to locate the workspace, canonicalizes that path and aborts
+# with an I/O error when the directory is absent. Create an (empty) directory so the path resolves;
+# the fonts are optional and the app's build script warns and uses system fonts when they are missing.
+mkdir -p "$ROOT/source/craft-fonts"
+
+if needs_apk2 "$APP"; then APK_CMD=(cargo apk2 build); else APK_CMD=(cargo apk build); fi
+if [[ "$MODE" == "release" ]]; then
+    if CARGO_APK_RELEASE_KEYSTORE="$ROOT/$KEY" \
+       CARGO_APK_RELEASE_KEYSTORE_PASSWORD="$KEY_PASSWORD" \
+       "${APK_CMD[@]}" --release 2>&1 | tee "$ROOT/$LOG"; then
+        :
+    else
+        status=$?
+        fail "Release build failed (exit $status). Log: $ROOT/$LOG"
+    fi
+    FINAL_APK="$ROOT/output/$APP-$APP_VERSION.apk"
+else
+    if CARGO_APK_DEV_KEYSTORE="$ROOT/$KEY" \
+       CARGO_APK_DEV_KEYSTORE_PASSWORD="$KEY_PASSWORD" \
+       "${APK_CMD[@]}" 2>&1 | tee "$ROOT/$LOG"; then
+        :
+    else
+        status=$?
+        fail "Debug build failed (exit $status). Log: $ROOT/$LOG"
+    fi
+    FINAL_APK="$ROOT/output/$APP-$APP_VERSION-debug.apk"
+fi
+
+# cargo-apk and cargo-apk2 have used slightly different APK output subdirectories/names.
+# Prefer an APK freshly produced by this invocation; fall back to the legacy path for older versions.
+BUILT_APK="$(find "$CARGO_TARGET_DIR" -type f -name '*.apk' -printf '%T@ %p\n' 2>/dev/null | sort -rn | awk -v started="$BUILD_START_EPOCH" '$1 >= started - 3 { $1=""; sub(/^ /, ""); print; exit }')"
+if [[ -z "$BUILT_APK" ]]; then
+    if [[ "$MODE" == "release" && -f "$CARGO_TARGET_DIR/release/apk/$APP.apk" ]]; then
+        BUILT_APK="$CARGO_TARGET_DIR/release/apk/$APP.apk"
+    elif [[ "$MODE" == "debug" && -f "$CARGO_TARGET_DIR/debug/apk/$APP.apk" ]]; then
+        BUILT_APK="$CARGO_TARGET_DIR/debug/apk/$APP.apk"
+    fi
+fi
+
+[[ -n "$BUILT_APK" && -f "$BUILT_APK" ]] || {
+    echo "Expected a newly built APK under $CARGO_TARGET_DIR" >&2
+    echo "Searching generated artifacts:" >&2
+    find "$CARGO_TARGET_DIR" -type f -name '*.apk' -print >&2 || true
+    fail "Build command returned success but the APK artifact was not found. Log: $ROOT/$LOG"
+}
+cp -f "$BUILT_APK" "$FINAL_APK"
+
+say 7 "Verifying the Android file bridge in the built APK..."
+verify_android_bridge "$APP" "$BUILT_APK"
+
+say 8 "Build succeeded."
+echo "App: $TITLE"
+echo "Mode: $MODE"
+echo "APK: $FINAL_APK"
+echo "Size: $(du -h "$FINAL_APK" | awk '{print $1}')"
+echo "SHA-256: $(sha256sum "$FINAL_APK" | awk '{print $1}')"
+echo "Log: $ROOT/$LOG"
+echo
+echo "This is a locally signed build. Keep keys/artcraft-builder.jks for compatible future updates."
+echo "Public distribution should use a separately managed signing key."
+ "$ROOT/vendor/arboard/Cargo.toml" ||
+        fail "PDFCraft Android arboard fork is not aligned to upstream 3.7.0"
+    cargo update --manifest-path "$SRC/Cargo.toml" -p arboard --precise 3.7.0 ||
+        fail "Cannot resolve PDFCraft against the Android-compatible arboard 3.7.0 fork"
+    cargo tree --manifest-path "$SRC/Cargo.toml" --target aarch64-linux-android -i arboard |
+        grep -F 'arboard v3.7.0 (' |
+        grep -F 'vendor/arboard' >/dev/null ||
+        fail "Unreviewed Android clipboard dependency resolution; aborting"
+    echo "PDFCraft Android clipboard uses the 3.7.0-compatible JNI backend."
+fi
+
+# craft-platform v0.1.0 is fetched as a git dependency, not part of the PDFCraft checkout.
+# cargo tree above resolves the exact lockfile revision; patch that checkout in place so
+# Android selects the JNI arboard adapter instead of compiling the Unix Wayland module.
+if [[ "$APP" == "pdfcraft" && "${PDFCRAFT_REF:-}" == "v0.23.2" ]]; then
+    python3 "$ROOT/tools/pdfcraft/android_craft_platform_clipboard_patch.py" ||
+        fail "Could not apply the pinned craft-platform Android clipboard adapter"
+fi
+
+# A `target/` directory left behind by running cargo inside a vendored crate must never be
+# copied into the app tree: it is hundreds of megabytes and cargo ignores nested target dirs
+# of path dependencies anyway. `rm -rf` is a no-op when the glob matches nothing.
+rm -rf "$SRC/vendor"/*/target
+
+# The Android adapter (adapters/<app>/) supplies both the complete eframe shell and the SAF
+# file bridge, so the builder no longer rewrites apps/vectorcraft-android/src/lib.rs here. The
+# hardcoded eframe-bridge repairs that used to live at this point were removed: they installed
+# Services::default() (no file services) and could clobber the adapter.
+
+
+
+say 5 "Preparing a builder-owned signing key..."
+KEY="keys/artcraft-builder.jks"
+KEY_PASSWORD_FILE="keys/.keystore-password"
+mkdir -p keys
+chmod 700 keys
+if [[ ! -f "$KEY_PASSWORD_FILE" ]]; then
+    if [[ -f "$KEY" ]]; then
+        # Compatibility with earlier builder versions, which used this local-only password.
+        printf 'android\n' > "$KEY_PASSWORD_FILE"
+    else
+        python3 -c 'import secrets; print(secrets.token_urlsafe(24))' > "$KEY_PASSWORD_FILE"
+    fi
+    chmod 600 "$KEY_PASSWORD_FILE"
+fi
+KEY_PASSWORD="$(<"$KEY_PASSWORD_FILE")"
+if [[ ! -f "$KEY" ]]; then
+    command -v keytool >/dev/null 2>&1 || fail "keytool is required. Install a JDK (on Fedora: sudo dnf install java-25-openjdk-devel)."
+    keytool -genkeypair -noprompt -v \
+        -keystore "$KEY" -storetype JKS \
+        -storepass "$KEY_PASSWORD" -keypass "$KEY_PASSWORD" \
+        -alias artcraftbuilder -keyalg RSA -keysize 2048 -validity 10000 \
+        -dname "CN=ArtCraft Android Builder, OU=Local Builds, O=ArtCraft, C=US"
+    chmod 600 "$KEY"
+fi
+
+# cargo-apk versions that predate signing environment variables can still use the same key.
+# This path is relative to the generated Android crate's Cargo.toml and remains inside this builder.
+if [[ -f "$ANDROID_DIR/.artcraft-android-builder-generated" ]]; then
+    python3 - "$ANDROID_DIR/Cargo.toml" "$KEY_PASSWORD" <<'PY'
+from pathlib import Path
+import json, sys, tomllib
+p = Path(sys.argv[1])
+password = json.dumps(sys.argv[2])
+s = p.read_text()
+for profile in ("dev", "release"):
+    section = f"[package.metadata.android.signing.{profile}]"
+    if section not in s:
+        s = s.rstrip() + f"\n\n{section}\npath = \"../../../../keys/artcraft-builder.jks\"\nkeystore_password = {password}\n"
+tomllib.loads(s)
+p.write_text(s)
+PY
+fi
+
+say 6 "Building $TITLE ($MODE)..."
+mkdir -p "build/$APP/target" output logs
+export CARGO_TARGET_DIR="$ROOT/build/$APP/target"
+STAMP="$(date +%Y%m%d-%H%M%S)"
+BUILD_START_EPOCH="$(date +%s)"
+LOG="logs/$APP-$MODE-$STAMP.log"
+cd "$ANDROID_DIR"
+
+# The APK is named after the version the app's own source declares, so a release built from
+# `vectorcraft` v0.12.0 lands as `output/vectorcraft-0.12.0.apk` instead of a version-less
+# `vectorcraft-release.apk`. Read the workspace `[workspace.package] version` (the value cargo bakes
+# into the APK's own `versionName`) and fall back to the launcher crate's version for sources that do
+# not pin one at the workspace level.
+APP_VERSION="$(python3 - "$ROOT/$SRC" "$APP" <<'PY'
+import pathlib, sys, tomllib
+
+root, app = pathlib.Path(sys.argv[1]), sys.argv[2]
+for path in (
+    root / "Cargo.toml",
+    root / "apps" / app / "Cargo.toml",
+    root / "apps" / (app + "-android") / "Cargo.toml",
+):
+    try:
+        data = tomllib.loads(path.read_text())
+    except (OSError, tomllib.TOMLDecodeError):
+        continue
+    version = data.get("workspace", {}).get("package", {}).get("version")
+    if not version:
+        version = data.get("package", {}).get("version")
+    if isinstance(version, str) and version:
+        print(version)
+        break
+else:
+    print("0.0.0")
+PY
+)"
+
+# FigCraft and DeckCraft set `CRAFT_FONTS_DIR = "../craft-fonts"` (relative) in .cargo/config.toml.
+# cargo-subcommand, which cargo-apk uses to locate the workspace, canonicalizes that path and aborts
+# with an I/O error when the directory is absent. Create an (empty) directory so the path resolves;
+# the fonts are optional and the app's build script warns and uses system fonts when they are missing.
+mkdir -p "$ROOT/source/craft-fonts"
+
+if needs_apk2 "$APP"; then APK_CMD=(cargo apk2 build); else APK_CMD=(cargo apk build); fi
+if [[ "$MODE" == "release" ]]; then
+    if CARGO_APK_RELEASE_KEYSTORE="$ROOT/$KEY" \
+       CARGO_APK_RELEASE_KEYSTORE_PASSWORD="$KEY_PASSWORD" \
+       "${APK_CMD[@]}" --release 2>&1 | tee "$ROOT/$LOG"; then
+        :
+    else
+        status=$?
+        fail "Release build failed (exit $status). Log: $ROOT/$LOG"
+    fi
+    FINAL_APK="$ROOT/output/$APP-$APP_VERSION.apk"
+else
+    if CARGO_APK_DEV_KEYSTORE="$ROOT/$KEY" \
+       CARGO_APK_DEV_KEYSTORE_PASSWORD="$KEY_PASSWORD" \
+       "${APK_CMD[@]}" 2>&1 | tee "$ROOT/$LOG"; then
+        :
+    else
+        status=$?
+        fail "Debug build failed (exit $status). Log: $ROOT/$LOG"
+    fi
+    FINAL_APK="$ROOT/output/$APP-$APP_VERSION-debug.apk"
+fi
+
+# cargo-apk and cargo-apk2 have used slightly different APK output subdirectories/names.
+# Prefer an APK freshly produced by this invocation; fall back to the legacy path for older versions.
+BUILT_APK="$(find "$CARGO_TARGET_DIR" -type f -name '*.apk' -printf '%T@ %p\n' 2>/dev/null | sort -rn | awk -v started="$BUILD_START_EPOCH" '$1 >= started - 3 { $1=""; sub(/^ /, ""); print; exit }')"
+if [[ -z "$BUILT_APK" ]]; then
+    if [[ "$MODE" == "release" && -f "$CARGO_TARGET_DIR/release/apk/$APP.apk" ]]; then
+        BUILT_APK="$CARGO_TARGET_DIR/release/apk/$APP.apk"
+    elif [[ "$MODE" == "debug" && -f "$CARGO_TARGET_DIR/debug/apk/$APP.apk" ]]; then
+        BUILT_APK="$CARGO_TARGET_DIR/debug/apk/$APP.apk"
+    fi
+fi
+
+[[ -n "$BUILT_APK" && -f "$BUILT_APK" ]] || {
+    echo "Expected a newly built APK under $CARGO_TARGET_DIR" >&2
+    echo "Searching generated artifacts:" >&2
+    find "$CARGO_TARGET_DIR" -type f -name '*.apk' -print >&2 || true
+    fail "Build command returned success but the APK artifact was not found. Log: $ROOT/$LOG"
+}
+cp -f "$BUILT_APK" "$FINAL_APK"
+
+say 7 "Verifying the Android file bridge in the built APK..."
+verify_android_bridge "$APP" "$BUILT_APK"
+
+say 8 "Build succeeded."
+echo "App: $TITLE"
+echo "Mode: $MODE"
+echo "APK: $FINAL_APK"
+echo "Size: $(du -h "$FINAL_APK" | awk '{print $1}')"
+echo "SHA-256: $(sha256sum "$FINAL_APK" | awk '{print $1}')"
+echo "Log: $ROOT/$LOG"
+echo
+echo "This is a locally signed build. Keep keys/artcraft-builder.jks for compatible future updates."
+echo "Public distribution should use a separately managed signing key."
+ "$SRC/Cargo.lock" 2>/dev/null ||
+   grep -rqE '(^|[[:space:]])rfd[[:space:]]*=' "$SRC"/crates/*/Cargo.toml "$SRC"/apps/*/Cargo.toml 2>/dev/null; then
+    echo "Vendoring Android-compatible rfd for $TITLE..."
+    [[ -f "$ROOT/vendor/rfd/Cargo.toml" ]] || fail "Reviewed Android rfd vendor is missing"
+    mkdir -p "$SRC/vendor"
+    rm -rf "$SRC/vendor/rfd"
+    cp -a "$ROOT/vendor/rfd" "$SRC/vendor/rfd"
+    python3 - "$SRC/Cargo.toml" <<'PY'
+from pathlib import Path
+import re, sys, tomllib
+p = Path(sys.argv[1])
+s = p.read_text()
+entry = 'rfd = { path = "vendor/rfd" }'
+s = re.sub(r'^\\s*rfd\\s*=\\s*\\{.*?\\}\\s*(?:#.*)?\\n?', '', s, flags=re.M)
+if entry not in s:
+    header = "[patch.crates-io]"
+    s = (s.replace(header, header + "\\n" + entry, 1) if header in s
+         else s.rstrip() + "\\n\\n" + header + "\\n" + entry + "\\n")
+tomllib.loads(s)
+p.write_text(s)
+PY
+    # A [patch.crates-io] entry alone does not guarantee the existing lockfile stops
+    # selecting the registry source. Update only rfd, then assert the target graph uses vendor/rfd.
+    cargo update --manifest-path "$SRC/Cargo.toml" -p rfd ||
+        fail "Could not refresh the lockfile to the vendored Android rfd"
+    RFD_TREE="$(cargo tree --manifest-path "$SRC/Cargo.toml" --target aarch64-linux-android -i rfd)" ||
+        fail "Could not inspect the Android rfd dependency graph"
+    grep -F "$SRC/vendor/rfd" <<<"$RFD_TREE" >/dev/null ||
+        fail "Android rfd still resolves outside the vendored source; refusing to build"
+    echo "Verified: Android rfd resolves to $SRC/vendor/rfd."
 fi
 
 # Some apps also use arboard (the clipboard) from a crate in the launcher's dependency graph

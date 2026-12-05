@@ -63,6 +63,7 @@ jobs:
           docs/pdfcraft-v0.23.2-android-integration-review.md
           lib/build-common.sh
           tools/pdfcraft/android_canvas_input_patch.py
+          tools/pdfcraft/android_craft_platform_clipboard_patch.py
           tools/pdfcraft/android_interaction_patch.py
           tools/pdfcraft/android_tools_menu_patch.py
           tools/pdfcraft/sidebar_scroll_patch.py

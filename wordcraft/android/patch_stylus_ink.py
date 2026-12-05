@@ -19,9 +19,6 @@ def _apply_craft_ui_stylus_ink(wordcraft_root: Path, curve_file: Path) -> None:
     """Port the Android stylus overlay to WordCraft's v0.20 craft CanvasTool API."""
     ink = wordcraft_root / "crates" / "ui-egui" / "src" / "ink.rs"
     source = ink.read_text(encoding="utf-8")
-    if "impl CanvasTool for InkCanvasTool" in source:
-        _apply_craft_ui_stylus_ink(wordcraft_root, curve_file)
-        return
     curve = curve_file.read_text(encoding="utf-8")
     pressure_file = curve_file.with_name("stylus_pressure.rs.inc")
     pressure = pressure_file.read_text(encoding="utf-8")
@@ -217,6 +214,9 @@ def _apply_craft_ui_stylus_ink(wordcraft_root: Path, curve_file: Path) -> None:
 def apply_stylus_ink(wordcraft_root: Path, curve_file: Path) -> None:
     ink = wordcraft_root / "crates" / "ui-egui" / "src" / "ink.rs"
     source = ink.read_text(encoding="utf-8")
+    if "impl CanvasTool for InkCanvasTool" in source:
+        _apply_craft_ui_stylus_ink(wordcraft_root, curve_file)
+        return
     assert "WC_STYLUS_CURVE_SMOOTHING_V1" in curve_file.read_text(encoding="utf-8")
     source = one(
         source,

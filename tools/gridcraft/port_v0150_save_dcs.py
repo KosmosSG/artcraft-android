@@ -152,13 +152,16 @@ def port(checkout: Path, *, verify_only: bool = False) -> dict:
     # GridCraft 0.15 moved alert() under app::commands with pub(super)
     # visibility. This Android-only save shim is in crate root lib.rs, so
     # allow crate-local access without making the method public to API users.
-    src["commands"] = once(
-        src["commands"],
-        "    pub(super) fn alert(&mut self, e: String) {",
-        "    // " + MARKER + ": save failure surfaced from root Android SAF shim.\n"
-        "    pub(crate) fn alert(&mut self, e: String) {",
-        SOURCES["commands"],
-    )
+    alert_old = "    pub(super) fn alert(&mut self, e: String) {"
+    alert_new = "    pub(crate) fn alert(&mut self, e: String) {"
+    if src["commands"].count(alert_old) == 1:
+        src["commands"] = once(
+            src["commands"], alert_old,
+            "    // " + MARKER + ": save failure surfaced from root Android SAF shim.\n" + alert_new,
+            SOURCES["commands"],
+        )
+    elif src["commands"].count(alert_new) != 1:
+        raise RuntimeError(f"{SOURCES['commands']}: expected one accessible alert() anchor")
     src["lib"] += "\n" + save + "\n" + (ROOT / "editor_escape.rs").read_text() + "\n" + (ROOT / "dcs_tests.rs").read_text() + "\n" + APP_HELPER
     src["quit"] = once(
         src["quit"],

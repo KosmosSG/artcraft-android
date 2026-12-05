@@ -1,4 +1,5 @@
 name: GridCraft v0.20.0 upstream compatibility audit
+# Review pass 2: port scripts now accept the exact v0.20.0 source and alert visibility.
 
 on:
   push:

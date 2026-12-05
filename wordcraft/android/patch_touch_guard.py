@@ -30,7 +30,7 @@ def apply_touch_guard(root: Path) -> None:
         if "WC_ANDROID_NO_SELECTION_DURING_TWO_FINGER_V1" not in canvas_source:
             canvas_source = canvas_source.replace(
                 anchor,
-                anchor + "\\n    // WC_ANDROID_NO_SELECTION_DURING_TWO_FINGER_V1: the craft canvas host\\n    // owns multi-touch navigation and cancels its captured tool before panning.\\n",
+                anchor + "\n    // WC_ANDROID_NO_SELECTION_DURING_TWO_FINGER_V1: the craft canvas host\n    // owns multi-touch navigation and cancels its captured tool before panning.\n",
                 1,
             )
             canvas.write_text(canvas_source, encoding="utf-8")

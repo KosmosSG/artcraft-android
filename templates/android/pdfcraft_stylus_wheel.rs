@@ -16,6 +16,7 @@ const WAIT: Duration = Duration::from_millis(400);
 // All actions below map to existing PDFCraft tools or commands.
 const LABELS: [&str; 12] = ["Select", "Hand", "Ink", "Highlight", "Text", "Eraser", "Undo", "Redo", "Eraser", "Note", "Rectangle", "Zoom"];
 const ICONS: [&str; 12] = ["mouse-pointer", "hand", "pencil", "highlighter", "type", "eraser", "undo-2", "redo-2", "eraser", "message-square-plus", "square", "zoom-in"];
+const ICON_GLYPHS: [&str; 12] = ["↖", "✋", "✎", "▨", "T", "⌫", "↶", "↷", "⌫", "✉", "□", "⊕"];
 const COMMANDS: [&str; 12] = ["view.select_tool", "view.hand_tool", "comment.ink", "comment.highlight", "edit.text", "comment.eraser", "edit.undo", "edit.redo", "comment.eraser", "comment.note", "comment.square", "view.marquee_zoom"];
 const DEFAULT_LAYOUT: [usize; 8] = [0, 1, 2, 3, 4, 5, 6, 7];
 const POSITIONS: [&str; 8] = ["Upper right", "Right", "Lower right", "Bottom", "Lower left", "Left", "Upper left", "Top"];
@@ -357,7 +358,13 @@ impl Wheel {
         }
         if !self.enabled && !self.customize_open { return; }
         let screen = ctx.content_rect();
-        let theme = pdfcraft_ui_egui::theme::Tokens::get(&ctx);
+        // Use the active egui style; v0.23.2 keeps its theme tokens private to the UI crate.
+        let visuals = ctx.style().visuals.clone();
+        let panel = visuals.panel_fill;
+        let border = visuals.widgets.noninteractive.bg_stroke.color;
+        let text = visuals.text_color();
+        let field = visuals.extreme_bg_color;
+        let text_muted = visuals.weak_text_color();
         // Brief toast: 1.9 seconds visible, then 0.5 seconds fading out.
         let elapsed = self.message_at.elapsed();
         if elapsed < FEEDBACK_HOLD + FEEDBACK_FADE {
@@ -375,13 +382,13 @@ impl Wheel {
                     let (rect, _) = ui.allocate_exact_size(vec2(350.0, 31.0), Sense::hover());
                     let painter = ui.painter_at(rect);
                     painter.rect_filled(rect, 13.0, Color32::from_rgba_unmultiplied(
-                        theme.panel.r(), theme.panel.g(), theme.panel.b(),
+                        panel.r(), panel.g(), panel.b(),
                         (244.0 * alpha) as u8));
                     painter.rect_stroke(rect, 13.0,
-                        Stroke::new(1.0, theme.border.gamma_multiply(alpha)),
+                        Stroke::new(1.0, border.gamma_multiply(alpha)),
                         StrokeKind::Inside);
                     painter.text(rect.center(), egui::Align2::CENTER_CENTER, self.message,
-                        FontId::proportional(11.0), theme.text.gamma_multiply(alpha));
+                        FontId::proportional(11.0), text.gamma_multiply(alpha));
                 });
         }
         if !self.open && !self.customize_open { return; }
@@ -406,7 +413,7 @@ impl Wheel {
         // Geometry and hit targets always share the same configured scale.
         let size = SIZE * scale;
         let highlighted = if self.customize_open { None } else { self.hover.and_then(|p| Self::hit(center, p, scale)) };
-        let dark = ui.visuals().dark_mode;
+        let dark = visuals.dark_mode;
         egui::Area::new(Id::new("pdf-wheel-plate"))
             .order(Order::Foreground)
             .fixed_pos(center - vec2(size * 0.5, size * 0.5))
@@ -431,7 +438,7 @@ impl Wheel {
                 }
                 painter.circle_filled(c, R * scale,
                     Color32::from_rgba_unmultiplied(
-                        theme.panel.r(), theme.panel.g(), theme.panel.b(), 245));
+                        panel.r(), panel.g(), panel.b(), 245));
                 for i in 0..8 {
                     let degrees = -67.5 + i as f32 * 45.0;
                     let first = (degrees - 21.4).to_radians();
@@ -443,9 +450,9 @@ impl Wheel {
                     }
                     let active = highlighted == Some(i);
                     let normal = if i % 2 == 0 {
-                        Self::mix(theme.panel, theme.field, if dark { 0.18 } else { 0.30 })
+                        Self::mix(panel, field, if dark { 0.18 } else { 0.30 })
                     } else {
-                        Self::mix(theme.panel, theme.field, if dark { 0.68 } else { 0.72 })
+                        Self::mix(panel, field, if dark { 0.68 } else { 0.72 })
                     };
                     let fill = if active {
                         Self::mix(normal, Color32::from_rgb(251, 180, 176), if dark { 0.48 } else { 0.22 })
@@ -453,15 +460,16 @@ impl Wheel {
                     painter.add(Shape::convex_polygon(vertices, fill,
                         Stroke::new(if active { 1.8 } else { 0.65 },
                             if active { Color32::from_rgb(251, 180, 176) }
-                            else { theme.border.gamma_multiply(0.70) })));
+                            else { border.gamma_multiply(0.70) })));
                     let a = degrees.to_radians();
                     let icon_pos = c + vec2(a.cos(), a.sin()) * 87.0 * scale;
-                    pdfcraft_ui_egui::icons::paint(ui,
-                        egui::Rect::from_center_size(icon_pos - vec2(0.0, 10.0), vec2(24.0, 24.0) * scale), ICONS[self.layout[i]], 24.0 * scale,
-                        if active { Color32::from_rgb(251,180,176) } else { theme.text });
+                    painter.text(icon_pos - vec2(0.0, 10.0) * scale,
+                        egui::Align2::CENTER_CENTER, ICON_GLYPHS[self.layout[i]],
+                        FontId::proportional(19.0 * scale),
+                        if active { Color32::from_rgb(251,180,176) } else { text });
                     painter.text(icon_pos + vec2(0.0, 13.0),
                         egui::Align2::CENTER_CENTER, LABELS[self.layout[i]],
-                        FontId::proportional(11.0 * scale), theme.text_muted);
+                        FontId::proportional(11.0 * scale), text_muted);
                 }
                 // Branded outer border, matching the Pc launcher and customization sliders.
                 // Scale line width with the wheel to keep the ring visually balanced.

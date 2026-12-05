@@ -62,6 +62,7 @@ jobs:
           .github/workflows/pdfcraft-candidate.yml
           docs/pdfcraft-v0.23.2-android-integration-review.md
           lib/build-common.sh
+          templates/android/pdfcraft_stylus_wheel.rs
           tools/pdfcraft/android_canvas_input_patch.py
           tools/pdfcraft/android_craft_platform_clipboard_patch.py
           tools/pdfcraft/android_interaction_patch.py

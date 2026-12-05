@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Protect WordCraft v0.14 Cargo workspace dependency from the older builder.
+"""Protect WordCraft craft-ui Cargo workspace dependency from the older builder.
 
 The reference builder's arboard vendoring regex removes *every* arboard
 assignment, including [workspace.dependencies], leaving cargo metadata broken.
@@ -18,7 +18,7 @@ def apply(builder: Path) -> None:
     upstream = builder / "source/wordcraft/Cargo.toml"
     shell = builder / "lib/build-common.sh"
     if upstream.read_text(encoding="utf-8").count(OFFICIAL) != 1:
-        raise ValueError("Expected pinned upstream 0.14 arboard workspace dependency is absent")
+        raise ValueError("Expected pinned upstream arboard workspace dependency is absent")
     code = shell.read_text(encoding="utf-8")
     if code.count(BUILDER_ANCHOR) != 1:
         raise ValueError("Pinned builder arboard hook changed; stop before deleting workspace dependency")
@@ -26,13 +26,13 @@ def apply(builder: Path) -> None:
     code = preserve_egui_winit_and_winit(code, upstream.read_text(encoding="utf-8"))
     code = preserve_wordcraft_014_api(code)
     shell.write_text(code, encoding="utf-8")
-    print("WordCraft 0.14: preserved upstream arboard and Storytold egui/winit 0.37 IME APIs")
+    print("WordCraft: preserved upstream arboard and Storytold egui/winit 0.37 IME APIs")
 
 
 # WordCraft 0.14.0 uses the Storytold-pinned egui 0.37 and winit fork.
 # The reference builder's egui-winit 0.36.2 and winit 0.30.13 vendor copies
 # are not interchangeable with the upstream IME request/acknowledgement APIs.
-PINNED_WIN = 'winit = { git = "https://github.com/storytold/winit.git", rev = "a517b3846ee8457d84ee4975110bfda6797c44dc" }'
+PINNED_WIN = 'winit = { git = "https://github.com/storytold/winit.git", rev = "3fd7ae64762f82a73b78bd24f453f82c4291067d" }'
 OLD_EGUI_DEP = 'egui-winit = "0.36"'
 OLD_EGUI_REG = '    egui_winit::android_activity::set_activity(android_app.activity_as_ptr());'
 EGUI_VENDOR_START = 'echo "Vendoring the Android-compatible egui-winit for $TITLE (system clipboard via JNI)..."'

@@ -20,11 +20,20 @@ assert 'assets/pdfcraft/approved-icon.webp' not in workflow, 'candidate still ov
 # winit overlay; a skipped guard compiled but failed at egui-winit previously.
 assert '"\u0024{PDFCRAFT_REF:-}" == "v0.19.0"' in script
 assert '"\u0024{PDFCRAFT_REF:-}" == "v0.20.0"' in script, 'v0.19 IME winit overlay was skipped by builder'
-assert '"\u0024{PDFCRAFT_REF:-}" == "v0.22.0"' in script, 'v0.22 IME winit overlay was skipped by builder'
+assert '"\u0024{PDFCRAFT_REF:-}" == "v0.22.0"' in script and '"\u0024{PDFCRAFT_REF:-}" == "v0.23.2"' in script, 'v0.22/v0.23.2 IME winit overlay was skipped by builder'
 compat = (root / 'tools/pdfcraft/winit_v015_compat.py').read_text()
-assert '"0.22.0"' in compat and '"0.21.1", "0.22.0"' in compat, 'v0.22 winit/egui immutable pins are not audited'
-arboard_guard = script.split('Official PDFCraft v0.17.0/v0.18.0 can resolve arboard', 1)[1].split('say 5 \"Preparing a builder-owned signing key', 1)[0]
-assert '"v0.22.0"' in arboard_guard, 'v0.22 Android arboard compatibility guard missing'
+assert '"0.23.2"' in compat and "0dfcec0eb62fda5904137a63a6dd0c3d83295f45" in compat and "f5025284445ea19c35f746d96fc0b75468b3f560" in compat, 'v0.23.2 winit/egui immutable pins are not audited'
+assert 'grep -qE' in script and '^name = "arboard"$' in script and '"$SRC/Cargo.lock"' in script, 'Cargo.lock arboard detection missing'
+assert 'cp -a "$ROOT/vendor/arboard" "$SRC/vendor/arboard"' in script, 'Android arboard JNI vendor step missing'
+assert 'arboard = { path = "vendor/arboard" }' in script, 'Android arboard path override missing'
+clipboard_patch = (root / 'tools/pdfcraft/android_craft_platform_clipboard_patch.py').read_text()
+compile(clipboard_patch, '<craft-platform-clipboard-patch>', 'exec')
+assert '9888a585552d872ec94734daf064f96a0a25c41e' in clipboard_patch, 'craft-platform patch is not pinned to PDFCraft v0.23.2 lockfile revision'
+assert 'not(any(target_os = "macos", target_os = "android"))' in clipboard_patch, 'Android is still selected into the Unix Wayland clipboard module'
+assert 'mod android;' in clipboard_patch and 'use self::android as platform;' in clipboard_patch, 'Android clipboard adapter module is not selected'
+assert 'handle.set_text(text.text.clone())' in clipboard_patch, 'Android clipboard adapter does not use JNI text clipboard'
+assert 'wl_clipboard_rs::' not in clipboard_patch, 'Android adapter must not compile the Wayland clipboard module'
+assert 'fn has(&mut self, mimes: &[&str]) -> bool' in clipboard_patch and 'target_os = "android"' in clipboard_patch, 'Android clipboard availability probe is missing'
 
 
 blocks = re.findall(r"<<'PY'\n(.*?)\nPY", script, re.S)
@@ -35,7 +44,7 @@ for block in blocks:
 with tempfile.TemporaryDirectory() as folder:
     dst = Path(folder) / 'source'
     shutil.copytree(source, dst, ignore=shutil.ignore_patterns('.git', 'target'))
-    test_package = os.environ.get('PDFCRAFT_ANDROID_TEST_PACKAGE', 'com.artcraft.pdfcraft.v0220test1')
+    test_package = os.environ.get('PDFCRAFT_ANDROID_TEST_PACKAGE', 'com.artcraft.pdfcraft.v0232test1')
     # Rebuild the exact original Pc raster artwork used by protected Android.10.
     subprocess.run([sys.executable, str(root / 'tools/pdfcraft/pc_brand.py')], check=True)
     approved_icon = root / 'tools' / 'approved-branding' / 'assets' / 'PDFCraft.png'
@@ -46,18 +55,20 @@ with tempfile.TemporaryDirectory() as folder:
     def run(code, *args):
         subprocess.run([sys.executable, '-c', code, *map(str, args)], check=True,
                        env={**os.environ,
-                            'PDFCRAFT_ANDROID_VERSION_NAME': os.environ.get('PDFCRAFT_ANDROID_VERSION_NAME', '0.22.0-android.1'),
+                            'PDFCRAFT_ANDROID_VERSION_NAME': os.environ.get('PDFCRAFT_ANDROID_VERSION_NAME', '0.23.2-android.1'),
                             'PDFCRAFT_ANDROID_TEST_PACKAGE': test_package})
     run(patch, dst, 'pdfcraft', 'PDFCraft')
     scanner = (dst / 'crates/engine/src/text_fonts.rs').read_text()
-    assert ']);\n        }\n        if let Some(folder) = std::env::var_os("PDFCRAFT_ANDROID_FONT_DIR")' in scanner
+    assert 'PDFCRAFT_ANDROID_FONT_DIR' in scanner
+    assert 'PathBuf::from(folder)' in scanner
+    assert 'craft_font_catalog::font_dirs' in scanner or 'dirs.extend([home.join(".local/share/fonts"), home.join(".fonts")]);' in scanner
     before = scanner
     run(patch, dst, 'pdfcraft', 'PDFCraft')
     assert (dst / 'crates/engine/src/text_fonts.rs').read_text() == before
     run(generator, root, dst, 'pdfcraft', 'PDFCraft', '35', 'PDFCraft', test_package, str(approved_icon))
     android = dst / 'apps/pdfcraft-android'
     cargo = tomllib.loads((android / 'Cargo.toml').read_text())
-    assert cargo['package']['version'] == os.environ.get('PDFCRAFT_ANDROID_VERSION_NAME', '0.22.0-android.1')
+    assert cargo['package']['version'] == os.environ.get('PDFCRAFT_ANDROID_VERSION_NAME', '0.23.2-android.1')
     assert cargo['dependencies']['egui-winit']['path'] == '../../vendor/egui-winit'
     assert cargo['dependencies']['sha2'] == '0.10'
     assert cargo['package']['metadata']['android']['assets'] == 'ocr-assets'
@@ -73,11 +84,12 @@ with tempfile.TemporaryDirectory() as folder:
     assert 'finish_pdfcraft_android_activity(&exit_activity);' not in native
     assert 'jni_str!("pdfFinishNativeLoop")' in native
     assert native.count('finish_pdfcraft_android_activity(') == 2
-    on_exit_signature = ('fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>)'
-                         if tomllib.loads((dst / 'Cargo.toml').read_text())['workspace']['package']['version'] in ('0.20.0', '0.21.1', '0.22.0')
-                         else 'fn on_exit(&mut self)')
-    assert on_exit_signature in native
-    assert native.index(on_exit_signature) < native.index('let result = eframe::run_native(')
+    # eframe's on_exit signature is feature/version dependent (the optional
+    # context type is not consistently exposed as eframe::glow::Context).
+    # Verify the generated override and its lifecycle body, then let Cargo's
+    # real target build type-check the exact trait signature.
+    assert 'fn on_exit(' in native
+    assert native.index('fn on_exit(') < native.index('let result = eframe::run_native(')
     assert 'self.persist_now();\n        finish_pdfcraft_android_activity(&self.app);' in native
     assert 'vm.attach_current_thread(' in native
     exit_helper = native.split('fn finish_pdfcraft_android_activity(', 1)[1].split('#[unsafe(no_mangle)]', 1)[0]
@@ -139,37 +151,73 @@ with tempfile.TemporaryDirectory() as folder:
     menu = (dst / 'crates/ui-egui/src/menus.rs').read_text()
     canvas = (dst / 'crates/ui-egui/src/canvas.rs').read_text()
     app = (dst / 'crates/ui-egui/src/app.rs').read_text()
-    assert 'PDFCRAFT_ANDROID_SELECT_TOUCH_NOT_SCROLL' in canvas
-    assert 'PDFCRAFT_ANDROID_BARE_TOOL_KEYS' in app
-    keys = (dst / 'crates/ui-egui/src/app/keys.rs').read_text()
-    prompt = (dst / 'crates/ui-egui/src/dialogs/prompts.rs').read_text()
-    assert 'ARTCRAFT_ANDROID_DCS' in prompt
-    assert 'PDFCRAFT_ANDROID_DCS_MODAL_FALLBACK' in prompt
-    assert 'egui::ImeEvent::Commit(text)' in prompt
-    assert 'PDFCRAFT_ANDROID_REPEAT_VH' in keys
-    assert 'PDFCRAFT_ANDROID_VH_EVENT_FALLBACK' in keys
-    assert 'event::WindowEvent::PanGesture' in (root/'tools/pdfcraft/android_input_patch.py').read_text()
-    assert 'ARTCRAFT_ANDROID_REPEAT_TOOL_KEYS' in keys
-    assert 'pdfcraft-touch-select-hint' not in canvas
-    assert 'Touch: swipe to scroll' not in canvas
-    assert 'PDFCRAFT_ANDROID_TOUCH_HINT_REMOVED' in (root / 'tools/pdfcraft/android_interaction_patch.py').read_text()
-    # Android.8 deliberately removes the duplicate H/V command consumer.
-    # Native PdfCraftApp::tool_keys remains the sole shortcut dispatcher.
-    assert 'self.android_bare_tool_keys(ctx);' not in app
-    assert 'ARTCRAFT_ANDROID_REPEAT_KEYS' in app
-    assert 'QuickTool::Hand' in app and 'Key::H' in app and 'QuickTool::Select' in app
-    assert 'ARTCRAFT_ANDROID_TOOLS_VISIBLE' in menu
-    assert 'PDFCRAFT_ANDROID_PC_APPEARANCE' in menu
-    assert 'ui.menu_button("Appearance", |ui|' in menu
-    assert 'self.set_theme_preference(preference)' in menu
-    assert 'PDFCRAFT_ANDROID_INK_PRESSURE_CAPTURE' in (dst / 'crates/ui-egui/src/tools/comments/input.rs').read_text()
-    assert 'PDFCRAFT_ANDROID_INK_PRESSURE_STATE' in (dst / 'crates/ui-egui/src/tools/comments/state.rs').read_text()
-    assert 'PDFCRAFT_ANDROID_INK_PRESSURE_COMMIT' in (dst / 'crates/ui-egui/src/tools/comments/input.rs').read_text()
-    assert 'PDFCRAFT_ANDROID4_LOW_LATENCY_INK' in (dst / 'crates/ui-egui/src/tools/comments/input.rs').read_text()
+    version = tomllib.loads((dst / 'Cargo.toml').read_text())['workspace']['package']['version']
+    if version == '0.23.2':
+        # PageView in craft-ui owns the canvas press; no legacy egui ScrollArea
+        # exists. Gesture translation stays in the isolated Android winit adapter.
+        assert 'PageView::new(tl!("Pages")' in canvas and '.navigation(navigation)' in canvas
+        assert 'egui::ScrollArea' not in canvas and 'DragScroll::' not in canvas
+        gesture = (root/'tools/pdfcraft/android_input_patch.py').read_text()
+        onefinger = (root/'tools/pdfcraft/android_onefinger_patch.py').read_text()
+        trackpad = (root/'tools/pdfcraft/android_trackpad_patch.py').read_text()
+        assert 'WindowEvent::PanGesture' in gesture
+        assert 'PdfTouchMode::SinglePan' in onefinger and 'PdfTouchMode::SingleSelect' in onefinger
+        assert 'PDFCRAFT_ANDROID_TRACKPAD_SCROLL_LOCK' in trackpad
+    else:
+        assert 'PDFCRAFT_ANDROID_SELECT_TOUCH_NOT_SCROLL' in canvas
+        assert 'PDFCRAFT_ANDROID_BARE_TOOL_KEYS' in app
+        keys = (dst / 'crates/ui-egui/src/app/keys.rs').read_text()
+        prompt = (dst / 'crates/ui-egui/src/dialogs/prompts.rs').read_text()
+        assert 'ARTCRAFT_ANDROID_DCS' in prompt
+        assert 'PDFCRAFT_ANDROID_DCS_MODAL_FALLBACK' in prompt
+        assert 'egui::ImeEvent::Commit(text)' in prompt
+        assert 'PDFCRAFT_ANDROID_REPEAT_VH' in keys
+        assert 'PDFCRAFT_ANDROID_VH_EVENT_FALLBACK' in keys
+        assert 'event::WindowEvent::PanGesture' in (root/'tools/pdfcraft/android_input_patch.py').read_text()
+        assert 'ARTCRAFT_ANDROID_REPEAT_TOOL_KEYS' in keys
+        assert 'pdfcraft-touch-select-hint' not in canvas
+        assert 'Touch: swipe to scroll' not in canvas
+        assert 'PDFCRAFT_ANDROID_TOUCH_HINT_REMOVED' in (root / 'tools/pdfcraft/android_interaction_patch.py').read_text()
+        # Android.8 deliberately removes the duplicate H/V command consumer.
+        assert 'self.android_bare_tool_keys(ctx);' not in app
+        assert 'ARTCRAFT_ANDROID_REPEAT_KEYS' in app
+        assert 'QuickTool::Hand' in app and 'Key::H' in app and 'QuickTool::Select' in app
+    if tomllib.loads((dst / 'Cargo.toml').read_text())['workspace']['package']['version'] == '0.23.2':
+        commands = (dst / 'crates/ui-egui/src/commands.rs').read_text()
+        assert 'PDFCRAFT_ANDROID_V0232_MENU' in menu
+        assert 'PDFCRAFT_ANDROID_PC_APPEARANCE' in menu
+        assert 'PDFCRAFT_ANDROID_DECKCRAFT_APP_UPDATES' in menu
+        assert 'pub(crate) const ANDROID_TOOLS: &str = "view.android_tools";' in menu
+        assert 'view.push(self.menu_item(ANDROID_TOOLS, None, mac));' in menu
+        assert 'crate::menus::ANDROID_TOOLS => crate::menus::toggle_android_tools_visible()' in commands
+        assert 'pub(crate) fn toggle_android_tools_visible()' in menu
+        assert 'pub fn android_wheel_action(&mut self, ctx: &egui::Context' in commands
+    else:
+        assert 'ARTCRAFT_ANDROID_TOOLS_VISIBLE' in menu
+        assert 'PDFCRAFT_ANDROID_PC_APPEARANCE' in menu
+        assert 'ui.menu_button("Appearance", |ui|' in menu
+        assert 'self.set_theme_preference(preference)' in menu
+    comments_input_path = dst / 'crates/ui-egui/src/tools/comments/input.rs'
+    comments_state_path = dst / 'crates/ui-egui/src/tools/comments/state.rs'
+    comments_input = comments_input_path.read_text() if comments_input_path.is_file() else ''
+    comments_state = comments_state_path.read_text() if comments_state_path.is_file() else ''
+    if tomllib.loads((dst / 'Cargo.toml').read_text())['workspace']['package']['version'] == '0.23.2':
+        # v0.23.2 moved comment interaction into tool/bridge/composer modules;
+        # the legacy input.rs file is gone. Do not inject old pressure hooks.
+        assert not comments_input_path.exists()
+        assert comments_state_path.is_file()
+        assert 'PDFCRAFT_ANDROID_INK_PRESSURE_CAPTURE' not in comments_input
+        assert 'PDFCRAFT_ANDROID_INK_PRESSURE_STATE' not in comments_state
+        assert 'PDFCRAFT_ANDROID_INK_PRESSURE_COMMIT' not in comments_input
+    else:
+        assert 'PDFCRAFT_ANDROID_INK_PRESSURE_CAPTURE' in comments_input
+        assert 'PDFCRAFT_ANDROID_INK_PRESSURE_STATE' in comments_state
+        assert 'PDFCRAFT_ANDROID_INK_PRESSURE_COMMIT' in comments_input
+        assert 'PDFCRAFT_ANDROID4_LOW_LATENCY_INK' in comments_input
     assert 'PDFCRAFT_ANDROID_HONOR_FINGER_MOUSE' in (root / 'tools/pdfcraft/android_trackpad_patch.py').read_text()
     assert 'pub fn android_tools_visible(&self) -> bool' in menu
     assert 'pub fn set_android_tools_visible(&self, visible: bool)' in menu
-    assert 'view.push(self.menu_item(ANDROID_TOOLS, None, false))' in menu
+    assert 'view.push(self.menu_item(ANDROID_TOOLS, None, false))' in menu or 'view.push(self.menu_item(ANDROID_TOOLS, None, mac))' in menu
     assert 'PDFCRAFT_ANDROID_HELP_REQUEST' in menu
     assert 'PDFCRAFT_ANDROID_ICON_MENU' in menu
     assert 'crate::android_approved_brand::paint(ui.ctx(), ui.painter(), rect.shrink(2.0))' in menu
@@ -198,7 +246,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert 'PDFCRAFT_ANDROID_TRACKPAD_SCROLL_LOCK' in (root / 'tools/pdfcraft/android_trackpad_patch.py').read_text()
     assert 'PDFCRAFT_ANDROID_TRACKPAD_PHASED_SCROLL' in (root / 'tools/pdfcraft/android_trackpad_patch.py').read_text()
     assert 'PDFCRAFT_ANDROID4_TRACKPAD_NO_BUTTON_NO_CLICK' in (root / 'tools/pdfcraft/android_trackpad_patch.py').read_text()
-    assert 'ANDROID_TOOLS => Some(ARTCRAFT_ANDROID_TOOLS_VISIBLE.load(' in menu
+    assert 'ANDROID_TOOLS => Some(ARTCRAFT_ANDROID_TOOLS_VISIBLE.load(' in menu or 'crate::menus::ANDROID_TOOLS => crate::menus::toggle_android_tools_visible()' in (dst / 'crates/ui-egui/src/commands.rs').read_text()
     # The optional View toolbar and the separately approved stable Help dialog
     # are different interfaces. The Help dialog legitimately retains fonts_open.
     assert 'pub fn handle_menu(&mut self, action: u8)' in mobile
@@ -314,4 +362,13 @@ with tempfile.TemporaryDirectory() as folder:
     assert 'getBoolean(PDF_STARTUP_UPDATE_PREF, false)' in bridge
     assert 'pdfUpdateToast("PDFCraft update checks at startup: " + (enabled ? "ON" : "OFF"))' in bridge
     assert 'if self.startup_check { self.check_updates(false); }' in mobile
+    # PDFCraft v0.23.2 moved the sidebar from egui ScrollArea to craft-ui Stack/Panel.
+    # Keep the guarded adapter aligned with that upstream implementation and fail closed on drift.
+    if version == "0.23.2":
+        tools_ui = (dst / "crates/ui-egui/src/panels/tools.rs").read_text()
+        all_tools_ui = (dst / "crates/ui-egui/src/panels/all_tools_ui.rs").read_text()
+        assert tools_ui.count("Stack::new().fill().scroll(Scroll::vertical()).show(ui, |ui, _| all_tools_body(app, ui));") == 1
+        assert "pdfcraft_tools_scroll_area" not in tools_ui
+        assert "egui::ScrollArea" not in tools_ui and "egui::ScrollArea" not in all_tools_ui
+        assert 'Panel::new(tl!("All tools").to_owned())' in all_tools_ui
 print('PASS: embedded Python syntax, guarded patches, idempotence, Android generator, identity/version and Help bridge')

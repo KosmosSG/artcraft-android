@@ -15,8 +15,8 @@ import sys
 from urllib.request import Request, urlopen
 
 REPOSITORY = "storytold/pdfcraft"
-BASELINE_TAG = "v0.21.1"
-BASELINE_SHA = "b503b2e62dfeec5598f344e4e287d9c9cbdb34fa"
+BASELINE_TAG = "v0.22.0"
+BASELINE_SHA = "ac140f809d554981a5276d748e6193fcf4d4bdfa"
 BASE = f"https://api.github.com/repos/{REPOSITORY}"
 
 

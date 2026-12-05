@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Select the JNI-backed arboard clipboard on Android, not the Unix Wayland module."""
+from pathlib import Path
+import os
+import subprocess
+import sys
+
+# PDFCraft v0.23.2 pins craft-libs to this immutable git revision in Cargo.lock.
+REV = "9888a585552d872ec94734daf064f96a0a25c41e"
+cargo_home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")).resolve()
+matches = list((cargo_home / "git/checkouts").glob(f"craft-libs-*/{REV[:7]}*"))
+if len(matches) != 1:
+    raise SystemExit(f"Expected one fetched craft-libs checkout at {REV}; found {len(matches)}")
+src = matches[0]
+actual = subprocess.check_output(["git", "-C", str(src), "rev-parse", "HEAD"], text=True).strip()
+if actual != REV:
+    raise SystemExit(f"craft-libs checkout is {actual}, expected immutable revision {REV}")
+
+offer_dir = src / "crates/platform/src/clipboard/offer"
+mod_path = offer_dir / "mod.rs"
+backend_path = src / "crates/platform/src/clipboard/backend.rs"
+android_path = offer_dir / "android.rs"
+if not mod_path.is_file() or not backend_path.is_file():
+    raise SystemExit("craft-platform clipboard source layout changed; refusing an unreviewed patch")
+
+mod = mod_path.read_text()
+backend = backend_path.read_text()
+
+old_unix_mod = '#[cfg(all(unix, not(target_os = "macos")))]\nmod unix;'
+new_unix_mod = '#[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]\nmod unix;\n#[cfg(target_os = "android")]\nmod android;'
+old_unix_use = '#[cfg(all(unix, not(target_os = "macos")))]\nuse self::unix as platform;'
+new_unix_use = '#[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]\nuse self::unix as platform;\n#[cfg(target_os = "android")]\nuse self::android as platform;'
+old_unix_has = '#[cfg(all(unix, not(target_os = "macos")))]\n    let holds = unix::offered_has;'
+new_unix_has = '#[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]\n    let holds = unix::offered_has;'
+old_named_has = '#[cfg(any(windows, target_os = "macos"))]\n    let holds = named_has;'
+new_named_has = '#[cfg(any(windows, target_os = "macos", target_os = "android"))]\n    let holds = named_has;'
+if old_unix_mod in mod:
+    if mod.count(old_unix_mod) != 1:
+        raise SystemExit("unexpected Unix module declaration count")
+    mod = mod.replace(old_unix_mod, new_unix_mod, 1)
+elif new_unix_mod not in mod:
+    raise SystemExit("Unix module declaration changed; review required")
+if old_unix_use in mod:
+    if mod.count(old_unix_use) != 1:
+        raise SystemExit("unexpected Unix platform alias count")
+    mod = mod.replace(old_unix_use, new_unix_use, 1)
+elif new_unix_use not in mod:
+    raise SystemExit("Unix platform alias changed; review required")
+if old_unix_has in mod:
+    if mod.count(old_unix_has) != 1:
+        raise SystemExit("unexpected Unix clipboard has() cfg count")
+    mod = mod.replace(old_unix_has, new_unix_has, 1)
+elif new_unix_has not in mod:
+    raise SystemExit("Unix clipboard has() cfg changed; review required")
+if old_named_has in mod:
+    if mod.count(old_named_has) != 1:
+        raise SystemExit("unexpected named clipboard has() cfg count")
+    mod = mod.replace(old_named_has, new_named_has, 1)
+elif new_named_has not in mod:
+    raise SystemExit("named clipboard has() cfg changed; review required")
+
+old_named_cfg = '#[cfg(any(windows, target_os = "macos"))]\nfn named_has'
+new_named_cfg = '#[cfg(any(windows, target_os = "macos", target_os = "android"))]\nfn named_has'
+if old_named_cfg in mod:
+    mod = mod.replace(old_named_cfg, new_named_cfg, 1)
+elif new_named_cfg not in mod:
+    raise SystemExit("named_has platform cfg changed; review required")
+
+old_backend_has = '''    // vectorcraft: crates/ui-egui/src/sysclip.rs:29 SystemClipboard::has
+    fn has(&mut self, mimes: &[&str]) -> bool {
+        offer::has(&mut self.offer, mimes)
+    }'''
+new_backend_has = '''    // Android has no MIME-offer enumeration API; probe the JNI-backed text clipboard directly.
+    #[cfg(target_os = "android")]
+    fn has(&mut self, mimes: &[&str]) -> bool {
+        mimes.iter().any(|mime| *mime == TEXT) && self.open().is_ok_and(|handle| handle.get().text().is_ok())
+    }
+
+    // vectorcraft: crates/ui-egui/src/sysclip.rs:29 SystemClipboard::has
+    #[cfg(not(target_os = "android"))]
+    fn has(&mut self, mimes: &[&str]) -> bool {
+        offer::has(&mut self.offer, mimes)
+    }'''
+if old_backend_has in backend:
+    if backend.count(old_backend_has) != 1:
+        raise SystemExit("SystemClipboard::has implementation count changed")
+    backend = backend.replace(old_backend_has, new_backend_has, 1)
+elif new_backend_has not in backend:
+    raise SystemExit("SystemClipboard::has implementation changed; review required")
+
+android_source = '''//! Android clipboard offer adapter. Android has a text clipboard, not a Wayland/X11 offer list.
+use super::{Plan, ClipboardError, system_error};
+
+pub(super) struct State;
+
+impl State {
+    pub(super) fn new() -> Self { Self }
+    pub(super) fn forget(&mut self) {}
+}
+
+pub(super) fn write(
+    handle: &mut arboard::Clipboard,
+    _state: &mut State,
+    plan: &Plan<'_>,
+    _owner: &[u8],
+) -> Result<usize, ClipboardError> {
+    // Android's JNI arboard backend supports plain text. Prefer text even when rich HTML is
+    // also present: arboard's Android HTML method is intentionally a no-op.
+    if let Some(text) = &plan.text {
+        handle.set_text(text.text.clone()).map_err(system_error)?;
+        return Ok(text.index);
+    }
+    if let Some(html) = &plan.html {
+        handle.set_text(html.text.clone()).map_err(system_error)?;
+        return Ok(html.index);
+    }
+    Err(ClipboardError::NoFormat)
+}
+
+pub(super) fn rtf(_state: &mut State, _limit: u64) -> Result<Option<Vec<u8>>, ClipboardError> {
+    Ok(None)
+}
+
+pub(super) fn formats(_state: &mut State) -> Vec<String> {
+    Vec::new()
+}
+
+pub(super) fn owns(_state: &mut State, _owner: &[u8]) -> Option<bool> {
+    None
+}
+'''
+# Keep the Android module deliberately small: no wl-clipboard-rs, x11rb, or Unix sockets.
+if android_path.exists():
+    if android_path.read_text() != android_source:
+        raise SystemExit("existing Android clipboard adapter differs; review required")
+else:
+    android_path.write_text(android_source)
+
+mod_path.write_text(mod)
+backend_path.write_text(backend)
+print("PASS: craft-platform selects JNI text clipboard on Android; Wayland/X11 stays desktop-only")

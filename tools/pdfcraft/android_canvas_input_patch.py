@@ -9,9 +9,42 @@ the central keyboard command registry. Install H and V in the real app's
 shortcut phase without stealing text-entry or Ctrl/Alt shortcuts.
 """
 import sys
+import tomllib
 from pathlib import Path
 
 source = Path(sys.argv[1])
+version = tomllib.loads((source / "Cargo.toml").read_text())["workspace"]["package"]["version"]
+
+# v0.23.2 replaced the egui ScrollArea canvas with craft-ui's PageView. There
+# is no ScrollArea/DragScroll touch policy to patch anymore: the Android
+# winit adapter deliberately turns one-finger swipes and two-finger gestures
+# into PanGesture wheel events, while long-press remains a native Touch stream
+# for text selection. H/V are now registered catalog commands.
+if version == "0.23.2":
+    canvas = source / "crates/ui-egui/src/canvas.rs"
+    content = canvas.read_text()
+    if "PageView::new(tl!(\"Pages\")" not in content or ".navigation(navigation)" not in content:
+        raise SystemExit("PDFCraft v0.23.2 PageView navigation API changed; review Android gesture routing")
+    if "egui::ScrollArea" in content or "DragScroll::" in content:
+        raise SystemExit("Unexpected ScrollArea touch capture in v0.23.2 canvas; review before adapting")
+    root = Path(__file__).resolve().parent
+    input_patch = (root / "android_input_patch.py").read_text()
+    one_finger = (root / "android_onefinger_patch.py").read_text()
+    trackpad = (root / "android_trackpad_patch.py").read_text()
+    for label, source_text in (
+        ("two-finger Android pan", input_patch),
+        ("one-finger swipe / long-press selection", one_finger),
+        ("hardware trackpad pan", trackpad),
+    ):
+        if "WindowEvent::PanGesture" not in source_text:
+            raise SystemExit(f"PDFCraft v0.23.2 {label} adapter missing; refusing to drop navigation")
+    if "PdfTouchMode::SinglePan" not in one_finger or "PdfTouchMode::SingleSelect" not in one_finger:
+        raise SystemExit("PDFCraft v0.23.2 one-finger navigation/selection adapter changed")
+    if "PDFCRAFT_ANDROID_TRACKPAD_SCROLL_LOCK" not in trackpad:
+        raise SystemExit("PDFCraft v0.23.2 trackpad scroll/pinch arbitration changed")
+    print("PASS: v0.23.2 PageView has no legacy ScrollArea capture; Android one/two-finger and trackpad gestures remain routed through PanGesture")
+    sys.exit(0)
+
 canvas = source / "crates/ui-egui/src/canvas.rs"
 app = source / "crates/ui-egui/src/app.rs"
 def one(text, before, after, label):

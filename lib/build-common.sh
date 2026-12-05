@@ -3395,6 +3395,14 @@ echo "Public distribution should use a separately managed signing key."
     echo "PDFCraft Android clipboard uses the 3.7.0-compatible JNI backend."
 fi
 
+# craft-platform v0.1.0 is fetched as a git dependency, not part of the PDFCraft checkout.
+# cargo tree above resolves the exact lockfile revision; patch that checkout in place so
+# Android selects the JNI arboard adapter instead of compiling the Unix Wayland module.
+if [[ "$APP" == "pdfcraft" && "${PDFCRAFT_REF:-}" == "v0.23.2" ]]; then
+    python3 "$ROOT/tools/pdfcraft/android_craft_platform_clipboard_patch.py" ||
+        fail "Could not apply the pinned craft-platform Android clipboard adapter"
+fi
+
 # A `target/` directory left behind by running cargo inside a vendored crate must never be
 # copied into the app tree: it is hundreds of megabytes and cargo ignores nested target dirs
 # of path dependencies anyway. `rm -rf` is a no-op when the glob matches nothing.

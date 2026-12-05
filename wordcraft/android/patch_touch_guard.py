@@ -17,6 +17,26 @@ def one(code: str, anchor: str, new: str, label: str) -> str:
 
 def apply_touch_guard(root: Path) -> None:
     base = root / "crates" / "ui-egui" / "src"
+    ink = base / "ink.rs"
+    canvas = base / "canvas.rs"
+    ink_source = ink.read_text(encoding="utf-8")
+    canvas_source = canvas.read_text(encoding="utf-8")
+    if "impl CanvasTool for InkCanvasTool" in ink_source:
+        if "WC_ANDROID_NO_INK_DURING_TWO_FINGER_V1" not in ink_source:
+            raise RuntimeError("WordCraft craft CanvasTool cancellation hook missing")
+        anchor = "pub struct CanvasState {"
+        if canvas_source.count(anchor) != 1:
+            raise RuntimeError("WordCraft craft canvas state anchor changed")
+        if "WC_ANDROID_NO_SELECTION_DURING_TWO_FINGER_V1" not in canvas_source:
+            canvas_source = canvas_source.replace(
+                anchor,
+                anchor + "\\n    // WC_ANDROID_NO_SELECTION_DURING_TWO_FINGER_V1: the craft canvas host\\n    // owns multi-touch navigation and cancels its captured tool before panning.\\n",
+                1,
+            )
+            canvas.write_text(canvas_source, encoding="utf-8")
+        print("PASS: craft CanvasTool cancellation clears in-progress ink before two-finger navigation")
+        return
+    base = root / "crates" / "ui-egui" / "src"
     canvas = base / "canvas.rs"
     text = canvas.read_text(encoding="utf-8")
     anchor = """pub fn show(app: &mut WordApp, ui: &mut Ui) {

@@ -32,6 +32,8 @@ old_unix_use = '#[cfg(all(unix, not(target_os = "macos")))]\nuse self::unix as p
 new_unix_use = '#[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]\nuse self::unix as platform;\n#[cfg(target_os = "android")]\nuse self::android as platform;'
 old_unix_has = '#[cfg(all(unix, not(target_os = "macos")))]\n    let holds = unix::offered_has;'
 new_unix_has = '#[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]\n    let holds = unix::offered_has;'
+old_named_has = '#[cfg(any(windows, target_os = "macos"))]\\n    let holds = named_has;'
+new_named_has = '#[cfg(any(windows, target_os = "macos", target_os = "android"))]\\n    let holds = named_has;'
 if old_unix_mod in mod:
     if mod.count(old_unix_mod) != 1:
         raise SystemExit("unexpected Unix module declaration count")
@@ -50,6 +52,12 @@ if old_unix_has in mod:
     mod = mod.replace(old_unix_has, new_unix_has, 1)
 elif new_unix_has not in mod:
     raise SystemExit("Unix clipboard has() cfg changed; review required")
+if old_named_has in mod:
+    if mod.count(old_named_has) != 1:
+        raise SystemExit("unexpected named clipboard has() cfg count")
+    mod = mod.replace(old_named_has, new_named_has, 1)
+elif new_named_has not in mod:
+    raise SystemExit("named clipboard has() cfg changed; review required")
 
 old_named_cfg = '#[cfg(any(windows, target_os = "macos"))]\nfn named_has'
 new_named_cfg = '#[cfg(any(windows, target_os = "macos", target_os = "android"))]\nfn named_has'

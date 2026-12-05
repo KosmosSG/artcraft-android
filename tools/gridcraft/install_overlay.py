@@ -50,7 +50,10 @@ def stage_candidate_android_version(builder: Path):
     revised = source.replace(anchor,
         '        # GRIDCRAFT_ANDROID_VERSION_NAME_V1: app-info display only; keep upstream semver.\n'
         '        build_gradle(android_meta["package"], min_sdk, target_sdk, code,\n'
-        '                     "0.19.1-android.8" if app == "gridcraft"\n'
+        '                     "0.20.0-android.1-test" if app == "gridcraft"\n'
+        '                     and version == "0.20.0"\n'
+        '                     and android_meta["package"] == "com.artcraft.gridcraft.candidate"\n'
+        '                     else "0.19.1-android.8" if app == "gridcraft"\n'
         '                     and version == "0.19.1"\n'
         '                     and android_meta["package"] == "com.artcraft.gridcraft"\n'
         '                     else "0.16.1-android.3" if app == "gridcraft"\n'
@@ -102,7 +105,7 @@ def install(builder: Path, additions: Path):
     if upstream_manifest.is_file():
         import tomllib
         source_version = tomllib.loads(upstream_manifest.read_text())["workspace"]["package"]["version"]
-        if source_version not in ("0.11.1", "0.15.0", "0.16.1", "0.18.0", "0.19.1"):
+        if source_version not in ("0.11.1", "0.15.0", "0.16.1", "0.18.0", "0.19.1", "0.20.0"):
             raise RuntimeError(f"Unreviewed GridCraft upstream source version: {source_version}")
     if source_version == "0.19.1":
         # Enforce EXACT reviewed source, rather than accepting any ref with 0.18.0 metadata.
@@ -113,7 +116,16 @@ def install(builder: Path, additions: Path):
         ).strip()
         if checked != "476448d7d9f3a5f8e93fcf7d98b47fd52293fe7f":
             raise RuntimeError("GridCraft 0.19.1 source commit mismatch: " + checked)
-    if source_version in ("0.15.0", "0.16.1", "0.18.0", "0.19.1"):
+    if source_version == "0.20.0":
+        # Enforce the exact source reviewed by the isolated v0.20.0 compatibility audit.
+        import subprocess
+        checked = subprocess.check_output(
+            ["git", "-C", str(builder / "source/gridcraft"), "rev-parse", "HEAD"],
+            text=True,
+        ).strip()
+        if checked != "44e40fd606f821a810d902dae104b74cb99406e0":
+            raise RuntimeError("GridCraft 0.20.0 source commit mismatch: " + checked)
+    if source_version in ("0.15.0", "0.16.1", "0.18.0", "0.19.1", "0.20.0"):
         import runpy
         port_script = Path(__file__).with_name("port_v0150_ui.py")
         port = runpy.run_path(str(port_script))
@@ -122,7 +134,7 @@ def install(builder: Path, additions: Path):
         save_port["port"](builder / "source/gridcraft")
         selection_port = runpy.run_path(str(Path(__file__).with_name("port_v0150_touch_selection.py")))
         selection_port["port"](builder / "source/gridcraft")
-        print("v0.15.0 menu/font, D/C/S, Esc, acknowledged SAF and Android touch-selection sources staged")
+        print("GridCraft 0.20.0 menu/font, D/C/S, Esc, acknowledged SAF and Android touch-selection sources staged")
     else:
         if ribbon.is_file():
             ribbon_source = ribbon.read_text()
@@ -227,7 +239,7 @@ def install(builder: Path, additions: Path):
     # v0.15 adds an acknowledged SAF callback ONLY to the GridCraft generated
     # builder recipe, never the original product's permanent-signing paths.
     # It is a source transformation: the real Rust/Java launch is still unbuilt.
-    if source_version in ("0.15.0", "0.16.1", "0.18.0", "0.19.1"):
+    if source_version in ("0.15.0", "0.16.1", "0.18.0", "0.19.1", "0.20.0"):
         import runpy
         saf_patch = runpy.run_path(str(Path(__file__).with_name("port_v0150_builder_saf.py")))
         text = saf_patch["transform"](text)
@@ -238,7 +250,7 @@ def install(builder: Path, additions: Path):
     # All generated files (Cargo.toml, Java Activity, Rust lib.rs) must exist first.
     # Inject immediately AFTER the generator writes lib.rs, before its
     # atomic staging-directory rename publishes the Android launcher.
-    if source_version in ("0.15.0", "0.16.1", "0.18.0", "0.19.1"):
+    if source_version in ("0.15.0", "0.16.1", "0.18.0", "0.19.1", "0.20.0"):
         stage_trackpad_primary_button(builder)
         stage_candidate_android_version(builder)
     source.write_text(text.replace(TRIGGER, TRIGGER + "\n" + SNIPPET, 1))

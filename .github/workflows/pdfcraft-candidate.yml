@@ -12,6 +12,7 @@ on:
       - tools/pdfcraft_stable_audit.py
       - tools/test_pdfcraft_adapter.py
       - tools/pdfcraft/**
+      - vendor/arboard/**
       - templates/android/pdfcraft_*
       - tools/pdfcraft/pc-icon.b64
   pull_request:
@@ -68,13 +69,14 @@ jobs:
           tools/pdfcraft/winit_v015_compat.py
           tools/pdfcraft_stable_audit.py
           tools/test_pdfcraft_adapter.py
+          vendor/arboard/Cargo.toml
           EOF
           diff -u "$RUNNER_TEMP/expected-files.txt" "$RUNNER_TEMP/changed-files.txt"
           test -f tools/pdfcraft/pc-icon.b64
           test -f templates/android/pdfcraft_stylus_wheel.rs
           test -f templates/android/pdfcraft_mobile.rs
           test -f templates/android/pdfcraft_mobile_java.txt
-          echo "Protected v0.22.0 Android source is unchanged outside the six reviewed candidate files." >> "$GITHUB_STEP_SUMMARY"
+          echo "Protected v0.22.0 Android source is unchanged; all candidate-only changes are within the reviewed allowlist." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Install Pillow for Pc icon and stylus-wheel generation
         shell: bash

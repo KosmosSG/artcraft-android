@@ -36,12 +36,12 @@ def apply_overlay(staging_dir: Path, package_name: str, addon_dir: Path) -> None
     # GridCraft v0.15.0 upgraded its whole egui family to the pinned
     # storytold/egui 0.37 fork. The older Android wrapper generator hardcodes
     # egui-winit = 0.36, which can create a second incompatible egui/winit tree.
-    # Only switch the disposable v0.15.0 candidate; do not touch tested 0.11.
+    # Only switch the disposable v0.15+ candidate; do not touch tested 0.11.
     workspace = staging_dir.parent.parent / "Cargo.toml"
     if workspace.is_file():
         import tomllib
         upstream_version = tomllib.loads(workspace.read_text())["workspace"]["package"]["version"]
-        if upstream_version in ("0.15.0", "0.16.1", "0.18.0", "0.19.1"):
+        if upstream_version in ("0.15.0", "0.16.1", "0.18.0", "0.19.1", "0.20.0"):
             cargo = replace_exact(cargo, 'egui-winit = "0.36"',
                                   'egui-winit = "0.37"')
             # GridCraft v0.15's official egui-winit 0.37 fork removed the
@@ -52,7 +52,7 @@ def apply_overlay(staging_dir: Path, package_name: str, addon_dir: Path) -> None
             rust = replace_exact(
                 rust,
                 '    egui_winit::android_activity::set_activity(android_app.activity_as_ptr());',
-                '    // GridCraft v0.15 (egui 0.37): NativeOptions.android_app already owns the activity.',
+                '    // GridCraft v0.15+ (egui 0.37): NativeOptions.android_app already owns the activity.',
             )
             # GridCraft v0.15 added ctx to SheetApp::raw_input_hook
             # (E0061). Restrict the change to the new upstream version.
@@ -120,7 +120,7 @@ def apply_overlay(staging_dir: Path, package_name: str, addon_dir: Path) -> None
         cargo += '\n[[package.metadata.android.uses_permission]]\nname = "android.permission.REQUEST_INSTALL_PACKAGES"\n'
 
     # Validate every source transformation before writing any files.
-    if workspace.is_file() and upstream_version in ("0.15.0", "0.16.1", "0.18.0", "0.19.1"):
+    if workspace.is_file() and upstream_version in ("0.15.0", "0.16.1", "0.18.0", "0.19.1", "0.20.0"):
         assert 'egui_winit::android_activity::set_activity(' not in rust
         assert rust.count("self.inner.raw_input_hook(ctx, raw);") == 1
     assert rust.count("mod gridcraft_tools;") == 1

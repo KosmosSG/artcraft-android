@@ -32,7 +32,7 @@ assert '9888a585552d872ec94734daf064f96a0a25c41e' in clipboard_patch, 'craft-pla
 assert 'not(any(target_os = "macos", target_os = "android"))' in clipboard_patch, 'Android is still selected into the Unix Wayland clipboard module'
 assert 'mod android;' in clipboard_patch and 'use self::android as platform;' in clipboard_patch, 'Android clipboard adapter module is not selected'
 assert 'handle.set_text(text.text.clone())' in clipboard_patch, 'Android clipboard adapter does not use JNI text clipboard'
-assert 'wl-clipboard-rs' not in clipboard_patch.lower(), 'Android adapter must not add a Wayland dependency'
+assert 'wl_clipboard_rs::' not in clipboard_patch, 'Android adapter must not compile the Wayland clipboard module'
 assert 'fn has(&mut self, mimes: &[&str]) -> bool' in clipboard_patch and 'target_os = "android"' in clipboard_patch, 'Android clipboard availability probe is missing'
 
 

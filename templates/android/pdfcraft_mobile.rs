@@ -711,6 +711,15 @@ impl Mobile {
                 self.panel_open = true;
                 return;
             }
+            10 => {
+                self.panel_open = true;
+                self.fonts_open = false;
+                self.trackpad_details_open = true;
+                self.performance_enabled = true;
+                egui_winit::pdfcraft_input::enabled(true);
+                self.trackpad_last_poll = None;
+                return;
+            }
             9 => {
                 self.about_open = true;
                 return;

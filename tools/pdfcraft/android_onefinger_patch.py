@@ -102,18 +102,25 @@ def patch(source: str) -> str:
                     let held_long_enough = self.pdfcraft_single_started
                         .is_some_and(|when| when.elapsed() >= std::time::Duration::from_millis(300));
                     if held_long_enough {
+                        // The original native DOWN is already in egui's queue.
                         self.pdfcraft_touch_mode = PdfTouchMode::SingleSelect;
+                    } else if moved >= 6.0 {
+                        self.pdfcraft_touch_mode = PdfTouchMode::SinglePan;
+                        // Cancel the native press before converting this drag to pan.
                         callback(event::Event::WindowEvent {
                             window_id,
                             event: event::WindowEvent::Touch(event::Touch {
-                                device_id, phase: event::TouchPhase::Started,
+                                device_id, phase: event::TouchPhase::Cancelled,
                                 location: start, id, force: None,
                             }),
                         }, self.window_target());
-                    } else if moved >= 6.0 {
-                        // Earlier activation avoids the first-swipe lag while
-                        // still distinguishing tap from drag and hold-select.
-                        self.pdfcraft_touch_mode = PdfTouchMode::SinglePan;
+                        callback(event::Event::WindowEvent {
+                            window_id,
+                            event: event::WindowEvent::MouseInput {
+                                device_id, state: event::ElementState::Released,
+                                button: event::MouseButton::Left,
+                            },
+                        }, self.window_target());
                     }
                 }
                 match self.pdfcraft_touch_mode {
@@ -139,19 +146,10 @@ def patch(source: str) -> str:
                             }, self.window_target());
                         }
                     }
-                    PdfTouchMode::SingleSelect => {
-                        callback(event::Event::WindowEvent {
-                            window_id,
-                            event: event::WindowEvent::Touch(event::Touch {
-                                device_id, phase: event::TouchPhase::Moved,
-                                location: pos, id, force: None,
-                            }),
-                        }, self.window_target());
-                    }
                     _ => {}
                 }
                 self.pdfcraft_single_last = Some(pos);
-                true
+                self.pdfcraft_touch_mode == PdfTouchMode::SinglePan
             }
             MotionAction::Move if self.pdfcraft_touch_held => {""")
     swap("""            MotionAction::Up | MotionAction::Cancel => {

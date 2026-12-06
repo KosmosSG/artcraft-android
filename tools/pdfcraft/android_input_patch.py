@@ -14,7 +14,7 @@ from pathlib import Path
 def patch(android: str) -> str:
     marker = "pdfcraft_android_gesture"
     if marker in android:
-        for required in ("fn pdfcraft_android_gesture", "pdfcraft_key_mods", "ModifiersChanged(mods.into())"):
+        for required in ("fn pdfcraft_android_gesture", "pdfcraft_key_mods", "ModifiersChanged(mods.into())", "pdfcraft_input::record_motion"):
             if required not in android:
                 raise ValueError("Incomplete PDFCraft Android input patch")
         return android
@@ -59,6 +59,20 @@ enum PdfTouchMode { Pending, Scroll, Pinch }
                         && tool_type == ToolType::Unknown);\n""")
     swap("                    Source::Mouse | Source::MouseRelative | Source::Touchpad | Source::Trackball\n",
          "                    Source::Mouse | Source::MouseRelative | Source::Touchpad | Source::Trackball | Source::TouchNavigation\n")
+
+    swap("""                    || (motion_event.source() == Source::Touchscreen
+                        && tool_type == ToolType::Unknown);
+""",
+         """                    || (motion_event.source() == Source::Touchscreen
+                        && tool_type == ToolType::Unknown);
+                crate::pdfcraft_input::record_motion(
+                    motion_event.source().into(),
+                    motion_event.action().into(),
+                    tool_type.into(),
+                    motion_event.button_state().0,
+                    motion_event.pointer_count() as u32,
+                );
+""")
 
     hook = "    fn handle_input_event<F>(\n"
     if android.count(hook) != 1:

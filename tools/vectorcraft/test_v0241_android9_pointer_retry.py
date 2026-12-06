@@ -38,8 +38,16 @@ def main(owner: Path, upstream: Path) -> None:
         assert "if (nativeSurface == vcPointerAppliedSurface && pointerType == nativePointerIconType) return;" in java
         assert 'vcInstallPenHoverListener();' in java
         assert 'PointerIcon.getSystemIcon(this, requestedPointerType)' not in java
-        assert 'target_os = "android"' in target.read_text()
-        print("PASS: native TYPE_NULL mapping and Android.11 pointer retry coexist, preserving glass-pan marker")
+        cursor_source = target.read_text()
+        if "pub const OS_CURSORS" in cursor_source:
+            assert 'target_os = "android"' in cursor_source
+        else:
+            # v0.25.2's craft cursor service already returns painted tool
+            # glyphs; do not recreate the removed OS_CURSORS switch.
+            assert "pub fn tool_cursor(c: Cursor) -> cb::Cursor" in cursor_source
+            assert "PaintedCursor::arrow(false)" in cursor_source
+            assert "OS_CURSORS" not in cursor_source
+        print("PASS: native TYPE_NULL mapping, painted-cursor fallback and Android.11 pointer retry coexist; glass-pan marker preserved")
 
 
 if __name__ == "__main__":

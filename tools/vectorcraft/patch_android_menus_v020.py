@@ -8,7 +8,7 @@ closed rather than producing a partially working Android app.
 from pathlib import Path
 import argparse
 
-SUPPORTED_VERSIONS = ('version = "0.20.0"', 'version = "0.21.0"', 'version = "0.23.0"', 'version = "0.24.1"')
+SUPPORTED_VERSIONS = ('version = "0.20.0"', 'version = "0.21.0"', 'version = "0.23.0"', 'version = "0.24.1"', 'version = "0.25.2"')
 
 
 def insert_once(source: str, old: str, new: str, label: str) -> str:
@@ -46,13 +46,187 @@ VC_APP_MENU_WITH_ANDROID = '''            vec![c("About VectorCraft", "help.abou
 
 
 def add_vc_menu(source: str) -> str:
-    return insert_once(source, VC_APP_MENU_BOUNDARY, VC_APP_MENU_WITH_ANDROID, "top-left Vc menu")
+    if VC_APP_MENU_BOUNDARY in source:
+        return insert_once(source, VC_APP_MENU_BOUNDARY, VC_APP_MENU_WITH_ANDROID, "top-left Vc menu")
+    # v0.25.2 moved the application menu into its own macOS-only app_menu()
+    # builder. The in-window Android menu bar needs a separate Vc entry before File.
+    anchor = '''        (
+            "File",
+'''
+    android_menu = '''        #[cfg(target_os = "android")]
+        (
+            "Vc",
+            vec![
+                c("About VectorCraft", "help.about"),
+                Sep,
+                c("Import Font (.ttf / .otf)…", "android.vectorcraft.fontImport"),
+                c("Select Shared Font Folder…", "android.vectorcraft.fontFolder"),
+                c("Refresh Shared Fonts", "android.vectorcraft.fontRefresh"),
+                Sep,
+                c("Check for VectorCraft Updates", "android.vectorcraft.updates"),
+                c("Check for Updates at Startup", "android.vectorcraft.startupUpdates"),
+                Sep,
+                c("Graphics Diagnostics…", "android.vectorcraft.diagnostics"),
+                c("Touch Shortcut Pad", "android.vectorcraft.touchPad"),
+            ],
+        ),
+        (
+            "File",
+'''
+    return insert_once(source, anchor, android_menu, "v0.25.2 top-left Vc menu")
+
+def patch_v0252(builder: Path) -> None:
+    upstream = builder / "source/vectorcraft"
+    root = upstream / "crates/ui-egui/src"
+    menus = root / "menus.rs"
+    run = root / "menus/run.rs"
+    state = root / "menus/state.rs"
+    tree = root / "menus/tree.rs"
+
+    # The v0.25.2 menu API moved from the old widgets/dropdowns module into
+    # craft-libs' Menu/Scroll contract. Keep Android command routing local to
+    # the VectorCraft UI crate; do not patch external dependencies in-place.
+    s = menus.read_text()
+    s = insert_once(s, "use crate::VectorcraftApp;\n", """// Android-only one-shot menu requests polled by the existing production shell.
+#[cfg(target_os = "android")]
+static ANDROID_MENU_BITS: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(0);
+#[cfg(target_os = "android")]
+static ANDROID_TOUCH_ENABLED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+#[cfg(target_os = "android")]
+static ANDROID_STARTUP_ENABLED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+#[cfg(target_os = "android")]
+pub fn set_android_preferences(touch: bool, startup: bool) {
+    use std::sync::atomic::Ordering::Release;
+    ANDROID_TOUCH_ENABLED.store(touch, Release);
+    ANDROID_STARTUP_ENABLED.store(startup, Release);
+}
+#[cfg(target_os = "android")]
+pub fn take_android_menu_bits() -> u32 {
+    ANDROID_MENU_BITS.swap(0, std::sync::atomic::Ordering::AcqRel)
+}
+
+use crate::VectorcraftApp;
+""", "v0.25.2 Android menu bridge")
+
+    srun = run.read_text()
+    srun = insert_once(srun,
+        '    if UI_COMMANDS.iter().any(|c| c.0 == id) {\n',
+        '''    #[cfg(target_os = "android")]
+    if id.starts_with("android.vectorcraft.") {
+        return Ok(());
+    }
+    if UI_COMMANDS.iter().any(|c| c.0 == id) {
+''', "v0.25.2 Android menu parameter gate")
+    run_anchor = 'pub fn run_ui_command(app: &mut VectorcraftApp, id: &str, p: &Value) -> Option<Result<Value, String>> {\n'
+    srun = insert_once(srun, run_anchor, run_anchor + '''    #[cfg(target_os = "android")]
+    {
+        let bit = match id {
+            "android.vectorcraft.fontImport" => 1,
+            "android.vectorcraft.fontFolder" => 2,
+            "android.vectorcraft.fontRefresh" => 4,
+            "android.vectorcraft.updates" => 8,
+            "android.vectorcraft.startupUpdates" => 16,
+            "android.vectorcraft.touchPad" => 32,
+            "android.vectorcraft.diagnostics" => 64,
+            _ => 0,
+        };
+        if bit != 0 {
+            super::ANDROID_MENU_BITS.fetch_or(bit, std::sync::atomic::Ordering::AcqRel);
+            return Some(Ok(Value::Null));
+        }
+    }
+''', "v0.25.2 Android menu command routing")
+
+    sstate = state.read_text()
+    state_anchor = 'pub fn checked(app: &VectorcraftApp, id: &str, p: &Value) -> Option<bool> {\n'
+    sstate = insert_once(sstate, state_anchor, state_anchor + '''    #[cfg(target_os = "android")]
+    match id {
+        "android.vectorcraft.touchPad" => return Some(super::ANDROID_TOUCH_ENABLED.load(std::sync::atomic::Ordering::Acquire)),
+        "android.vectorcraft.startupUpdates" => return Some(super::ANDROID_STARTUP_ENABLED.load(std::sync::atomic::Ordering::Acquire)),
+        _ => (),
+    }
+''', "v0.25.2 Android toggle state")
+
+    stree = add_vc_menu(tree.read_text())
+    stree = insert_once(stree,
+        '                sub("Type Orientation", vec![c("Horizontal", "type.orientation.horizontal"), c("Vertical", "type.orientation.vertical")]),\n',
+        '''                sub("Type Orientation", vec![c("Horizontal", "type.orientation.horizontal"), c("Vertical", "type.orientation.vertical")]),
+                #[cfg(target_os = "android")]
+                Sep,
+                #[cfg(target_os = "android")]
+                c("Import Font (.ttf / .otf)…", "android.vectorcraft.fontImport"),
+                #[cfg(target_os = "android")]
+                c("Select Shared Font Folder…", "android.vectorcraft.fontFolder"),
+                #[cfg(target_os = "android")]
+                c("Refresh Shared Fonts", "android.vectorcraft.fontRefresh"),
+''', "v0.25.2 Type font menu")
+    stree = insert_once(stree,
+        '            let mut window_items = vec![\n                c("New Window", "window.newWindow"),',
+        '''            let mut window_items = vec![
+                #[cfg(target_os = "android")]
+                c("Touch Shortcut Pad", "android.vectorcraft.touchPad"),
+                #[cfg(target_os = "android")]
+                Sep,
+                c("New Window", "window.newWindow"),''', "v0.25.2 Window touch menu")
+    stree = insert_once(stree,
+        '''            "Help",
+            vec![
+                c("Search Commands…", "help.commandPalette"),
+                Sep,
+                c("Join Our Discord", "help.discord"),''',
+        '''            "Help",
+            vec![
+                c("Search Commands…", "help.commandPalette"),
+                Sep,
+                #[cfg(target_os = "android")]
+                c("Graphics Diagnostics…", "android.vectorcraft.diagnostics"),
+                #[cfg(target_os = "android")]
+                Sep,
+                c("Join Our Discord", "help.discord"),''', "v0.25.2 Help diagnostics")
+    stree = insert_once(stree,
+        '''                c("Check for Updates…", "help.checkForUpdates"),
+                c("About VectorCraft", "help.about").role(ItemRole::About).platforms(not_mac()),''',
+        '''                #[cfg(not(target_os = "android"))]
+                c("Check for Updates…", "help.checkForUpdates"),
+                #[cfg(target_os = "android")]
+                c("Check for VectorCraft Updates", "android.vectorcraft.updates"),
+                #[cfg(target_os = "android")]
+                c("Check for Updates at Startup", "android.vectorcraft.startupUpdates"),
+                c("About VectorCraft", "help.about").role(ItemRole::About).platforms(not_mac()),''', "v0.25.2 Help updater")
+
+    # Verify the exact craft-libs revision and its source-level scroll contract.
+    # v0.25.2's menu popup owns Scroll::vertical().strips(); scroll_input consumes
+    # the UI framework's normalized scroll movement, so the removed egui
+    # widgets/dropdowns.rs ScrollArea patch must not be applied.
+    craft_manifest = upstream / "Cargo.toml"
+    craft_source = (builder / "source/craft-libs")
+    popup = craft_source / "crates/ui-widgets/src/menu/popup.rs"
+    scroll = craft_source / "crates/ui-contract/src/contract/body/scroll.rs"
+    if "052344f6f86bbcbf44d97259a5720bf7049b2637" not in craft_manifest.read_text():
+        raise RuntimeError("Unreviewed craft-libs revision for v0.25.2 menu scroll")
+    if not popup.is_file() or not scroll.is_file():
+        raise RuntimeError("Pinned craft-libs menu scroll source was not checked out")
+    if ".scroll(Scroll::vertical().strips())" not in popup.read_text():
+        raise RuntimeError("Unreviewed v0.25.2 menu popup scroll contract")
+    scroll_source = scroll.read_text()
+    if "core.scroll_moved(SCROLL_Y)" not in scroll_source or "core.scroll_moved(SCROLL_X)" not in scroll_source:
+        raise RuntimeError("Unreviewed v0.25.2 scroll input routing")
+
+    for path, source in ((menus, s), (run, srun), (state, sstate), (tree, stree)):
+        path.write_text(source)
+    print("PASS: v0.25.2 Android Vc/Type/Window/Help menu bridge and craft-libs scroll contract")
 
 def patch(builder: Path) -> None:
     upstream = builder / "source/vectorcraft"
     manifest = (upstream / "Cargo.toml").read_text()
     if sum(manifest.count(v) for v in SUPPORTED_VERSIONS) != 1:
-        raise RuntimeError("Only reviewed upstream VectorCraft v0.20.0, v0.21.0, v0.23.0 or v0.24.1 is supported")
+        raise RuntimeError("Only reviewed upstream VectorCraft v0.20.0 through v0.25.2 is supported")
+    if 'version = "0.25.2"' in manifest:
+        patch_v0252(builder)
+        return
     root = upstream / "crates/ui-egui/src"
     menus = root / "menus.rs"
     run = root / "menus/run.rs"

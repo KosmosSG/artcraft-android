@@ -1,4 +1,5 @@
 name: PDFCraft v0.23.2 ARM64 candidate (ephemeral only)
+# Candidate-only workflow; v0.23.2 input guard preserves native one-finger taps.
 # Keep the parent commit available for the protected-baseline ancestry check.
 
 on:

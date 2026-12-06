@@ -334,6 +334,16 @@ jobs:
           grep -F 'artcraft_saf::pick' builder/source/wordcraft/vendor/rfd/src/backend/android.rs
           bash -n builder/lib/build-common.sh
           echo "PASS: full Android overlay anchors and builder workspace compatibility on exact v0.20.1 source"
+\n      - name: Adapt migrated WordCraft v0.20.1 host APIs before compile
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile wordcraft/android/patch_wordcraft_v0201_api.py
+          python3 wordcraft/android/patch_wordcraft_v0201_api.py builder
+          grep -F 'prefs::Prefs' builder/lib/build-common.sh
+          grep -F 'Services::default()' builder/lib/build-common.sh
+          grep -F 'pub fn android_unsaved_dcs_active' builder/source/wordcraft/crates/ui-egui/src/app/files.rs
+          grep -F 'canvas_rect().unwrap_or(egui::Rect::NOTHING)' builder/lib/build-common.sh
 
       - name: Set up Java, Rust and Android build prerequisites
         shell: bash

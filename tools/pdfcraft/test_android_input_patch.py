@@ -17,6 +17,7 @@ class AndroidInputCompatibility(unittest.TestCase):
         self.assertEqual(patch_trackpad(patch_onefinger(patch(patched))),patched)
         for needle in [
             "fn pdfcraft_android_gesture",
+            "pdfcraft_input::record_motion",
             "MotionAction::PointerDown if count >= 2",
             "MouseScrollDelta::PixelDelta",
             "event::WindowEvent::CursorMoved { device_id, position: mid }",

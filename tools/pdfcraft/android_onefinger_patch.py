@@ -62,25 +62,22 @@ def patch(source: str) -> str:
                 self.pdfcraft_touch_held = true;""",
          """                if !self.pdfcraft_touch_held {
                     if let Some((id, location)) = self.pdfcraft_touch_first.take() {
-                        if self.pdfcraft_touch_mode == PdfTouchMode::SingleSelect {
-                            callback(event::Event::WindowEvent {
-                                window_id,
-                                event: event::WindowEvent::Touch(event::Touch {
-                                    device_id, phase: event::TouchPhase::Cancelled,
-                                    location, id, force: None,
-                                }),
-                            }, self.window_target());
-                            // egui-winit's touch-cancel branch calls PointerGone but
-                            // does not release its emulated primary mouse button.
-                            // Without this, 2-finger panning keeps selecting text.
-                            callback(event::Event::WindowEvent {
-                                window_id,
-                                event: event::WindowEvent::MouseInput {
-                                    device_id, state: event::ElementState::Released,
-                                    button: event::MouseButton::Left,
-                                },
-                            }, self.window_target());
-                        }
+                        // The native one-finger press was forwarded on DOWN. A
+                        // second finger must cancel it before two-finger navigation.
+                        callback(event::Event::WindowEvent {
+                            window_id,
+                            event: event::WindowEvent::Touch(event::Touch {
+                                device_id, phase: event::TouchPhase::Cancelled,
+                                location, id, force: None,
+                            }),
+                        }, self.window_target());
+                        callback(event::Event::WindowEvent {
+                            window_id,
+                            event: event::WindowEvent::MouseInput {
+                                device_id, state: event::ElementState::Released,
+                                button: event::MouseButton::Left,
+                            },
+                        }, self.window_target());
                     }
                 }
                 self.pdfcraft_single_started = None;

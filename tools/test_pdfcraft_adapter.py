@@ -160,7 +160,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert 'Home tile activations:' in mobile
     assert 'open_picker_requested' in mobile
     assert 'take_open_picker_request' in mobile
-    assert 'Test Open PDF picker' in menu
+    assert 'Test Open PDF picker' in (dst / 'crates/ui-egui/src/menus.rs').read_text()
     assert 'GPU info' in mobile
     assert 'gpu_details_open' in mobile
     assert 'self.gpu_details_open = !self.gpu_details_open' in mobile

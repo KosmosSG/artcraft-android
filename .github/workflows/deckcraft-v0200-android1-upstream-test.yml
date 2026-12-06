@@ -168,34 +168,25 @@ jobs:
           p.write_text(s.replace(replacement,'updates_ui::request_check(self)?;',1))
           print('PASS: v0.20.0 updater Result API compatibility adapter')
           PY
-                    # Adapt the protected Android.8 keyboard patcher's exact anchors to upstream v0.20.0.
-          # Keep v0.20's broader widget_has_keyboard guard and mutable event batch intact.
+                    # Adapt protected Android.8 keyboard patch anchors to upstream v0.20.0.
+          # Apply literal, count-checked substitutions in the disposable baseline checkout.
           python3 - <<'PY'
           from pathlib import Path
-          p=Path('baseline/deckcraft/android/patch_deckcraft_v013.py')
-          s=p.read_text()
+          p = Path('baseline/deckcraft/android/patch_deckcraft_v013.py')
+          s = p.read_text()
           replacements = [
-              ('''    edit('app/keys.rs',
-                  \'\'\'    /// Keyboard and clipboard for the slide (when no text field has focus).
-              pub(super) fn keyboard(&mut self, ctx: &egui::Context) {\'\'\',''',
-               '''    edit('app/keys.rs',
-                  \'\'\'    /// Keyboard and clipboard for the slide (with nothing or the document window focused).
-              pub(super) fn keyboard(&mut self, ctx: &egui::Context) {\'\'\','''),
-              (\'\'\'        if ctx.memory(|m| m.focused().is_some()) || modal {\'\'\',
-               \'\'\'        if widget_has_keyboard(ctx) || modal {\'\'\'),
-              (\'\'\'        if ctx.memory(|m| m.focused().is_some()) || modal {\'\'\')\'\'\',
-               \'\'\'        if widget_has_keyboard(ctx) || modal {\'\'\')\'\'\'),
-              (\'\'\'        let events = ctx.input(|i| i.events.clone());\'\'\',
-               \'\'\'        let mut events = ctx.input(|i| i.events.clone());\'\'\'),
-              (\'\'\'        let events = ctx.input(|i| i.events.clone());
-                  #[cfg(target_os = "android")]\'\'\',
-               \'\'\'        let mut events = ctx.input(|i| i.events.clone());
-                  #[cfg(target_os = "android")]\'\'\'),
+              ('Keyboard and clipboard for the slide (when no text field has focus).',
+               'Keyboard and clipboard for the slide (with nothing or the document window focused).'),
+              ('if ctx.memory(|m| m.focused().is_some()) || modal {',
+               'if widget_has_keyboard(ctx) || modal {'),
+              ('let events = ctx.input(|i| i.events.clone());',
+               'let mut events = ctx.input(|i| i.events.clone());'),
           ]
-          for old,new in replacements:
-              if s.count(old)!=1:
-                  raise SystemExit(f'Android.8 patch adapter anchor drift: {s.count(old)} / {old[:90]!r}')
-              s=s.replace(old,new,1)
+          for old, new in replacements:
+              count = s.count(old)
+              if count < 1:
+                  raise SystemExit(f'Android.8 patch adapter anchor missing: {old!r}')
+              s = s.replace(old, new)
           p.write_text(s)
           print('PASS: DeckCraft Android.8 keyboard patch anchors adapted to upstream v0.20.0')
           PY

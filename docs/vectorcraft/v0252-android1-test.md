@@ -48,3 +48,21 @@ Required port before another Actions run:
 6. Run the inexpensive Python/Rust source tests first; only dispatch the ARM64 candidate build after all source guards pass.
 
 Do not bypass the missing-file checks, copy the old canvas module into v0.25.2, or claim gesture compatibility based on a successful compile. No candidate APK has been produced yet.
+
+
+### Framework trace update (pinned source inspection)
+
+The exact navigation path has now been located in `storytold/craft-libs@052344f6f86bbcbf44d97259a5720bf7049b2637`:
+
+- `crates/ui-canvas/src/canvas/mod.rs` owns the canvas settle/read path. `Canvas::settle` takes the wheel share and calls `read_wheel`; `read_wheel` delegates classification and application to `WheelNavigation`.
+- `crates/ui-canvas/src/canvas/navigate/wheel.rs` defines `WheelInput.touch_pan` and classifies native two-finger touch pan as `WheelAction::Pan(input.touch_pan)`. Trackpad scroll is separately represented by the ordinary wheel scroll/source fields.
+- `crates/ui-canvas/src/canvas/navigate/options.rs` exposes `touch_gestures` and `pinch_zooms`, but no Android-specific natural-pan option.
+- `crates/ui-egui/src/app.rs::raw_input` is the host raw-input seam; `crates/ui-egui/src/app/input.rs` only handles app shortcuts/window keys.
+
+Port implications:
+1. Natural vertical touchscreen direction can be applied to the framework's touch-pan classification, while leaving ordinary trackpad wheel scroll untouched.
+2. The legacy Android.6 raw two-touch fallback is not yet ported. It must be implemented at a new, canvas-scoped input boundary and must only supplement native multi-touch when egui has not supplied it; otherwise it would double-pan.
+3. The legacy Android.5 hoverless pinch anchor belongs in the new canvas wheel/anchor handling, and must remain trackpad-only (not touchscreen, popup, or mouse-wheel input).
+4. The Android.5 popup-only vertical trackpad scroll remains an adapter/raw-input concern and must not be conflated with canvas navigation.
+
+No code-level gesture port has been committed in this update. The old Android.5/Android.6 patch scripts and the workflow dry-run still target the deleted path, so the candidate workflow remains intentionally blocked. Do not trigger another build until all four behaviors and the generated-tree tests are implemented.

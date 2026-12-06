@@ -742,7 +742,7 @@ jobs:
           grep -F "name='com.artcraft.deckcraft'" release/badging.txt
           grep -F "versionName='0.20.0-android.1'" release/badging.txt
           grep -F "versionCode='100000038'" release/badging.txt
-          python3 builder/output/deckcraft-0.20.0-android.1.apk "$SOURCE" "release/$APK" <<'PY'
+          python3 - builder/output/deckcraft-0.20.0-android.1.apk "$SOURCE" "release/$APK" <<'PY'
           from zipfile import ZipFile
           import json,os,sys
           original,src,final=sys.argv[1:]

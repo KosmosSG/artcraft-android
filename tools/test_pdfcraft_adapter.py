@@ -283,7 +283,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert 'i.pointer.latest_pos()' in mobile
     assert 'ui.ctx().output(|o| o.cursor_icon)' in mobile
     assert '"Android cursor requests: {}"' in mobile
-    assert 'pub fn dialog(&mut self, ctx: &egui::Context)' in mobile
+    assert 'pub fn dialog(&mut self, ctx: &egui::Context, home_input: (u64, u64, u64))' in mobile
     assert 'panel_open: bool' in mobile and 'fonts_open: bool' in mobile
     assert 'toolbar_shown: false' in mobile
     mobile_toolbar = mobile.split('    pub fn toolbar(&mut self, parent: &mut egui::Ui) -> bool', 1)[1].split('    pub fn handle_menu(&mut self, action: u8)', 1)[0]

@@ -53,7 +53,7 @@ enum PdfTouchMode { Pending, Scroll, Pinch }
             pdfcraft_touch_mode: PdfTouchMode::Pending,
             pdfcraft_touch_held: false,""")
 
-    swap("                ) || tool_type == ToolType::Mouse;\n",
+    swap("                ) || matches!(tool_type, ToolType::Mouse | ToolType::Finger);\n",
          """                ) || matches!(tool_type, ToolType::Mouse | ToolType::Finger)
                     || (motion_event.source() == Source::Touchscreen
                         && tool_type == ToolType::Unknown);\n""")

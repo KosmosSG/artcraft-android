@@ -168,7 +168,38 @@ jobs:
           p.write_text(s.replace(replacement,'updates_ui::request_check(self)?;',1))
           print('PASS: v0.20.0 updater Result API compatibility adapter')
           PY
-                    python3 baseline/deckcraft/android/patch_v013_host.py builder
+                    # Adapt the protected Android.8 keyboard patcher's exact anchors to upstream v0.20.0.
+          # Keep v0.20's broader widget_has_keyboard guard and mutable event batch intact.
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('baseline/deckcraft/android/patch_deckcraft_v013.py')
+          s=p.read_text()
+          replacements = [
+              ('''    edit('app/keys.rs',
+                  \'\'\'    /// Keyboard and clipboard for the slide (when no text field has focus).
+              pub(super) fn keyboard(&mut self, ctx: &egui::Context) {\'\'\',''',
+               '''    edit('app/keys.rs',
+                  \'\'\'    /// Keyboard and clipboard for the slide (with nothing or the document window focused).
+              pub(super) fn keyboard(&mut self, ctx: &egui::Context) {\'\'\','''),
+              (\'\'\'        if ctx.memory(|m| m.focused().is_some()) || modal {\'\'\',
+               \'\'\'        if widget_has_keyboard(ctx) || modal {\'\'\'),
+              (\'\'\'        if ctx.memory(|m| m.focused().is_some()) || modal {\'\'\')\'\'\',
+               \'\'\'        if widget_has_keyboard(ctx) || modal {\'\'\')\'\'\'),
+              (\'\'\'        let events = ctx.input(|i| i.events.clone());\'\'\',
+               \'\'\'        let mut events = ctx.input(|i| i.events.clone());\'\'\'),
+              (\'\'\'        let events = ctx.input(|i| i.events.clone());
+                  #[cfg(target_os = "android")]\'\'\',
+               \'\'\'        let mut events = ctx.input(|i| i.events.clone());
+                  #[cfg(target_os = "android")]\'\'\'),
+          ]
+          for old,new in replacements:
+              if s.count(old)!=1:
+                  raise SystemExit(f'Android.8 patch adapter anchor drift: {s.count(old)} / {old[:90]!r}')
+              s=s.replace(old,new,1)
+          p.write_text(s)
+          print('PASS: DeckCraft Android.8 keyboard patch anchors adapted to upstream v0.20.0')
+          PY
+          python3 baseline/deckcraft/android/patch_v013_host.py builder
           python3 baseline/deckcraft/android/patch_shared_fonts.py builder
           python3 baseline/deckcraft/android/patch_update_settings.py builder
           python3 baseline/deckcraft/android/port_egui037.py builder egui-source winit-source

@@ -799,7 +799,7 @@ jobs:
           jq -e --arg tag "$TAG" --arg file "DeckCraft-v0.20.0-android.1-arm64-v8a.apk" \
             --arg digest "sha256:$(cut -d' ' -f1 release/SHA256SUMS.txt)" \
             '.tag_name==$tag and .draft==false and .prerelease==false and
-             [.assets[]|select(.name==$file and .state=="uploaded" and .digest==$digest)]|length==1' \
+             ([.assets[]|select(.name==$file and .state=="uploaded" and .digest==$digest)]|length==1)' \
             <<<"$published" >/dev/null
           echo "SUCCESS: original-signed DeckCraft v0.20.0-android.1 published"
       - name: Remove disposable builder signing key and build outputs

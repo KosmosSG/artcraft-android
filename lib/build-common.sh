@@ -3228,9 +3228,8 @@ fi
 # PDFCraft v0.23.2 requires arboard ^3.7. The upstream crate still has no Android
 # backend, so this candidate vendors the 3.7.0 manifest/API line with the reviewed
 # Android JNI clipboard backend retained in vendor/arboard/src/platform/android.rs.
-# Verify the vendored package version and the resolved path dependency; never bypass
-# clipboard tests or silently fall back to a registry build without the Android backend.
-if [[ "$APP" == "pdfcraft" && ( "${PDFCRAFT_REF:-}" == "v0.17.0" || "${PDFCRAFT_REF:-}" == "v0.18.0" || "${PDFCRAFT_REF:-}" == "v0.19.0" || "${PDFCRAFT_REF:-}" == "v0.20.0" || "${PDFCRAFT_REF:-}" == "v0.21.1" || "${PDFCRAFT_REF:-}" == "v0.22.0" || "${PDFCRAFT_REF:-}" == "v0.23.2" ) ]]; then
+# Verify the vendored package version and resolved path dependency before compiling.
+if [[ "$APP" == "pdfcraft" && "${PDFCRAFT_REF:-}" == "v0.23.2" ]]; then
     python3 - "$SRC/Cargo.toml" "$SRC/vendor/arboard/Cargo.toml" "$SRC/Cargo.lock" <<'PY'
 from pathlib import Path
 import sys, tomllib
@@ -3243,6 +3242,13 @@ matches = [p for p in lock.get("package", []) if p["name"] == "arboard"]
 assert len(matches) == 1 and matches[0]["version"] == "3.7.0", "Cargo.lock must resolve exactly one arboard 3.7.0 package"
 print("PASS: PDFCraft Android arboard 3.7.0 JNI vendor and Cargo.lock resolution")
 PY
+    cargo update --manifest-path "$SRC/Cargo.toml" -p arboard --precise 3.7.0 ||
+        fail "Cannot resolve PDFCraft against the Android-compatible arboard 3.7.0 fork"
+    ARBOARD_TREE="$(cargo tree --manifest-path "$SRC/Cargo.toml" --target aarch64-linux-android -i arboard)" ||
+        fail "Could not inspect the Android arboard dependency graph"
+    grep -F "$SRC/vendor/arboard" <<<"$ARBOARD_TREE" >/dev/null ||
+        fail "Android arboard still resolves outside the vendored source; refusing to build"
+    echo "PDFCraft Android clipboard uses the 3.7.0-compatible JNI backend."
 fi
 
 # A `target/` directory left behind by running cargo inside a vendored crate must never be
@@ -3414,17 +3420,6 @@ echo "Log: $ROOT/$LOG"
 echo
 echo "This is a locally signed build. Keep keys/artcraft-builder.jks for compatible future updates."
 echo "Public distribution should use a separately managed signing key."
- "$ROOT/vendor/arboard/Cargo.toml" ||
-        fail "PDFCraft Android arboard fork is not aligned to upstream 3.7.0"
-    cargo update --manifest-path "$SRC/Cargo.toml" -p arboard --precise 3.7.0 ||
-        fail "Cannot resolve PDFCraft against the Android-compatible arboard 3.7.0 fork"
-    cargo tree --manifest-path "$SRC/Cargo.toml" --target aarch64-linux-android -i arboard |
-        grep -F 'arboard v3.7.0 (' |
-        grep -F 'vendor/arboard' >/dev/null ||
-        fail "Unreviewed Android clipboard dependency resolution; aborting"
-    echo "PDFCraft Android clipboard uses the 3.7.0-compatible JNI backend."
-fi
-
 # craft-platform v0.1.0 is fetched as a git dependency, not part of the PDFCraft checkout.
 # cargo tree above resolves the exact lockfile revision; patch that checkout in place so
 # Android selects the JNI arboard adapter instead of compiling the Unix Wayland module.

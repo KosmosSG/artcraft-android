@@ -29,7 +29,10 @@ def patch(source: str) -> str:
             pdfcraft_single_started: None,
             pdfcraft_single_last: None,""")
     swap("""                    self.pdfcraft_touch_mode = PdfTouchMode::Pending;
+                    self.pdfcraft_single_started = Some(std::time::Instant::now());
+                    self.pdfcraft_single_last = Some(pointer_position(&p));
                 }
+                // Preserve native DOWN for reliable button/menu clicks.
                 false
             }
             MotionAction::PointerDown if count >= 2 => {""",
@@ -152,8 +155,13 @@ def patch(source: str) -> str:
             }
             MotionAction::Move if self.pdfcraft_touch_held => {""")
     swap("""            MotionAction::Up | MotionAction::Cancel => {
+                let was_single_pan = self.pdfcraft_touch_mode == PdfTouchMode::SinglePan;
                 self.pdfcraft_touch_first = None;
-                false
+                self.pdfcraft_single_started = None;
+                self.pdfcraft_single_last = None;
+                self.pdfcraft_touch_mode = PdfTouchMode::Pending;
+                // Native taps and selections already received their touch lifecycle.
+                was_single_pan
             }""",
          """            MotionAction::Up | MotionAction::Cancel => {
                 if let Some((id, start)) = self.pdfcraft_touch_first.take() {

@@ -143,7 +143,7 @@ with tempfile.TemporaryDirectory() as folder:
     assert 'egui_winit::pdfcraft_adaptive_cursor::set_activity(app.activity_as_ptr() as usize);' in native
     assert 'egui_winit::pdfcraft_adaptive_cursor::apply(ui.ctx().output(|o| o.cursor_icon));' in native
     assert 'PDFCRAFT_ANDROID_POST_UI_CURSOR_FALLBACK' in (root / 'lib/build-common.sh').read_text()
-    assert 'self.pdf_mobile.dialog(ui.ctx())' in native
+    assert 'self.pdf_mobile.dialog(ui.ctx(), self.inner.android_home_input_snapshot());' in native
     assert 'self.pdf_mobile.observe_raw_input(raw);' in native
     assert 'self.pdf_mobile.handle_menu(self.inner.take_android_tools_request())' in native
     assert 'self.pdf_mobile.take_open_picker_request() { self.inner.open_dialog(); }' in native

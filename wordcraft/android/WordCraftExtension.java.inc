@@ -810,6 +810,9 @@
     }
 
     @Override public boolean dispatchGenericMotionEvent(android.view.MotionEvent event) {
+        // WC_ANDROID_INPUT_RECOVERY_PASSTHROUGH_V1: let GameActivity/winit receive
+        // native mouse, trackpad, hover and wheel events without a custom bridge.
+        if (wcInputRecoveryPassthrough()) return super.dispatchGenericMotionEvent(event);
         if (wcHasStylus(event)) { wcRecordStylus(event); wcWheelButtonMotion(event); }
         if (wcDispatchClassifiedTrackpad(event)) return true;
         if (event != null
@@ -983,7 +986,15 @@
         wcAccumulateTwoFingerSample(x0, y0, x1, y1);
     }
 
+    private boolean wcInputRecoveryPassthrough() {
+        // Deliberately enabled for this disposable recovery candidate only.
+        return android.os.Build.VERSION.SDK_INT >= 1;
+    }
+
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+        // WC_ANDROID_INPUT_RECOVERY_PASSTHROUGH_V1: restore stock Android input
+        // delivery while custom gesture interception is isolated for device diagnosis.
+        if (wcInputRecoveryPassthrough()) return super.dispatchTouchEvent(event);
         if (wcHasStylus(event)) {
             wcRecordStylus(event);
             wcWheelButtonMotion(event);

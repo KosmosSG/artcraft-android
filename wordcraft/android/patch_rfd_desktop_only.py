@@ -79,9 +79,9 @@ patch_header = "[patch.crates-io]"
 rfd_entry = 'rfd = { path = "vendor/rfd" }'
 if rfd_entry not in workspace:
     if patch_header in workspace:
-        workspace = workspace.replace(patch_header, patch_header + "\\n" + rfd_entry, 1)
+        workspace = workspace.replace(patch_header, patch_header + "\n" + rfd_entry, 1)
     else:
-        workspace = workspace.rstrip() + "\\n\\n" + patch_header + "\\n" + rfd_entry + "\\n"
+        workspace = workspace.rstrip() + "\\n\\n" + patch_header + "\n" + rfd_entry + "\n"
 parsed = tomllib.loads(workspace)
 assert parsed.get("patch", {}).get("crates-io", {}).get("rfd", {}).get("path") == "vendor/rfd"
 workspace_manifest.write_text(workspace, encoding="utf-8")

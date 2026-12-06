@@ -1,48 +1,50 @@
-name: PDFCraft v0.22.0 ARM64 candidate (ephemeral only)
+name: PDFCraft v0.23.2 ARM64 candidate (ephemeral only)
+# Candidate-only workflow; v0.23.2 input guard preserves native one-finger taps.
 # Keep the parent commit available for the protected-baseline ancestry check.
 
 on:
   push:
     branches:
-      - pdfcraft-v0.22.0-android-integration
+      - pdfcraft-v0.23.2-android-integration
     paths:
       - .github/workflows/pdfcraft-candidate.yml
-      - docs/pdfcraft-v0.22.0-android-candidate.md
+      - docs/pdfcraft-v0.23.2-android-integration-review.md
       - lib/build-common.sh
       - tools/pdfcraft_stable_audit.py
       - tools/test_pdfcraft_adapter.py
       - tools/pdfcraft/**
+      - vendor/arboard/**
       - templates/android/pdfcraft_*
       - tools/pdfcraft/pc-icon.b64
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     branches:
-      - pdfcraft-v0.21.1-android.10-baseline
+      - pdfcraft-v0.23.2-android.1-baseline
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: pdfcraft-v0220-ephemeral-${{ github.ref }}
+  group: pdfcraft-v0232-ephemeral-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   candidate:
     if: >-
       github.repository == 'KosmosSG/artcraft-android' &&
-      ((github.event_name == 'push' && github.ref == 'refs/heads/pdfcraft-v0.22.0-android-integration') ||
-       (github.event_name == 'pull_request' && github.head_ref == 'pdfcraft-v0.22.0-android-integration') ||
-       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/pdfcraft-v0.22.0-android-integration'))
+      ((github.event_name == 'push' && github.ref == 'refs/heads/pdfcraft-v0.23.2-android-integration') ||
+       (github.event_name == 'pull_request' && github.head_ref == 'pdfcraft-v0.23.2-android-integration') ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/pdfcraft-v0.23.2-android-integration'))
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     env:
-      PDFCRAFT_BASELINE_SHA: 6e58b1674633b4f5745c308b6c34c0f7ff42e02b
-      PDFCRAFT_ANDROID_VERSION_NAME: 0.22.0-android.1
-      PDFCRAFT_ANDROID_TEST_PACKAGE: com.artcraft.pdfcraft.v0220test1
-      PDFCRAFT_REF: v0.22.0
-      PDFCRAFT_SHA: ac140f809d554981a5276d748e6193fcf4d4bdfa
-      EXPECTED_EPHEMERAL_VERSION_CODE: '16782848'
+      PDFCRAFT_BASELINE_SHA: 0c6c55a14ed304c7465d953b5602539499c9b529
+      PDFCRAFT_ANDROID_VERSION_NAME: 0.23.2-android.1
+      PDFCRAFT_ANDROID_TEST_PACKAGE: com.artcraft.pdfcraft.v0232test1
+      PDFCRAFT_REF: v0.23.2
+      PDFCRAFT_SHA: 1955e5635f37405e001a086eb00f06762d3296a7
+      EXPECTED_EPHEMERAL_VERSION_CODE: '16783106'
 
     steps:
       - name: Checkout the protected-baseline candidate
@@ -59,20 +61,32 @@ jobs:
           git diff --name-only "$PDFCRAFT_BASELINE_SHA" HEAD | sort > "$RUNNER_TEMP/changed-files.txt"
           cat > "$RUNNER_TEMP/expected-files.txt" <<'EOF'
           .github/workflows/pdfcraft-candidate.yml
-          docs/pdfcraft-v0.22.0-android-candidate.md
+          docs/pdfcraft-v0.23.2-android-integration-review.md
           lib/build-common.sh
-          tools/pdfcraft/android_on_exit_compat.py
+          templates/android/pdfcraft_mobile.rs
+          templates/android/pdfcraft_stylus_wheel.rs
+          tools/pdfcraft/android_canvas_input_patch.py
+          tools/pdfcraft/android_craft_platform_clipboard_patch.py
+          tools/pdfcraft/android_input_patch.py
+          tools/pdfcraft/android_interaction_patch.py
+          tools/pdfcraft/android_onefinger_patch.py
+          tools/pdfcraft/android_rfd_desktop_only_patch.py
           tools/pdfcraft/android_tools_menu_patch.py
+          tools/pdfcraft/home_input_diagnostics_patch.py
+          tools/pdfcraft/input_metrics.rs
+          tools/pdfcraft/sidebar_scroll_patch.py
+          tools/pdfcraft/test_android_input_patch.py
           tools/pdfcraft/winit_v015_compat.py
           tools/pdfcraft_stable_audit.py
           tools/test_pdfcraft_adapter.py
+          vendor/arboard/Cargo.toml
           EOF
           diff -u "$RUNNER_TEMP/expected-files.txt" "$RUNNER_TEMP/changed-files.txt"
           test -f tools/pdfcraft/pc-icon.b64
           test -f templates/android/pdfcraft_stylus_wheel.rs
           test -f templates/android/pdfcraft_mobile.rs
           test -f templates/android/pdfcraft_mobile_java.txt
-          echo "Protected Android.10 source is unchanged outside the eight reviewed candidate files." >> "$GITHUB_STEP_SUMMARY"
+          echo "Protected v0.22.0 Android source is unchanged; all candidate-only changes are within the reviewed allowlist." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Install Pillow for Pc icon and stylus-wheel generation
         shell: bash
@@ -82,7 +96,7 @@ jobs:
           "$RUNNER_TEMP/pdfcraft-tools/bin/python" -m pip install --disable-pip-version-check --no-input Pillow
           echo "$RUNNER_TEMP/pdfcraft-tools/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/pdfcraft-tools/bin/python" tools/pdfcraft/pc_brand.py
-          "$RUNNER_TEMP/pdfcraft-tools/bin/python" -c "from PIL import Image; im=Image.open('tools/approved-branding/assets/PDFCraft.png'); im.verify(); assert im.size == (256, 256); print('Protected Android.10 Pc icon:', im.format, im.size)"
+          "$RUNNER_TEMP/pdfcraft-tools/bin/python" -c "from PIL import Image; im=Image.open('tools/approved-branding/assets/PDFCraft.png'); im.verify(); assert im.size == (256, 256); print('Protected v0.22.0 Pc icon:', im.format, im.size)"
 
       - name: Verify the exact official upstream tag and source commit
         shell: bash
@@ -152,13 +166,13 @@ jobs:
           test ! -e keys/.keystore-password
           test "$PDFCRAFT_ANDROID_TEST_PACKAGE" != "com.artcraft.pdfcraft"
           bash build.sh -pdfcraft -appname=PDFCraft "-packagename=$PDFCRAFT_ANDROID_TEST_PACKAGE" -appicon=tools/approved-branding/assets/PDFCraft.png
-          test -f output/pdfcraft-0.22.0.apk
+          test -f output/pdfcraft-0.23.2.apk
 
       - name: Verify APK package, version, ABI, Pc icon and disposable signature
         shell: bash
         run: |
           set -euo pipefail
-          APK="output/pdfcraft-0.22.0.apk"
+          APK="output/pdfcraft-0.23.2.apk"
           SDK_ROOT="$ANDROID_HOME"
           BUILD_TOOLS="$(find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort -V | tail -1)"
           AAPT2="$SDK_ROOT/build-tools/$BUILD_TOOLS/aapt2"
@@ -181,17 +195,17 @@ jobs:
           sha256sum "$APK" | tee output/SHA256SUMS.txt
           echo "Candidate package: $PDFCRAFT_ANDROID_TEST_PACKAGE" >> "$GITHUB_STEP_SUMMARY"
           echo "Version name: $PDFCRAFT_ANDROID_VERSION_NAME; version code: $EXPECTED_EPHEMERAL_VERSION_CODE" >> "$GITHUB_STEP_SUMMARY"
-          echo "The APK uses the exact protected Android.10 Pc raster icon and a fresh runner-only signing key." >> "$GITHUB_STEP_SUMMARY"
-          echo "Known upstream defect: layered-PDF Layers tab regression, issue #8126; this candidate does not claim to fix it." >> "$GITHUB_STEP_SUMMARY"
+          echo "The APK uses the exact protected v0.22.0 Pc raster icon and a fresh runner-only signing key." >> "$GITHUB_STEP_SUMMARY"
+          echo "Recheck layered-PDF Layers tab behavior on v0.23.2; prior issue #8126 was reported against v0.21.0/v0.22.0 and is not assumed fixed." >> "$GITHUB_STEP_SUMMARY"
           echo "Do not install over production PDFCraft or treat this artifact as an update." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload ephemeral candidate for inspection (not a public release)
         if: success()
         uses: actions/upload-artifact@v5
         with:
-          name: PDFCraft-0.22.0-android.1-EPHEMERAL-NOT-UPDATE
+          name: PDFCraft-0.23.2-android.1-EPHEMERAL-NOT-UPDATE
           path: |
-            output/pdfcraft-0.22.0.apk
+            output/pdfcraft-0.23.2.apk
             output/pdfcraft-badging.txt
             output/pdfcraft-archive.txt
             output/pdfcraft-ephemeral-certificate.txt

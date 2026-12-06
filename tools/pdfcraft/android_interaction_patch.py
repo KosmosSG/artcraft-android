@@ -6,7 +6,31 @@ Apply after android_canvas_input_patch.py to the checked staging source.
 """
 from pathlib import Path
 import sys
+import tomllib
 src=Path(sys.argv[1])
+version = tomllib.loads((src / "Cargo.toml").read_text())["workspace"]["package"]["version"]
+
+# v0.23.2 moved the unsaved-changes question into craft-ui's
+# UnsavedChangesDialog and the V/H tool bindings into the command catalog.
+# Its prompt assigns per-button mnemonics (D/C/S for the English labels), so
+# the old prompts.rs key-event injection and app/keys.rs fallback are obsolete.
+if version == "0.23.2":
+    close = (src / "crates/ui-egui/src/editing/close.rs").read_text()
+    commands = (src / "crates/ui-egui/src/commands.rs").read_text()
+    prompt = (src / "crates/ui-egui/src/dialogs/prompts.rs").read_text()
+    canvas = (src / "crates/ui-egui/src/canvas.rs").read_text()
+    if "UnsavedChangesDialog" not in close or "close_guard_pass" not in close:
+        raise SystemExit("PDFCraft v0.23.2 close-guard dialog API changed; D/C/S port requires review")
+    if '"view.select_tool"' not in commands or '"view.hand_tool"' not in commands:
+        raise SystemExit("PDFCraft v0.23.2 native V/H command handlers changed; refusing to drop Android tool keys")
+    if "pdfcraft-touch-select-hint" in canvas or "Touch: swipe to scroll" in canvas:
+        raise SystemExit("PDFCraft v0.23.2 still contains a legacy touch hint; review before omitting overlay")
+    # The v0.23.2 craft-ui dialog uses its built-in mnemonic letters and
+    # modifier chord routing; do not inject printable D/C/S into all dialogs.
+    if "pub(crate) fn prompts_pass" not in prompt:
+        raise SystemExit("PDFCraft v0.23.2 prompt host changed; review close-dialog shortcuts")
+    print("PASS: v0.23.2 native UnsavedChangesDialog and V/H command registry replace legacy D/C/S and bare-key overlays")
+    sys.exit(0)
 def change(path: Path, old: str, new: str):
     text=path.read_text()
     if new in text:

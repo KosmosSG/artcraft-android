@@ -17,6 +17,7 @@ class AndroidInputCompatibility(unittest.TestCase):
         self.assertEqual(patch_trackpad(patch_onefinger(patch(patched))),patched)
         for needle in [
             "fn pdfcraft_android_gesture",
+            "pdfcraft_input::record_motion",
             "MotionAction::PointerDown if count >= 2",
             "MouseScrollDelta::PixelDelta",
             "event::WindowEvent::CursorMoved { device_id, position: mid }",
@@ -62,6 +63,15 @@ class AndroidInputCompatibility(unittest.TestCase):
         ]:
             self.assertIn(needle,patched)
         self.assertIn("tool_type == ToolType::Finger",patched)
+        # MagicOS may report the keyboard trackpad as TOUCH_NAVIGATION; keep hover events in the pointer path.\n        self.assertIn("Source::TouchNavigation",patched)\n        self.assertIn("Source::Touchpad | Source::Trackball | Source::TouchNavigation",patched)\n        # Touchscreen fingers use the same pointer-button path as mouse taps so
+        # PageView and craft-ui controls receive normal press/release events.
+        self.assertIn("matches!(tool_type, ToolType::Mouse | ToolType::Finger)",patched)
+        self.assertIn("motion_event.source() == Source::Touchscreen",patched)
+        self.assertIn("state: event::ElementState::Released",patched)
+        self.assertIn("button: event::MouseButton::Left",patched)
+        self.assertIn("let finger_primary = tool_type == ToolType::Finger",patched)
+        self.assertIn("motion_event.action_button() != Button::Primary && !finger_primary",patched)
+        self.assertIn("motion_event.source() == Source::Touchscreen",patched)
         self.assertIn("self.pdfcraft_touch_held = false",patched)
         self.assertIn("return input_status;",patched)
         self.assertIn("MotionAction::Move",patched)

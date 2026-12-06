@@ -26,6 +26,12 @@ pub struct Mobile {
     perf_slow_frames: u64,
     trackpad_scroll_events: u64,
     trackpad_zoom_events: u64,
+    raw_pointer_moves: u64,
+    raw_pointer_buttons: u64,
+    raw_touch_events: u64,
+    raw_key_events: u64,
+    raw_wheel_events: u64,
+    raw_last_event: String,
     trackpad_last_native: String,
     trackpad_java_status: String,
     trackpad_last_poll: Option<std::time::Instant>,
@@ -45,6 +51,7 @@ pub struct Mobile {
     checking: bool,
     startup_check: bool,
     first_frame: bool,
+    open_picker_requested: bool,
 }
 
 impl Mobile {
@@ -56,6 +63,8 @@ impl Mobile {
             perf_last_frame: None, perf_frame_count: 0, perf_mean_ms: 0.0,
             perf_m2_ms: 0.0, perf_last_ms: 0.0, perf_ui_ms: 0.0, perf_slow_frames: 0,
             trackpad_scroll_events: 0, trackpad_zoom_events: 0,
+            raw_pointer_moves: 0, raw_pointer_buttons: 0, raw_touch_events: 0,
+            raw_key_events: 0, raw_wheel_events: 0, raw_last_event: "No egui input event yet".into(),
             trackpad_last_native: "No egui scroll/zoom events yet".into(),
             trackpad_java_status: "No Java input diagnostic sample yet".into(),
             trackpad_last_poll: None, updates_open: false, about_open: false, toolbar_shown: false,
@@ -63,7 +72,7 @@ impl Mobile {
             font_status: "PDF text fonts: none imported this session".into(),
             update_status: "No update check has run yet".into(),
             update_url: None, update_asset_url: None, update_digest: String::new(),
-            downloading: false, download_ready: false, checking: false, startup_check: false, first_frame: true,
+            downloading: false, download_ready: false, checking: false, startup_check: false, first_frame: true, open_picker_requested: false,
         };
         mobile.startup_check = mobile.read_startup_setting().unwrap_or(false);
         mobile.toolbar_shown = mobile.read_toolbar_setting().unwrap_or(false);
@@ -520,19 +529,42 @@ impl Mobile {
     // PDFCRAFT_ANDROID_EGUI_SCROLL_DIAGNOSTICS: inspect egui input before
     // the upstream canvas consumes it. Never alter, consume or delay events.
     pub fn observe_raw_input(&mut self, raw: &egui::RawInput) {
-        if !self.performance_enabled { return; }
+        // Always count event categories; never retain typed text or document content.
         for event in &raw.events {
             match event {
-                egui::Event::MouseWheel { unit, delta, .. } => {
-                    self.trackpad_scroll_events += 1;
-                    self.trackpad_last_native = format!(
-                        "egui wheel #{}: {:?}, x={:.2}, y={:.2}",
-                        self.trackpad_scroll_events, unit, delta.x, delta.y);
+                egui::Event::PointerMoved(_) => {
+                    self.raw_pointer_moves += 1;
+                    self.raw_last_event = "egui PointerMoved".into();
                 }
-                egui::Event::Zoom(factor) => {
+                egui::Event::PointerButton { button, pressed, .. } => {
+                    self.raw_pointer_buttons += 1;
+                    self.raw_last_event = format!("egui PointerButton {button:?} pressed={pressed}");
+                }
+                egui::Event::Touch { phase, .. } => {
+                    self.raw_touch_events += 1;
+                    self.raw_last_event = format!("egui Touch {phase:?}");
+                }
+                egui::Event::Key { key, pressed, .. } => {
+                    self.raw_key_events += 1;
+                    self.raw_last_event = format!("egui Key {key:?} pressed={pressed}");
+                }
+                egui::Event::MouseWheel { unit, delta, .. } => {
+                    self.raw_wheel_events += 1;
+                    self.raw_last_event = format!("egui MouseWheel {unit:?}");
+                    if self.performance_enabled {
+                        self.trackpad_scroll_events += 1;
+                        self.trackpad_last_native = format!(
+                            "egui wheel #{}: {:?}, x={:.2}, y={:.2}",
+                            self.trackpad_scroll_events, unit, delta.x, delta.y);
+                    }
+                }
+                egui::Event::Zoom(factor) if self.performance_enabled => {
                     self.trackpad_zoom_events += 1;
                     self.trackpad_last_native = format!(
                         "egui zoom #{}: {:.3}x", self.trackpad_zoom_events, factor);
+                }
+                egui::Event::PointerGone => {
+                    self.raw_last_event = "egui PointerGone".into();
                 }
                 _ => {}
             }
@@ -650,6 +682,9 @@ impl Mobile {
         });
         hide_requested
     }
+    pub fn take_open_picker_request(&mut self) -> bool {
+        std::mem::take(&mut self.open_picker_requested)
+    }
     pub fn handle_menu(&mut self, action: u8) {
         match action {
             4 => {
@@ -678,6 +713,19 @@ impl Mobile {
             }
             7 => {
                 self.panel_open = true;
+                return;
+            }
+            11 => {
+                self.open_picker_requested = true;
+                return;
+            }
+            10 => {
+                self.panel_open = true;
+                self.fonts_open = false;
+                self.trackpad_details_open = true;
+                self.performance_enabled = true;
+                egui_winit::pdfcraft_input::enabled(true);
+                self.trackpad_last_poll = None;
                 return;
             }
             9 => {
@@ -771,7 +819,7 @@ impl Mobile {
             });
         self.updates_open = open;
     }
-    pub fn dialog(&mut self, ctx: &egui::Context) {
+    pub fn dialog(&mut self, ctx: &egui::Context, home_input: (u64, u64, u64)) {
         if self.updates_open { self.updater_dialog(ctx); }
         if self.about_open {
             let mut open = self.about_open;
@@ -806,6 +854,12 @@ impl Mobile {
                 if ui.button("Check updates").clicked() { self.do_update_check(); }
                 ui.separator();
                 ui.label("PDFCraft Android • document fonts and releases").on_hover_text(&self.renderer);
+                if ui.button("Input diagnostics").on_hover_text("Show Android MotionEvent and egui input counters").clicked() {
+                    self.trackpad_details_open = true;
+                    self.performance_enabled = true;
+                    egui_winit::pdfcraft_input::enabled(true);
+                    self.perf_last_frame = None;
+                }
                 ui.label(crate::pdfcraft_ocr::status());
             });
             if self.gpu_details_open {
@@ -815,7 +869,19 @@ impl Mobile {
             }
             if self.trackpad_details_open {
                 ui.separator();
-                ui.heading("Trackpad diagnostics");
+                ui.heading("Android input diagnostics");
+                let (home_tiles, open_tile, open_dispatches) = home_input;
+                ui.label(format!("Home tile activations: {home_tiles}; Open file tile: {open_tile}; Open action dispatches: {open_dispatches}"));
+                let (native_events, native_source, native_action, native_tool, native_buttons, native_pointers) =
+                    egui_winit::pdfcraft_input::motion_snapshot();
+                ui.label(format!("Native Android MotionEvents: {native_events}"));
+                ui.monospace(format!("source=0x{native_source:X} action={native_action} tool={native_tool} buttons=0x{native_buttons:X} pointers={native_pointers}"));
+                ui.label(format!("egui received: pointer moves {}; pointer buttons {}; touch {}; keyboard {}; wheel {}",
+                    self.raw_pointer_moves, self.raw_pointer_buttons, self.raw_touch_events,
+                    self.raw_key_events, self.raw_wheel_events));
+                ui.monospace(format!("Last egui event: {}", self.raw_last_event));
+                ui.separator();
+                ui.heading("Trackpad / performance diagnostics");
                 if ui.checkbox(&mut self.performance_enabled, "Enable performance measurements").changed() {
                     egui_winit::pdfcraft_input::enabled(self.performance_enabled);
                     self.perf_last_frame = None;
@@ -884,7 +950,7 @@ impl Mobile {
                     "Java counters only see events delivered through the Activity. NativeActivity may route others directly to its native input queue. The egui counters show events actually delivered to the editor. Zero Java events alone is inconclusive."
                 ).small());
                 ui.label(egui::RichText::new(
-                    "Try a two-finger gesture over the document, then compare both counters and send a screenshot. Diagnostics are local to this session; no data is uploaded."
+                    "Tap a PDFCraft toolbar/menu control once, then send a screenshot of these counters. Diagnostics are local to this session; no data is uploaded."
                 ).small());
                 if ui.button("Hide trackpad diagnostics").clicked() {
                     self.trackpad_details_open = false;

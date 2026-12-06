@@ -14,7 +14,7 @@ from pathlib import Path
 def patch(android: str) -> str:
     marker = "pdfcraft_android_gesture"
     if marker in android:
-        for required in ("fn pdfcraft_android_gesture", "pdfcraft_key_mods", "ModifiersChanged(mods.into())"):
+        for required in ("fn pdfcraft_android_gesture", "pdfcraft_key_mods", "ModifiersChanged(mods.into())", "pdfcraft_input::record_motion"):
             if required not in android:
                 raise ValueError("Incomplete PDFCraft Android input patch")
         return android
@@ -52,6 +52,27 @@ enum PdfTouchMode { Pending, Scroll, Pinch }
             pdfcraft_touch_last: None,
             pdfcraft_touch_mode: PdfTouchMode::Pending,
             pdfcraft_touch_held: false,""")
+
+    swap("                ) || tool_type == ToolType::Mouse;\n",
+         """                ) || matches!(tool_type, ToolType::Mouse | ToolType::Finger)
+                    || (motion_event.source() == Source::Touchscreen
+                        && tool_type == ToolType::Unknown);\n""")
+    swap("                    Source::Mouse | Source::MouseRelative | Source::Touchpad | Source::Trackball\n",
+         "                    Source::Mouse | Source::MouseRelative | Source::Touchpad | Source::Trackball | Source::TouchNavigation\n")
+
+    swap("""                    || (motion_event.source() == Source::Touchscreen
+                        && tool_type == ToolType::Unknown);
+""",
+         """                    || (motion_event.source() == Source::Touchscreen
+                        && tool_type == ToolType::Unknown);
+                crate::pdfcraft_input::record_motion(
+                    motion_event.source().into(),
+                    motion_event.action().into(),
+                    tool_type.into(),
+                    motion_event.button_state().0,
+                    motion_event.pointer_count() as u32,
+                );
+""")
 
     hook = "    fn handle_input_event<F>(\n"
     if android.count(hook) != 1:
@@ -139,12 +160,19 @@ enum PdfTouchMode { Pending, Scroll, Pinch }
                         // The first finger was delivered as a normal touch on Down.
                         // Cancel it BEFORE any synthesized wheel event: no accidental
                         // text selection or lingering pressed pointer state.
+                        // The first finger is now represented by a mouse
+                        // press for reliable PageView/widget activation. Release that
+                        // press before taking over the stream for two-finger gestures.
                         callback(event::Event::WindowEvent {
                             window_id,
-                            event: event::WindowEvent::Touch(event::Touch {
-                                device_id, phase: event::TouchPhase::Cancelled,
-                                location, id, force: None,
-                            }),
+                            event: event::WindowEvent::CursorMoved { device_id, position: location },
+                        }, self.window_target());
+                        callback(event::Event::WindowEvent {
+                            window_id,
+                            event: event::WindowEvent::MouseInput {
+                                device_id, state: event::ElementState::Released,
+                                button: event::MouseButton::Left,
+                            },
                         }, self.window_target());
                     }
                 }
@@ -260,7 +288,10 @@ enum PdfTouchMode { Pending, Scroll, Pinch }
     swap('                match motion_event.action() {\n',
          '''                // Only physical fingers take the new gesture path. A stylus
                 // still edits/inks, while mouse/trackpad remain untouched.
-                if !pointer_class && (tool_type == ToolType::Finger
+                // egui-winit's Android Touch events do not activate every
+                // craft-ui PageView/widget hit target consistently. Route physical
+                // touchscreen fingers as ordinary pointer clicks; keep stylus as Touch.
+                if (tool_type == ToolType::Finger
                     || (motion_event.source() == Source::Touchscreen
                         && tool_type == ToolType::Unknown))
                     && self.pdfcraft_android_gesture(
@@ -272,6 +303,14 @@ enum PdfTouchMode { Pending, Scroll, Pinch }
 
                 match motion_event.action() {
 ''')
+    swap("                // Upstream winit turned *every* motion action into a touch event and dropped\n                // everything else (`_ => None // TODO mouse events`), so a connected mouse\n                // behaved like a fingertip: no right click, no wheel scrolling, no hover, and\n                // egui flipped into its touch-screen interpretation as soon as the mouse\n                // moved. Events from pointer-class devices (mouse/trackball/touchpad by\n                // source, or anything whose tool is a mouse) are translated to real winit\n                // pointer events here; fingers and styluses keep the upstream touch path.",
+         "                // Upstream winit turned *every* motion action into a touch event and dropped\n                // everything else (`_ => None // TODO mouse events`), so a connected mouse\n                // behaved like a fingertip: no right click, no wheel scrolling, no hover, and\n                // egui flipped into its touch-screen interpretation as soon as the mouse\n                // moved. Mouse/trackpad sources and touchscreen fingers are translated to real\n                // winit pointer events here; styluses retain the upstream touch path.");
+    swap("if motion_event.action_button() != Button::Primary {\n                                        button_sent = true;\n                                    } else {",
+         "let finger_primary = tool_type == ToolType::Finger\n                                        || (motion_event.source() == Source::Touchscreen\n                                            && tool_type == ToolType::Unknown);\n                                    if motion_event.action_button() != Button::Primary && !finger_primary {\n                                        button_sent = true;\n                                    } else {");
+    swap('                    // Mouse-class down/up/move/cancel: pointer events, never `Touch` (a\n',
+         '                    // Pointer-class down/up/move/cancel: pointer events, never `Touch` (a\n');
+    swap('                    // Fingers and styluses (and any device we don\'t classify as a pointer):\n                    // the upstream touch path, unchanged.\n',
+         '                    // Styluses and unclassified devices retain the upstream touch path.\n');
     swap('            InputEvent::KeyEvent(key) => {\n                match key.key_code() {',
          '''            InputEvent::KeyEvent(key) => {
                 self.pdfcraft_android_key_modifiers(key, callback);

@@ -312,13 +312,33 @@ if app == "pdfcraft":
     # PDFCraft's *own embeddability validator* discover imported/shared TTF/OTF faces.
     # It does not alter how PDF fonts are embedded or how existing documents render.
     scanner = src / "crates/engine/src/text_fonts.rs"
-    needle = '            dirs.extend([home.join(".local/share/fonts"), home.join(".fonts")]);\n        }\n'
-    addition = '        if let Some(folder) = std::env::var_os("PDFCRAFT_ANDROID_FONT_DIR") { dirs.push(PathBuf::from(folder)); }\n'
-    if not scanner.is_file() or scanner.read_text().count(needle) != 1:
-        raise SystemExit("PDFCraft font-scanner API changed; refusing an unreviewed port")
+    if not scanner.is_file():
+        raise SystemExit("PDFCraft font-scanner module missing; refusing an unreviewed port")
     original = scanner.read_text()
-    if addition not in original:
-        scanner.write_text(original.replace(needle, needle + addition, 1))
+    marker = 'PDFCRAFT_ANDROID_FONT_DIR'
+    if marker not in original:
+        # v0.23.2 moved system font discovery into craft-font-catalog. Extend
+        # only the explicit installed_directories() roots; keep the bounded,
+        # symlink-safe discovery and embeddability validation unchanged.
+        catalog_anchor = '''pub fn installed_directories() -> Vec<PathBuf> {
+    craft_font_catalog::font_dirs(&craft_font_catalog::FontEnv::from_process())
+}'''
+        catalog_replacement = '''pub fn installed_directories() -> Vec<PathBuf> {
+    let mut dirs = craft_font_catalog::font_dirs(&craft_font_catalog::FontEnv::from_process());
+    #[cfg(target_os = "android")]
+    if let Some(folder) = std::env::var_os("PDFCRAFT_ANDROID_FONT_DIR") {
+        dirs.push(PathBuf::from(folder));
+    }
+    dirs
+}'''
+        legacy_anchor = '            dirs.extend([home.join(".local/share/fonts"), home.join(".fonts")]);\\n        }\\n'
+        legacy_addition = '        if let Some(folder) = std::env::var_os("PDFCRAFT_ANDROID_FONT_DIR") { dirs.push(PathBuf::from(folder)); }\\n'
+        if original.count(catalog_anchor) == 1:
+            scanner.write_text(original.replace(catalog_anchor, catalog_replacement, 1))
+        elif original.count(legacy_anchor) == 1:
+            scanner.write_text(original.replace(legacy_anchor, legacy_anchor + legacy_addition, 1))
+        else:
+            raise SystemExit("PDFCraft font-scanner API changed; refusing an unreviewed port")
         fixed.append("crates/engine/src/text_fonts.rs")
 
     # Guarded Android-only PDFCraft View-menu integration; never touches desktop.
@@ -328,6 +348,11 @@ if app == "pdfcraft":
         check=True,
     )
     fixed.append("crates/ui-egui/src/menus.rs (Android toolbar View toggle)")
+    subprocess.run(
+        [sys.executable, str(Path.cwd() / "tools/pdfcraft/home_input_diagnostics_patch.py"), str(src)],
+        check=True,
+    )
+    fixed.append("crates/ui-egui/src/home.rs (Android home tile activation diagnostics)")
     subprocess.run(
         [sys.executable, str(Path.cwd() / "tools/pdfcraft/android_canvas_input_patch.py"), str(src)],
         check=True,
@@ -340,8 +365,12 @@ if app == "pdfcraft":
     fixed.append("PDFCraft Android D/C/S save dialog, repeated tools and touch hints")
     subprocess.run([sys.executable, str(Path.cwd() / "tools/pdfcraft/sidebar_scroll_patch.py"), str(src)], check=True)
     fixed.append("Android tools sidebar touch-only scrolling; no trackpad wheel capture")
-    subprocess.run([sys.executable, str(Path.cwd() / "tools/pdfcraft/android_pen_pressure_patch.py"), str(src)], check=True)
-    fixed.append("Android experimental pressure-aware PDF Ink width (per-stroke; guarded)")
+    # v0.23.2 replaced the legacy comments gesture state/input model.
+    # Do not apply the old pressure patch until a version-specific port is tested.
+    workspace_version = __import__("tomllib").loads((src / "Cargo.toml").read_text())["workspace"]["package"]["version"]
+    if workspace_version != "0.23.2":
+        subprocess.run([sys.executable, str(Path.cwd() / "tools/pdfcraft/android_pen_pressure_patch.py"), str(src)], check=True)
+        fixed.append("Android experimental pressure-aware PDF Ink width (per-stroke; guarded)")
 
     # v0.15 moved the updater to platform/updates.rs; keep the old path for earlier stable pins.
     update_paths = [src / "crates/ui-egui/src/platform/updates.rs", src / "crates/ui-egui/src/updates.rs"]
@@ -1494,7 +1523,7 @@ fn saf_poll(bridge: &saf::Bridge, state: &SafState, _inbox: &SafInbox) {
         }
     }));
 ''',
-        "construct_expr": "PdfCraftApp::new()",
+        "construct_expr": "PdfCraftApp::new(&cc.egui_ctx)",
     },
     # ---- figcraft: a Services trait (not a struct) injected as Box<dyn Services>. ----
     "figcraft": {
@@ -1733,15 +1762,10 @@ PERSIST_RECIPES = {
     }''',
     },
     "pdfcraft": {
-        "load": '''if let Some(bytes) = persist_read(dir, "ui.json") {
-        if let Ok(json) = std::str::from_utf8(&bytes) {
-            inner.restore(json);
-        }
-    }
-    if let Some(recovery) = @UI@::RecoveryStore::default_dir() {
-        inner.enable_recovery(@UI@::RecoveryStore::new(recovery));
-    }''',
-        "save": '''persist_write(dir, "ui.json", inner.persist().as_bytes());''',
+        "load": '''// v0.23.2 loads settings and recovery through AppServices and its settings store.
+    // Android installs HOME/XDG paths before PdfCraftApp::new(ctx), so no legacy
+    // restore/RecoveryStore calls belong in the launcher wrapper.''',
+        "save": '''// v0.23.2 persists through PdfCraftApp's eframe::App::save/settings service.''',
     },
     "figcraft": {
         "load": '''if let Some(bytes) = persist_read(dir, "state.json") {
@@ -2076,10 +2100,10 @@ try:
             )
 
     serde_dep = 'serde_json = { workspace = true }\n' if (saf or _persist) else ''
-    # The SAF bridge for rfd-driven apps (pdfcraft) calls `rfd::artcraft_saf` from the launcher, so
-    # the launcher needs rfd as a direct dependency. The app's workspace patches it to the vendored
-    # Android copy (see below), which carries the artcraft_saf module.
-    rfd_dep = 'rfd = "0.17"\n' if re.search(r"\brfd::", ui_text) else ''
+    # PDFCraft's generated Android launcher directly drives the vendored rfd SAF bridge.
+    # Its upstream desktop-only rfd call sites are cfg-gated, so ui_text alone cannot
+    # discover the launcher's direct dependency.
+    rfd_dep = 'rfd = "0.17"\n' if app == "pdfcraft" or re.search(r"\brfd::", ui_text) else ''
     # Audio output on Android comes from the platform layer: the launcher compiles the app's own
     # desktop cpal module (copied in below, next to `mod audio;`) and injects it into the app, so
     # the launcher needs cpal as a direct dependency. Only these apps ship such a module; the third
@@ -2793,7 +2817,7 @@ impl eframe::App for AndroidShell {{
         # Official PDFCraft v0.20.0's eframe App::on_exit now expects an
         # optional Glow context even when the Android renderer is WGPU.
         # Keep the v0.19 lifecycle signature untouched for the published baseline.
-        if tomllib.loads((src / "Cargo.toml").read_text())["workspace"]["package"]["version"] in ("0.20.0", "0.21.1", "0.22.0"):
+        if tomllib.loads((src / "Cargo.toml").read_text())["workspace"]["package"]["version"] in ("0.20.0", "0.21.1", "0.22.0", "0.23.2"):
             old_signature = "    fn on_exit(&mut self) {\n"
             if shell.count(old_signature) != 1:
                 raise SystemExit("PDFCraft v0.20 on_exit signature anchor changed")
@@ -2809,8 +2833,8 @@ impl eframe::App for AndroidShell {{
             ("        let ime = ime_bridge::ime::ImeBridge::new(&app);",
              "        egui_winit::pdfcraft_adaptive_cursor::set_activity(app.activity_as_ptr() as usize);\n        let pdf_mobile = pdfcraft_mobile::Mobile::new(app.clone());\n        inner.set_android_tools_visible(pdf_mobile.toolbar_shown());\n        let ime = ime_bridge::ime::ImeBridge::new(&app);"),
             ("probe: InputProbe::default()", "probe: InputProbe::default(), pdf_mobile"),
-            ("        self.poll_file_picker();", "        self.poll_file_picker();\n        if self.inner.take_android_update_request() { self.pdf_mobile.do_update_check(); }\n        self.pdf_mobile.handle_menu(self.inner.take_android_tools_request());\n        self.pdf_mobile.poll(ctx);\n        self.pdf_mobile.sync_toolbar_preference(self.inner.android_tools_visible());"),
-            ("        self.inner.ui(ui, frame);", "        if self.inner.android_tools_visible() {\n            if self.pdf_mobile.toolbar(ui) { self.inner.set_android_tools_visible(false); }\n        }\n        let pdf_perf_start = self.pdf_mobile.begin_ui_sample();\n        self.inner.ui(ui, frame);\n        self.pdf_mobile.end_ui_sample(pdf_perf_start);\n        self.pdf_mobile.dialog(ui.ctx());\n        self.pdf_mobile.wheel_ui(ui);\n        if let Some(command) = self.pdf_mobile.take_wheel_action() { self.inner.android_wheel_action(ui.ctx(), command); }\n        // PDFCRAFT_ANDROID_POST_UI_CURSOR_FALLBACK: bypass missing winit hover cache.\n        egui_winit::pdfcraft_adaptive_cursor::apply(ui.ctx().output(|o| o.cursor_icon));"),
+            ("        self.poll_file_picker();", "        self.poll_file_picker();\n        if self.inner.take_android_update_request() { self.pdf_mobile.do_update_check(); }\n        self.pdf_mobile.handle_menu(self.inner.take_android_tools_request());\n        if self.pdf_mobile.take_open_picker_request() { self.inner.open_dialog(); }\n        self.pdf_mobile.poll(ctx);\n        self.pdf_mobile.sync_toolbar_preference(self.inner.android_tools_visible());"),
+            ("        self.inner.ui(ui, frame);", "        if self.inner.android_tools_visible() {\n            if self.pdf_mobile.toolbar(ui) { self.inner.set_android_tools_visible(false); }\n        }\n        let pdf_perf_start = self.pdf_mobile.begin_ui_sample();\n        self.inner.ui(ui, frame);\n        self.pdf_mobile.end_ui_sample(pdf_perf_start);\n        self.pdf_mobile.dialog(ui.ctx(), self.inner.android_home_input_snapshot());\n        self.pdf_mobile.wheel_ui(ui);\n        if let Some(command) = self.pdf_mobile.take_wheel_action() { self.inner.android_wheel_action(ui.ctx(), command); }\n        // PDFCRAFT_ANDROID_POST_UI_CURSOR_FALLBACK: bypass missing winit hover cache.\n        egui_winit::pdfcraft_adaptive_cursor::apply(ui.ctx().output(|o| o.cursor_icon));"),
         ]
         for needle, replacement in checks:
             if shell.count(needle) != 1:
@@ -2820,7 +2844,7 @@ impl eframe::App for AndroidShell {{
         hook = "        self.handle_clipboard_shortcuts(raw);"
         if shell.count(hook) != 1:
             raise SystemExit("PDFCraft raw input diagnostics hook changed")
-        shell = shell.replace(hook, hook + "\n        self.pdf_mobile.observe_raw_input(raw);\n        let gate = self.inner.menu_gate(ctx);\n        self.pdf_mobile.wheel_input(ctx, raw, self.inner.active_ids().is_none() || gate.modal || gate.text_editing || egui::Popup::is_any_open(ctx));", 1)
+        shell = shell.replace(hook, hook + "\n        self.pdf_mobile.observe_raw_input(raw);\n        let text_editing = ctx.egui_wants_keyboard_input();\n        self.pdf_mobile.wheel_input(ctx, raw, self.inner.active_ids().is_none() || text_editing || egui::Popup::is_any_open(ctx));", 1)
     # Install fonts before the first pass. Some apps (figcraft) lay out text with a named font family
     # ("semibold") that only exists after their theme installs the fonts, and egui applies `set_fonts`
     # at the *next* pass: installing from the app's own first frame is one pass too late, so the frame
@@ -2838,7 +2862,8 @@ impl eframe::App for AndroidShell {{
 
     if app == "pdfcraft":
         creator = """Box::new(move |cc| {
-            let mut shell = shell;
+            let inner = PdfCraftApp::new(&cc.egui_ctx);
+            let mut shell = AndroidShell::new(inner, shell_app.clone(), saf_bridge, saf_state, saf_inbox);
             // GPU info is the actual adapter selected by eframe/wgpu, not
             // a hard-coded Adreno claim. The upstream hayro page rasterizer is
             // CPU-based; wgpu composites the page textures and application UI.
@@ -2861,6 +2886,17 @@ impl eframe::App for AndroidShell {{
             Ok(Box::new(shell))
         })"""
 
+    # PDFCraft's app must be created with eframe's actual Context. The shell is
+    # therefore constructed inside run_native's creator, not against a detached
+    # Context before the event loop starts.
+    if app == "pdfcraft":
+        android_shell_init = "    let shell_app = android_app.clone();\n"
+        inner_decl = ""
+        construct_expr = ""
+        post_construct = ""
+    else:
+        android_shell_init = f"    {inner_decl} = {construct_expr};\n{post_construct}    let shell = AndroidShell::new(inner, android_app.clone(), saf_bridge, saf_state, saf_inbox);\n"
+
     # PDFCraft already has only wgpu compiled into its Android launcher;
     # make that GPU compositor explicit, retaining egui-wgpu's default
     # high-performance preference and supported-backend fallback selection.
@@ -2882,8 +2918,7 @@ fn android_main(android_app: android_activity::AndroidApp) {{
     saf_bridge.request_storage_permission();
     let saf_state = saf_new_state();
     let saf_inbox = SafInbox::default();
-{saf_setup}    {inner_decl} = {construct_expr};
-{post_construct}    let shell = AndroidShell::new(inner, android_app.clone(), saf_bridge, saf_state, saf_inbox);
+{saf_setup}{android_shell_init}
     let options = eframe::NativeOptions {{
         viewport: egui::ViewportBuilder::default()
             .with_title("{title}")
@@ -3052,31 +3087,39 @@ if entry not in s:
     p.write_text(s)
 PY
 
-# Some apps call `rfd` directly from a crate that ends up in the launcher's dependency graph
-# (PDFCraft does, in ~18 files), and rfd 0.17 ships no Android backend, so it fails to compile for
-# `aarch64-linux-android`. Vendor the builder's Android-compatible copy (a stub backend that
-# resolves dialogs to "cancelled") and patch it into the workspace so the launcher builds. Real
-# open/save on Android needs a platform adapter (see adapters/README.md).
-if grep -rqE '\brfd::' "$SRC"/crates/*/src 2>/dev/null; then
-    echo "Vendoring an Android-compatible rfd for $TITLE (native file dialogs become no-ops)..."
+# rfd 0.17.2 is a transitive dependency in the PDFCraft v0.23.2 graph; checking
+# only for literal rfd source references misses it (and silently leaves Cargo on crates.io).
+# Detect the locked dependency or an explicit manifest dependency, then force Cargo to resolve
+# the Android-compatible vendored implementation before compiling.
+if grep -q '^name = "rfd"$' "$SRC/Cargo.lock" 2>/dev/null ||
+   grep -rqE '(^|[[:space:]])rfd[[:space:]]*=' "$SRC"/crates/*/Cargo.toml "$SRC"/apps/*/Cargo.toml 2>/dev/null; then
+    echo "Vendoring Android-compatible rfd for $TITLE..."
+    [[ -f "$ROOT/vendor/rfd/Cargo.toml" ]] || fail "Reviewed Android rfd vendor is missing"
     mkdir -p "$SRC/vendor"
     rm -rf "$SRC/vendor/rfd"
     cp -a "$ROOT/vendor/rfd" "$SRC/vendor/rfd"
     python3 - "$SRC/Cargo.toml" <<'PY'
 from pathlib import Path
-import sys, tomllib
+import re, sys, tomllib
 p = Path(sys.argv[1])
 s = p.read_text()
 entry = 'rfd = { path = "vendor/rfd" }'
-import re
 s = re.sub(r'^\s*rfd\s*=\s*\{.*?\}\s*(?:#.*)?\n?', '', s, flags=re.M)
 if entry not in s:
     header = "[patch.crates-io]"
     s = (s.replace(header, header + "\n" + entry, 1) if header in s
          else s.rstrip() + "\n\n" + header + "\n" + entry + "\n")
-    tomllib.loads(s)
-    p.write_text(s)
+tomllib.loads(s)
+p.write_text(s)
 PY
+    # Refresh only rfd, then assert the Android target graph uses the vendored source.
+    cargo update --manifest-path "$SRC/Cargo.toml" -p rfd ||
+        fail "Could not refresh the lockfile to the vendored Android rfd"
+    RFD_TREE="$(cargo tree --manifest-path "$SRC/Cargo.toml" --target aarch64-linux-android -i rfd)" ||
+        fail "Could not inspect the Android rfd dependency graph"
+    grep -F "$SRC/vendor/rfd" <<<"$RFD_TREE" >/dev/null ||
+        fail "Android rfd still resolves outside the vendored source; refusing to build"
+    echo "Verified: Android rfd resolves to $SRC/vendor/rfd."
 fi
 
 # Some apps also use arboard (the clipboard) from a crate in the launcher's dependency graph
@@ -3084,7 +3127,7 @@ fi
 # cannot compile for `aarch64-linux-android`. Vendor the builder's reviewed
 # Android-compatible JNI text-clipboard bridge and patch it in, just like rfd above.
 # Unsupported image/HTML operations may be limited; test these separately.
-if grep -rqE '\barboard\b' "$SRC"/crates/*/src 2>/dev/null; then
+if grep -qE '^name = "arboard"$' "$SRC/Cargo.lock" 2>/dev/null || grep -rqE '\barboard\b' "$SRC"/crates/*/src 2>/dev/null; then
     echo "Vendoring the JNI-backed Android arboard for $TITLE..."
     mkdir -p "$SRC/vendor"
     rm -rf "$SRC/vendor/arboard"
@@ -3127,7 +3170,7 @@ fi
 # builder's older mouse-aware vendor copy lacks it. For this disposable candidate
 # only, restore the exact official winit commit and reapply the guarded Android
 # mouse/scroll/hover backend. Do not silently fall back to touch-only input.
-if [[ "$APP" == "pdfcraft" && ( "${PDFCRAFT_REF:-}" == "v0.15.0" || "${PDFCRAFT_REF:-}" == "v0.17.0" || "${PDFCRAFT_REF:-}" == "v0.18.0" || "${PDFCRAFT_REF:-}" == "v0.19.0" || "${PDFCRAFT_REF:-}" == "v0.20.0" || "${PDFCRAFT_REF:-}" == "v0.21.1" || "${PDFCRAFT_REF:-}" == "v0.22.0" ) ]]; then
+if [[ "$APP" == "pdfcraft" && ( "${PDFCRAFT_REF:-}" == "v0.15.0" || "${PDFCRAFT_REF:-}" == "v0.17.0" || "${PDFCRAFT_REF:-}" == "v0.18.0" || "${PDFCRAFT_REF:-}" == "v0.19.0" || "${PDFCRAFT_REF:-}" == "v0.20.0" || "${PDFCRAFT_REF:-}" == "v0.21.1" || "${PDFCRAFT_REF:-}" == "v0.22.0" || "${PDFCRAFT_REF:-}" == "v0.23.2" ) ]]; then
     python3 "$ROOT/tools/pdfcraft/winit_v015_compat.py" \
         "$SRC" "$ROOT/vendor/winit/src/platform_impl/android"
     # PDFCRAFT_ANDROID5_DESTROY_EXITS_NATIVE_LOOP: pinned Android winit
@@ -3187,22 +3230,30 @@ if entry not in s:
 PY
 fi
 
-# Official PDFCraft v0.17.0/v0.18.0 can resolve arboard 3.7.0 from the upstream lock even
-# when our existing Android JNI-backed arboard 3.6.1 is [patch.crates-io].
-# That 3.7 crate has no Android platform and fails with missing platform::Clipboard.
-# Select the already reviewed Android JNI implementation for this *candidate only*;
-# never silently replace it with a stub or bypass clipboard tests. Cargo will fail
-# closed if a newer upstream dependency actually requires arboard >=3.7.
-if [[ "$APP" == "pdfcraft" && ( "${PDFCRAFT_REF:-}" == "v0.17.0" || "${PDFCRAFT_REF:-}" == "v0.18.0" || "${PDFCRAFT_REF:-}" == "v0.19.0" || "${PDFCRAFT_REF:-}" == "v0.20.0" || "${PDFCRAFT_REF:-}" == "v0.21.1" || "${PDFCRAFT_REF:-}" == "v0.22.0" ) ]]; then
-    grep -q 'arboard = { path = "vendor/arboard" }' "$SRC/Cargo.toml" ||
-        fail "PDFCraft Android clipboard patch missing; refusing pinned v0.17/v0.18 build"
-    cargo update --manifest-path "$SRC/Cargo.toml" -p arboard --precise 3.6.1 ||
-        fail "Cannot resolve PDFCraft pinned upstream against reviewed Android arboard 3.6.1"
-    cargo tree --manifest-path "$SRC/Cargo.toml" --target aarch64-linux-android -i arboard |
-        grep -F 'arboard v3.6.1 (' |
-        grep -F 'vendor/arboard' >/dev/null ||
-        fail "Unreviewed Android clipboard dependency resolution; aborting"
-    echo "PDFCraft Android clipboard uses reviewed JNI-backed arboard 3.6.1."
+# PDFCraft v0.23.2 requires arboard ^3.7. The upstream crate still has no Android
+# backend, so this candidate vendors the 3.7.0 manifest/API line with the reviewed
+# Android JNI clipboard backend retained in vendor/arboard/src/platform/android.rs.
+# Verify the vendored package version and resolved path dependency before compiling.
+if [[ "$APP" == "pdfcraft" && "${PDFCRAFT_REF:-}" == "v0.23.2" ]]; then
+    python3 - "$SRC/Cargo.toml" "$SRC/vendor/arboard/Cargo.toml" "$SRC/Cargo.lock" <<'PY'
+from pathlib import Path
+import sys, tomllib
+workspace = tomllib.loads(Path(sys.argv[1]).read_text())
+vendor = tomllib.loads(Path(sys.argv[2]).read_text())
+lock = tomllib.loads(Path(sys.argv[3]).read_text())
+assert workspace.get("patch", {}).get("crates-io", {}).get("arboard") == {"path": "vendor/arboard"}, "workspace does not patch crates.io arboard to Android vendor"
+assert vendor["package"]["name"] == "arboard" and vendor["package"]["version"] == "3.7.0", "Android arboard vendor must be version 3.7.0"
+matches = [p for p in lock.get("package", []) if p["name"] == "arboard"]
+assert len(matches) == 1 and matches[0]["version"] == "3.7.0", "Cargo.lock must resolve exactly one arboard 3.7.0 package"
+print("PASS: PDFCraft Android arboard 3.7.0 JNI vendor and Cargo.lock resolution")
+PY
+    cargo update --manifest-path "$SRC/Cargo.toml" -p arboard --precise 3.7.0 ||
+        fail "Cannot resolve PDFCraft against the Android-compatible arboard 3.7.0 fork"
+    ARBOARD_TREE="$(cargo tree --manifest-path "$SRC/Cargo.toml" --target aarch64-linux-android -i arboard)" ||
+        fail "Could not inspect the Android arboard dependency graph"
+    grep -F "$SRC/vendor/arboard" <<<"$ARBOARD_TREE" >/dev/null ||
+        fail "Android arboard still resolves outside the vendored source; refusing to build"
+    echo "PDFCraft Android clipboard uses the 3.7.0-compatible JNI backend."
 fi
 
 # A `target/` directory left behind by running cargo inside a vendored crate must never be
@@ -3258,6 +3309,22 @@ for profile in ("dev", "release"):
 tomllib.loads(s)
 p.write_text(s)
 PY
+fi
+
+# Resolve craft-platform's pinned git dependency before compilation, then patch its
+# Cargo checkout so Android selects the JNI clipboard adapter rather than Unix Wayland.
+if [[ "$APP" == "pdfcraft" && "${PDFCRAFT_REF:-}" == "v0.23.2" ]]; then
+    cargo tree --manifest-path "$SRC/Cargo.toml" --target aarch64-linux-android -i craft-platform >/dev/null ||
+        fail "Could not resolve the pinned craft-platform Android dependency"
+    python3 "$ROOT/tools/pdfcraft/android_craft_platform_clipboard_patch.py" ||
+        fail "Could not apply the pinned craft-platform Android clipboard adapter"
+fi
+
+# rfd 0.17.2 has no Android backend. PDFCraft's Android app uses the SAF bridge,
+# so retain the native error dialog only on desktop targets.
+if [[ "$APP" == "pdfcraft" && "${PDFCRAFT_REF:-}" == "v0.23.2" ]]; then
+    python3 "$ROOT/tools/pdfcraft/android_rfd_desktop_only_patch.py" "$ROOT/$SRC" ||
+        fail "Could not isolate PDFCraft's desktop-only rfd error dialog"
 fi
 
 say 6 "Building $TITLE ($MODE)..."

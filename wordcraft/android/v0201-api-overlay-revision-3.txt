@@ -1,0 +1,1 @@
+WordCraft v0.20.1 API overlay revision 3: retain Android import queue and Option<Rect>.

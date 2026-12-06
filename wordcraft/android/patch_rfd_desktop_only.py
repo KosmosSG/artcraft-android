@@ -5,7 +5,20 @@ import sys
 import tomllib
 
 root = Path(sys.argv[1]).resolve()
+builder = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else None
 manifest = root / "apps/wordcraft/Cargo.toml"
+workspace_manifest = root / "Cargo.toml"
+vendor_source = (builder / "vendor/rfd") if builder else None
+vendor_target = root / "vendor/rfd"
+if builder is None or not (vendor_source / "src/backend/android.rs").is_file():
+    raise SystemExit("Pinned builder Android SAF rfd backend is missing; refusing registry fallback")
+if not workspace_manifest.is_file():
+    raise SystemExit("WordCraft workspace Cargo.toml missing; cannot patch rfd resolver")
+import shutil
+vendor_target.parent.mkdir(parents=True, exist_ok=True)
+if vendor_target.exists():
+    shutil.rmtree(vendor_target)
+shutil.copytree(vendor_source, vendor_target)
 main = root / "apps/wordcraft/src/main.rs"
 if not manifest.is_file() or not main.is_file():
     raise SystemExit("WordCraft app manifest/main layout changed; refusing Android rfd patch")
@@ -55,4 +68,23 @@ elif new_block not in source:
 
 manifest.write_text(toml, encoding="utf-8")
 main.write_text(source, encoding="utf-8")
-print("PASS: WordCraft rfd remains available on desktop; Android uses SAF and stderr only")
+
+# WordCraft's dependency graph pulls rfd transitively from shared workspace crates.
+# The builder's generic hook only scans crates/*/src and therefore misses this app's
+# direct use under apps/wordcraft/src. Force the exact builder-provided Android SAF
+# implementation for the whole Cargo workspace, not just the app manifest.
+workspace = workspace_manifest.read_text(encoding="utf-8")
+import re
+patch_header = "[patch.crates-io]"
+rfd_entry = 'rfd = { path = "vendor/rfd" }'
+if rfd_entry not in workspace:
+    if patch_header in workspace:
+        workspace = workspace.replace(patch_header, patch_header + "\\n" + rfd_entry, 1)
+    else:
+        workspace = workspace.rstrip() + "\\n\\n" + patch_header + "\\n" + rfd_entry + "\\n"
+parsed = tomllib.loads(workspace)
+assert parsed.get("patch", {}).get("crates-io", {}).get("rfd", {}).get("path") == "vendor/rfd"
+workspace_manifest.write_text(workspace, encoding="utf-8")
+assert (vendor_target / "src/backend/android.rs").is_file()
+assert "artcraft_saf::pick" in (vendor_target / "src/backend/android.rs").read_text(encoding="utf-8")
+print("PASS: workspace rfd resolves to pinned builder Android SAF backend; desktop nightly dialog is cfg-gated")

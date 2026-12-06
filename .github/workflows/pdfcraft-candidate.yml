@@ -65,12 +65,14 @@ jobs:
           lib/build-common.sh
           templates/android/pdfcraft_stylus_wheel.rs
           tools/pdfcraft/android_canvas_input_patch.py
+          tools/pdfcraft/android_input_patch.py
           tools/pdfcraft/android_craft_platform_clipboard_patch.py
           tools/pdfcraft/android_interaction_patch.py
           tools/pdfcraft/android_onefinger_patch.py
           tools/pdfcraft/android_rfd_desktop_only_patch.py
           tools/pdfcraft/android_tools_menu_patch.py
           tools/pdfcraft/sidebar_scroll_patch.py
+          tools/pdfcraft/test_android_input_patch.py
           tools/pdfcraft/winit_v015_compat.py
           tools/pdfcraft_stable_audit.py
           tools/test_pdfcraft_adapter.py

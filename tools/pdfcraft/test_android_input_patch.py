@@ -62,6 +62,12 @@ class AndroidInputCompatibility(unittest.TestCase):
         ]:
             self.assertIn(needle,patched)
         self.assertIn("tool_type == ToolType::Finger",patched)
+        # Touchscreen fingers use the same pointer-button path as mouse taps so
+        # PageView and craft-ui controls receive normal press/release events.
+        self.assertIn("matches!(tool_type, ToolType::Mouse | ToolType::Finger)",patched)
+        self.assertIn("motion_event.source() == Source::Touchscreen",patched)
+        self.assertIn("state: event::ElementState::Released",patched)
+        self.assertIn("button: event::MouseButton::Left",patched)
         self.assertIn("self.pdfcraft_touch_held = false",patched)
         self.assertIn("return input_status;",patched)
         self.assertIn("MotionAction::Move",patched)

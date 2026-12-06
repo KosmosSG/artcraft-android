@@ -97,7 +97,15 @@ if "pub(crate) fn menu_bar_ui(&mut self, ui: &mut egui::Ui)" in text and "pub fn
         assert "ANDROID_TOOLS" in text and "PDFCRAFT_ANDROID_ICON_MENU" in text
         assert "toggle_android_tools_visible" in commands_text and "android_wheel_action" in commands_text
         assert "PDFCRAFT_ANDROID_HELP_REQUEST" in text
-        print("PASS: v0.23.2 Android menu adapter already applied")
+        if 'ui.button("Input diagnostics…")' not in text:
+            anchor = '                if ui.button("About PDFCraft").clicked() {'
+            assert text.count(anchor) == 1, "PDFCraft Pc menu diagnostics insertion anchor changed"
+            text = text.replace(anchor,
+                '                if ui.button("Input diagnostics…").clicked() {\n'
+                '                    PDFCRAFT_ANDROID_HELP_REQUEST.store(10u8, std::sync::atomic::Ordering::Release); ui.close();\n'
+                '                }\n' + anchor, 1)
+            path.write_text(text)
+        print("PASS: v0.23.2 Android menu adapter and input diagnostics action applied")
         sys.exit(0)
 
     def replace_in(value, old, new, label):
@@ -165,6 +173,9 @@ if "pub(crate) fn menu_bar_ui(&mut self, ui: &mut egui::Ui)" in text and "pub fn
                     }
                 });
                 ui.separator();
+                if ui.button("Input diagnostics…").clicked() {
+                    PDFCRAFT_ANDROID_HELP_REQUEST.store(10u8, std::sync::atomic::Ordering::Release); ui.close();
+                }
                 if ui.button("About PDFCraft").clicked() {
                     PDFCRAFT_ANDROID_HELP_REQUEST.store(9, std::sync::atomic::Ordering::Release); ui.close();
                 }

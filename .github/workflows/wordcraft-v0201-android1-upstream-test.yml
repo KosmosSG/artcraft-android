@@ -344,6 +344,7 @@ jobs:
           grep -F 'Services::default()' builder/lib/build-common.sh
           grep -F 'pub fn android_unsaved_dcs_active' builder/source/wordcraft/crates/ui-egui/src/app/files.rs
           grep -F 'canvas_rect().unwrap_or(egui::Rect::NOTHING)' builder/lib/build-common.sh
+          echo "PASS: API compatibility patch stage v2"
 
       - name: Set up Java, Rust and Android build prerequisites
         shell: bash

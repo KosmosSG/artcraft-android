@@ -664,7 +664,7 @@ jobs:
           set -euo pipefail
           [[ "$EXPECTED_CERT" =~ ^[a-fA-F0-9]{64}$ ]] || { echo "::error::Expected certificate fingerprint must be 64 hex characters"; exit 1; }
           for required in GH_TOKEN DECKCRAFT_KEYSTORE_BASE64 DECKCRAFT_KEYSTORE_PASSWORD DECKCRAFT_KEY_ALIAS DECKCRAFT_KEY_PASSWORD; do
-            if [[ -z "\${!required:-}" ]]; then echo "::error::Missing required production secret: $required"; exit 1; fi
+            if [[ -z "${!required:-}" ]]; then echo "::error::Missing required production secret: $required"; exit 1; fi
           done
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "::error::DeckCraft release already exists; refusing overwrite"; exit 1
@@ -673,17 +673,17 @@ jobs:
             echo "::error::DeckCraft tag already exists; refusing to move it"; exit 1
           fi
         env:
-          DECKCRAFT_KEYSTORE_BASE64: \${{ secrets.DECKCRAFT_KEYSTORE_BASE64 }}
-          DECKCRAFT_KEYSTORE_PASSWORD: \${{ secrets.DECKCRAFT_KEYSTORE_PASSWORD }}
-          DECKCRAFT_KEY_ALIAS: \${{ secrets.DECKCRAFT_KEY_ALIAS }}
-          DECKCRAFT_KEY_PASSWORD: \${{ secrets.DECKCRAFT_KEY_PASSWORD }}
+          DECKCRAFT_KEYSTORE_BASE64: ${{ secrets.DECKCRAFT_KEYSTORE_BASE64 }}
+          DECKCRAFT_KEYSTORE_PASSWORD: ${{ secrets.DECKCRAFT_KEYSTORE_PASSWORD }}
+          DECKCRAFT_KEY_ALIAS: ${{ secrets.DECKCRAFT_KEY_ALIAS }}
+          DECKCRAFT_KEY_PASSWORD: ${{ secrets.DECKCRAFT_KEY_PASSWORD }}
       - name: Sign optimized APK with original DeckCraft certificate and verify payload
         shell: bash
         env:
-          KEYSTORE_B64: \${{ secrets.DECKCRAFT_KEYSTORE_BASE64 }}
-          DECKCRAFT_KEYSTORE_PASSWORD: \${{ secrets.DECKCRAFT_KEYSTORE_PASSWORD }}
-          DECKCRAFT_KEY_ALIAS: \${{ secrets.DECKCRAFT_KEY_ALIAS }}
-          DECKCRAFT_KEY_PASSWORD: \${{ secrets.DECKCRAFT_KEY_PASSWORD }}
+          KEYSTORE_B64: ${{ secrets.DECKCRAFT_KEYSTORE_BASE64 }}
+          DECKCRAFT_KEYSTORE_PASSWORD: ${{ secrets.DECKCRAFT_KEYSTORE_PASSWORD }}
+          DECKCRAFT_KEY_ALIAS: ${{ secrets.DECKCRAFT_KEY_ALIAS }}
+          DECKCRAFT_KEY_PASSWORD: ${{ secrets.DECKCRAFT_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           umask 077

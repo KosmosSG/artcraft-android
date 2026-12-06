@@ -349,6 +349,11 @@ if app == "pdfcraft":
     )
     fixed.append("crates/ui-egui/src/menus.rs (Android toolbar View toggle)")
     subprocess.run(
+        [sys.executable, str(Path.cwd() / "tools/pdfcraft/home_input_diagnostics_patch.py"), str(src)],
+        check=True,
+    )
+    fixed.append("crates/ui-egui/src/home.rs (Android home tile activation diagnostics)")
+    subprocess.run(
         [sys.executable, str(Path.cwd() / "tools/pdfcraft/android_canvas_input_patch.py"), str(src)],
         check=True,
     )
@@ -2828,8 +2833,8 @@ impl eframe::App for AndroidShell {{
             ("        let ime = ime_bridge::ime::ImeBridge::new(&app);",
              "        egui_winit::pdfcraft_adaptive_cursor::set_activity(app.activity_as_ptr() as usize);\n        let pdf_mobile = pdfcraft_mobile::Mobile::new(app.clone());\n        inner.set_android_tools_visible(pdf_mobile.toolbar_shown());\n        let ime = ime_bridge::ime::ImeBridge::new(&app);"),
             ("probe: InputProbe::default()", "probe: InputProbe::default(), pdf_mobile"),
-            ("        self.poll_file_picker();", "        self.poll_file_picker();\n        if self.inner.take_android_update_request() { self.pdf_mobile.do_update_check(); }\n        self.pdf_mobile.handle_menu(self.inner.take_android_tools_request());\n        self.pdf_mobile.poll(ctx);\n        self.pdf_mobile.sync_toolbar_preference(self.inner.android_tools_visible());"),
-            ("        self.inner.ui(ui, frame);", "        if self.inner.android_tools_visible() {\n            if self.pdf_mobile.toolbar(ui) { self.inner.set_android_tools_visible(false); }\n        }\n        let pdf_perf_start = self.pdf_mobile.begin_ui_sample();\n        self.inner.ui(ui, frame);\n        self.pdf_mobile.end_ui_sample(pdf_perf_start);\n        self.pdf_mobile.dialog(ui.ctx());\n        self.pdf_mobile.wheel_ui(ui);\n        if let Some(command) = self.pdf_mobile.take_wheel_action() { self.inner.android_wheel_action(ui.ctx(), command); }\n        // PDFCRAFT_ANDROID_POST_UI_CURSOR_FALLBACK: bypass missing winit hover cache.\n        egui_winit::pdfcraft_adaptive_cursor::apply(ui.ctx().output(|o| o.cursor_icon));"),
+            ("        self.poll_file_picker();", "        self.poll_file_picker();\n        if self.inner.take_android_update_request() { self.pdf_mobile.do_update_check(); }\n        self.pdf_mobile.handle_menu(self.inner.take_android_tools_request());\n        if self.pdf_mobile.take_open_picker_request() { self.inner.open_dialog(); }\n        self.pdf_mobile.poll(ctx);\n        self.pdf_mobile.sync_toolbar_preference(self.inner.android_tools_visible());"),
+            ("        self.inner.ui(ui, frame);", "        if self.inner.android_tools_visible() {\n            if self.pdf_mobile.toolbar(ui) { self.inner.set_android_tools_visible(false); }\n        }\n        let pdf_perf_start = self.pdf_mobile.begin_ui_sample();\n        self.inner.ui(ui, frame);\n        self.pdf_mobile.end_ui_sample(pdf_perf_start);\n        self.pdf_mobile.dialog(ui.ctx(), self.inner.android_home_input_snapshot());\n        self.pdf_mobile.wheel_ui(ui);\n        if let Some(command) = self.pdf_mobile.take_wheel_action() { self.inner.android_wheel_action(ui.ctx(), command); }\n        // PDFCRAFT_ANDROID_POST_UI_CURSOR_FALLBACK: bypass missing winit hover cache.\n        egui_winit::pdfcraft_adaptive_cursor::apply(ui.ctx().output(|o| o.cursor_icon));"),
         ]
         for needle, replacement in checks:
             if shell.count(needle) != 1:

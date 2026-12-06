@@ -72,6 +72,7 @@ jobs:
           tools/pdfcraft/android_onefinger_patch.py
           tools/pdfcraft/android_rfd_desktop_only_patch.py
           tools/pdfcraft/android_tools_menu_patch.py
+          tools/pdfcraft/home_input_diagnostics_patch.py
           tools/pdfcraft/input_metrics.rs
           tools/pdfcraft/sidebar_scroll_patch.py
           tools/pdfcraft/test_android_input_patch.py

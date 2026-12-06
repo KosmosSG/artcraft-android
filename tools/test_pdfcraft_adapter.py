@@ -146,11 +146,21 @@ with tempfile.TemporaryDirectory() as folder:
     assert 'self.pdf_mobile.dialog(ui.ctx())' in native
     assert 'self.pdf_mobile.observe_raw_input(raw);' in native
     assert 'self.pdf_mobile.handle_menu(self.inner.take_android_tools_request())' in native
+    assert 'self.pdf_mobile.take_open_picker_request() { self.inner.open_dialog(); }' in native
+    assert 'self.pdf_mobile.dialog(ui.ctx(), self.inner.android_home_input_snapshot());' in native
     assert 'renderer: eframe::Renderer::Wgpu' in native
     assert 'Hardware GPU reported' in native
     assert 'Software CPU adapter reported' in native
     assert 'PDF pages: hayro CPU rasterization' in native
     mobile = (root / 'templates/android/pdfcraft_mobile.rs').read_text()
+    home = (dst / 'crates/ui-egui/src/home.rs').read_text()
+    assert 'PDFCRAFT_ANDROID_HOME_INPUT_DIAGNOSTICS' in home
+    assert 'android_home_input_snapshot' in home
+    assert 'PDFCRAFT_HOME_OPEN_DISPATCHES' in home
+    assert 'Home tile activations:' in mobile
+    assert 'open_picker_requested' in mobile
+    assert 'take_open_picker_request' in mobile
+    assert 'Test Open PDF picker' in menu
     assert 'GPU info' in mobile
     assert 'gpu_details_open' in mobile
     assert 'self.gpu_details_open = !self.gpu_details_open' in mobile

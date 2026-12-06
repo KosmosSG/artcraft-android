@@ -51,6 +51,7 @@ pub struct Mobile {
     checking: bool,
     startup_check: bool,
     first_frame: bool,
+    open_picker_requested: bool,
 }
 
 impl Mobile {
@@ -71,7 +72,7 @@ impl Mobile {
             font_status: "PDF text fonts: none imported this session".into(),
             update_status: "No update check has run yet".into(),
             update_url: None, update_asset_url: None, update_digest: String::new(),
-            downloading: false, download_ready: false, checking: false, startup_check: false, first_frame: true,
+            downloading: false, download_ready: false, checking: false, startup_check: false, first_frame: true, open_picker_requested: false,
         };
         mobile.startup_check = mobile.read_startup_setting().unwrap_or(false);
         mobile.toolbar_shown = mobile.read_toolbar_setting().unwrap_or(false);
@@ -681,6 +682,9 @@ impl Mobile {
         });
         hide_requested
     }
+    pub fn take_open_picker_request(&mut self) -> bool {
+        std::mem::take(&mut self.open_picker_requested)
+    }
     pub fn handle_menu(&mut self, action: u8) {
         match action {
             4 => {
@@ -709,6 +713,10 @@ impl Mobile {
             }
             7 => {
                 self.panel_open = true;
+                return;
+            }
+            11 => {
+                self.open_picker_requested = true;
                 return;
             }
             10 => {
@@ -811,7 +819,7 @@ impl Mobile {
             });
         self.updates_open = open;
     }
-    pub fn dialog(&mut self, ctx: &egui::Context) {
+    pub fn dialog(&mut self, ctx: &egui::Context, home_input: (u64, u64, u64)) {
         if self.updates_open { self.updater_dialog(ctx); }
         if self.about_open {
             let mut open = self.about_open;
@@ -862,6 +870,8 @@ impl Mobile {
             if self.trackpad_details_open {
                 ui.separator();
                 ui.heading("Android input diagnostics");
+                let (home_tiles, open_tile, open_dispatches) = home_input;
+                ui.label(format!("Home tile activations: {home_tiles}; Open file tile: {open_tile}; Open action dispatches: {open_dispatches}"));
                 let (native_events, native_source, native_action, native_tool, native_buttons, native_pointers) =
                     egui_winit::pdfcraft_input::motion_snapshot();
                 ui.label(format!("Native Android MotionEvents: {native_events}"));

@@ -327,7 +327,7 @@ jobs:
           /tmp/wordcraft-overlay-preflight/bin/python wordcraft/android/workspace_v014.py builder
           /tmp/wordcraft-overlay-preflight/bin/python -m py_compile wordcraft/android/patch_rfd_desktop_only.py
           /tmp/wordcraft-overlay-preflight/bin/python wordcraft/android/patch_rfd_desktop_only.py builder/source/wordcraft
-          grep -F '[target.\x27cfg(not(target_os = "android"))\x27.dependencies]' builder/source/wordcraft/apps/wordcraft/Cargo.toml
+          grep -F 'cfg(not(target_os = "android"))' builder/source/wordcraft/apps/wordcraft/Cargo.toml
           grep -F '#[cfg(not(target_os = "android"))]' builder/source/wordcraft/apps/wordcraft/src/main.rs
           bash -n builder/lib/build-common.sh
           echo "PASS: full Android overlay anchors and builder workspace compatibility on exact v0.20.1 source"

@@ -61,7 +61,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           git fetch --depth=1 origin refs/tags/deckcraft-v0.18.1-android.8
-          test "$(git rev-parse FETCH_HEAD)" = "$(git -C baseline rev-parse HEAD)"
+          test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$(git -C baseline rev-parse HEAD)"
           test -s baseline/deckcraft/android/patch_v016_menu.py
           test -s baseline/deckcraft/android/patch_v017_photocraft_updates.py
           test -s baseline/deckcraft/android/patch_v017_checked_updates.py
@@ -739,18 +739,18 @@ jobs:
           grep -F "name='com.artcraft.deckcraft'" release/badging.txt
           grep -F "versionName='0.20.0-android.1'" release/badging.txt
           grep -F "versionCode='100000038'" release/badging.txt
-          python3 - "$SOURCE" "release/$APK" <<'PY'
+          python3 builder/output/deckcraft-0.20.0-android.1.apk "$SOURCE" "release/$APK" <<'PY'
           from zipfile import ZipFile
           import json,os,sys
-          src,final=sys.argv[1:]
+          original,src,final=sys.argv[1:]
           native='lib/arm64-v8a/libdeckcraft_android.so'
-          with ZipFile(src) as a, ZipFile(final) as b:
+          with ZipFile(original) as raw, ZipFile(src) as a, ZipFile(final) as b:
               libs=[n for n in b.namelist() if n.startswith('lib/') and n.endswith('.so')]
               assert libs and all(n.startswith('lib/arm64-v8a/') for n in libs),libs
-              assert native in a.namelist() and native in b.namelist()
-              before=len(a.read(native)); after=len(b.read(native))
-              assert after < before
-              original_size=os.path.getsize('builder/output/deckcraft-0.20.0-android.1.apk')
+              assert native in raw.namelist() and native in a.namelist() and native in b.namelist()
+              before=len(raw.read(native)); after=len(a.read(native)); after_signed=len(b.read(native))
+              assert after < before and after_signed == after
+              original_size=os.path.getsize(original)
               final_size=os.path.getsize(final)
               report={
                 'package':'com.artcraft.deckcraft','version':'0.20.0-android.1','versionCode':100000038,

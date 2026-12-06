@@ -224,8 +224,8 @@ jobs:
               tree=target/"menus/tree.rs"
               tree_src=add_vc_menu(tree.read_text())
               tree_src=insert_once(tree_src,
-                  '            "Help",\n            vec![\n                c("Join Our Discord", "help.discord"),',
-                  '            "Help",\n            vec![\n                #[cfg(target_os = "android")]\n                c("Graphics Diagnostics…", "android.vectorcraft.diagnostics"),\n                #[cfg(target_os = "android")]\n                Sep,\n                c("Join Our Discord", "help.discord"),',
+                  '            "Help",\n            vec![\n                c("Search Commands…", "help.commandPalette"),\n                Sep,\n                c("Join Our Discord", "help.discord"),',
+                  '            "Help",\n            vec![\n                c("Search Commands…", "help.commandPalette"),\n                Sep,\n                #[cfg(target_os = "android")]\n                c("Graphics Diagnostics…", "android.vectorcraft.diagnostics"),\n                #[cfg(target_os = "android")]\n                Sep,\n                c("Join Our Discord", "help.discord"),',
                   "Help diagnostics dry-run")
               tree.write_text(tree_src)
               run=target/"menus/run.rs"

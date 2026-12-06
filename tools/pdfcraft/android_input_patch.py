@@ -53,10 +53,12 @@ enum PdfTouchMode { Pending, Scroll, Pinch }
             pdfcraft_touch_mode: PdfTouchMode::Pending,
             pdfcraft_touch_held: false,""")
 
-    swap("                ) || matches!(tool_type, ToolType::Mouse | ToolType::Finger);\n",
+    swap("                ) || tool_type == ToolType::Mouse;\n",
          """                ) || matches!(tool_type, ToolType::Mouse | ToolType::Finger)
                     || (motion_event.source() == Source::Touchscreen
                         && tool_type == ToolType::Unknown);\n""")
+    swap("                    Source::Mouse | Source::MouseRelative | Source::Touchpad | Source::Trackball\n",
+         "                    Source::Mouse | Source::MouseRelative | Source::Touchpad | Source::Trackball | Source::TouchNavigation\n")
 
     hook = "    fn handle_input_event<F>(\n"
     if android.count(hook) != 1:

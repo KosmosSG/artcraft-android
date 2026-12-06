@@ -1,5 +1,10 @@
 name: DeckCraft v0.20.0-android.1 optimized original-certificate signed stable release
 on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [main]
+    paths:
+      - '.github/workflows/deckcraft-v0200-android1-production-release.yml'
   workflow_dispatch:
     inputs:
       confirm_production_publish:
@@ -19,6 +24,16 @@ concurrency:
   group: deckcraft-v0200a1-original-sign-publish
   cancel-in-progress: false
 jobs:
+  validate-workflow:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout workflow change
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate GitHub Actions YAML syntax
+        run: ruby -e 'require "yaml"; YAML.load_file(ARGV.fetch(0), aliases: true); puts "PASS: workflow YAML parsed"' .github/workflows/deckcraft-v0200-android1-production-release.yml
   compile-unsigned:
     if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.confirm_production_publish == true
     runs-on: ubuntu-24.04

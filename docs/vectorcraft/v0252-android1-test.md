@@ -25,3 +25,26 @@
 8. APK package, ARM64 libraries, disposable signature, version, SHA-256 and optimized size report.
 
 CI success is not device acceptance. Keep the protected v0.24.1 Android.16 release unchanged until explicit approval.
+
+
+## v0.25.2 compatibility port — current blocker (2026-12-06)
+
+The third candidate preflight run stopped before SDK/NDK setup and before Rust compilation:
+- Run: https://github.com/KosmosSG/artcraft-android/actions/runs/47630276387
+- The preflight still requires the removed `crates/ui-egui/src/canvas/input.rs`.
+- The previous Android.5/Android.6 overlays directly rewrite that file, and later guards inspect its generated contents. They cannot be treated as compatible merely by changing the path.
+
+The pinned v0.25.2 source has a different ownership model:
+- `crates/ui-egui/src/canvas.rs` now hosts the document canvas through `craft::ui::canvas::Canvas`, `Canvas::new(...)`, and `canvas.show(...)`.
+- `crates/ui-egui/src/app/input.rs` is the application keyboard/input module, not the old canvas gesture implementation.
+- Canvas interaction is split between the UI host and the pinned `craft-libs` canvas behavior/navigation framework.
+
+Required port before another Actions run:
+1. Trace the new framework's canvas navigation input path and the host's raw-input seam at the pinned commits.
+2. Port Android touchscreen early two-contact pan and natural direction to the new canvas host/behavior API without double-applying egui multi-touch translation.
+3. Port first hoverless trackpad pinch anchoring separately from touchscreen pan, preserving popup/menu scrolling.
+4. Keep the native Android trackpad axis bridge, pointer/stylus routing, and Android-specific event classification isolated from ordinary touchscreen and mouse input.
+5. Replace every stale `canvas/input.rs` preflight assertion with behavior-level tests against the new source and verify the final generated builder tree.
+6. Run the inexpensive Python/Rust source tests first; only dispatch the ARM64 candidate build after all source guards pass.
+
+Do not bypass the missing-file checks, copy the old canvas module into v0.25.2, or claim gesture compatibility based on a successful compile. No candidate APK has been produced yet.

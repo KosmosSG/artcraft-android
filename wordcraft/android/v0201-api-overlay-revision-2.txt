@@ -1,0 +1,1 @@
+Trigger WordCraft v0.20.1 API overlay after YAML correction.

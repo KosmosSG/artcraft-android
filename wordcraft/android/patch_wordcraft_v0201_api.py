@@ -37,7 +37,7 @@ def main() -> None:
     recipe_start = s.index('    "wordcraft": {', start)
     recipe_end = s.index('\n    },\n}', recipe_start) + len('\n    },')
     block = s[recipe_start:recipe_end]
-    block = once(block, "pub type SafInbox = wordcraft_ui_egui::Inbox;", "pub type SafInbox = ();",
+    block = once(block, "pub type SafInbox = wordcraft_ui_egui::Inbox;", "pub type SafInbox = Arc<Mutex<Vec<(String, Vec<u8>)>>>;",
                  "remove retired WordCraft Inbox type")
     svc_start = block.index('"services": \'\'\'')
     svc_body_start = block.index("\n", svc_start) + 1
@@ -56,7 +56,7 @@ def main() -> None:
     # The Android touch adapter now receives the optional rectangle through
     # CanvasState::canvas_rect(), not a public field.
     s = once(s, "self.inner.canvas.canvas_rect);",
-             "self.inner.canvas.canvas_rect().unwrap_or(egui::Rect::NOTHING));",
+             "self.inner.canvas.canvas_rect());",
              "update touch-pan canvas rectangle API")
     shell.write_text(s, encoding="utf-8")
 

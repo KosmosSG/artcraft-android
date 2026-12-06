@@ -303,6 +303,14 @@ enum PdfTouchMode { Pending, Scroll, Pinch }
 
                 match motion_event.action() {
 ''')
+    swap("                // Upstream winit turned *every* motion action into a touch event and dropped\n                // everything else (`_ => None // TODO mouse events`), so a connected mouse\n                // behaved like a fingertip: no right click, no wheel scrolling, no hover, and\n                // egui flipped into its touch-screen interpretation as soon as the mouse\n                // moved. Events from pointer-class devices (mouse/trackball/touchpad by\n                // source, or anything whose tool is a mouse) are translated to real winit\n                // pointer events here; fingers and styluses keep the upstream touch path.",
+         "                // Upstream winit turned *every* motion action into a touch event and dropped\n                // everything else (`_ => None // TODO mouse events`), so a connected mouse\n                // behaved like a fingertip: no right click, no wheel scrolling, no hover, and\n                // egui flipped into its touch-screen interpretation as soon as the mouse\n                // moved. Mouse/trackpad sources and touchscreen fingers are translated to real\n                // winit pointer events here; styluses retain the upstream touch path.");
+    swap("if motion_event.action_button() != Button::Primary {\n                                        button_sent = true;\n                                    } else {",
+         "let finger_primary = tool_type == ToolType::Finger\n                                        || (motion_event.source() == Source::Touchscreen\n                                            && tool_type == ToolType::Unknown);\n                                    if motion_event.action_button() != Button::Primary && !finger_primary {\n                                        button_sent = true;\n                                    } else {");
+    swap('                    // Mouse-class down/up/move/cancel: pointer events, never `Touch` (a\n',
+         '                    // Pointer-class down/up/move/cancel: pointer events, never `Touch` (a\n');
+    swap('                    // Fingers and styluses (and any device we don\'t classify as a pointer):\n                    // the upstream touch path, unchanged.\n',
+         '                    // Styluses and unclassified devices retain the upstream touch path.\n');
     swap('            InputEvent::KeyEvent(key) => {\n                match key.key_code() {',
          '''            InputEvent::KeyEvent(key) => {
                 self.pdfcraft_android_key_modifiers(key, callback);

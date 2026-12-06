@@ -182,6 +182,7 @@ with tempfile.TemporaryDirectory() as folder:
         onefinger = (root/'tools/pdfcraft/android_onefinger_patch.py').read_text()
         trackpad = (root/'tools/pdfcraft/android_trackpad_patch.py').read_text()
         assert 'WindowEvent::PanGesture' in gesture
+        assert 'finger_primary' in gesture, 'touchscreen finger taps must emit a primary pointer click even when getActionButton() is zero'
         assert 'PDFCRAFT_ANDROID_NATIVE_SINGLE_TOUCH' in onefinger
         assert 'return true' not in onefinger, 'one-finger adapter must not swallow native touch events'
         assert 'MotionAction::Down' in gesture and 'MotionAction::Up | MotionAction::Cancel' in gesture

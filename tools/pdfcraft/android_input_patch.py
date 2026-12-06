@@ -53,6 +53,11 @@ enum PdfTouchMode { Pending, Scroll, Pinch }
             pdfcraft_touch_mode: PdfTouchMode::Pending,
             pdfcraft_touch_held: false,""")
 
+    swap("                ) || tool_type == ToolType::Mouse;\n",
+         """                ) || matches!(tool_type, ToolType::Mouse | ToolType::Finger)
+                    || (motion_event.source() == Source::Touchscreen
+                        && tool_type == ToolType::Unknown);\n""")
+
     hook = "    fn handle_input_event<F>(\n"
     if android.count(hook) != 1:
         raise ValueError("Cannot locate event handler method")
@@ -139,12 +144,19 @@ enum PdfTouchMode { Pending, Scroll, Pinch }
                         // The first finger was delivered as a normal touch on Down.
                         // Cancel it BEFORE any synthesized wheel event: no accidental
                         // text selection or lingering pressed pointer state.
+                        // The first finger is now represented by a mouse
+                        // press for reliable PageView/widget activation. Release that
+                        // press before taking over the stream for two-finger gestures.
                         callback(event::Event::WindowEvent {
                             window_id,
-                            event: event::WindowEvent::Touch(event::Touch {
-                                device_id, phase: event::TouchPhase::Cancelled,
-                                location, id, force: None,
-                            }),
+                            event: event::WindowEvent::CursorMoved { device_id, position: location },
+                        }, self.window_target());
+                        callback(event::Event::WindowEvent {
+                            window_id,
+                            event: event::WindowEvent::MouseInput {
+                                device_id, state: event::ElementState::Released,
+                                button: event::MouseButton::Left,
+                            },
                         }, self.window_target());
                     }
                 }
@@ -260,7 +272,10 @@ enum PdfTouchMode { Pending, Scroll, Pinch }
     swap('                match motion_event.action() {\n',
          '''                // Only physical fingers take the new gesture path. A stylus
                 // still edits/inks, while mouse/trackpad remain untouched.
-                if !pointer_class && (tool_type == ToolType::Finger
+                // egui-winit's Android Touch events do not activate every
+                // craft-ui PageView/widget hit target consistently. Route physical
+                // touchscreen fingers as ordinary pointer clicks; keep stylus as Touch.
+                if (tool_type == ToolType::Finger
                     || (motion_event.source() == Source::Touchscreen
                         && tool_type == ToolType::Unknown))
                     && self.pdfcraft_android_gesture(

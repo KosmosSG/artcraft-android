@@ -45,6 +45,14 @@ class WordcraftV0200DcsTest(unittest.TestCase):
         self.assertIn("CloseAnswer::Save", result)
         self.assertIn("self.answer_save_changes(answer)", result)
 
+    def test_input_recovery_routes_touch_and_generic_motion_to_native_activity(self):
+        source = (Path(__file__).parent / "WordCraftExtension.java.inc").read_text(encoding="utf-8")
+        self.assertIn("WC_ANDROID_INPUT_RECOVERY_PASSTHROUGH_V1", source)
+        self.assertIn("if (wcInputRecoveryPassthrough()) return super.dispatchTouchEvent(event);", source)
+        self.assertIn("if (wcInputRecoveryPassthrough()) return super.dispatchGenericMotionEvent(event);", source)
+        self.assertLess(source.index("if (wcInputRecoveryPassthrough()) return super.dispatchTouchEvent(event);"), source.index("if (wcDispatchClassifiedTrackpad(event)) return true;"))
+        self.assertLess(source.index("if (wcInputRecoveryPassthrough()) return super.dispatchGenericMotionEvent(event);"), source.index("if (wcDispatchClassifiedTrackpad(event)) return true;", source.index("@Override public boolean dispatchGenericMotionEvent")))
+
     def test_missing_framework_anchor_fails_without_mutating_file(self):
         source = "impl WordApp { pub(crate) fn pump_close_prompt(&mut self) {} }"
         tmp, root, target = self._fixture(source)

@@ -334,7 +334,8 @@ jobs:
           grep -F 'artcraft_saf::pick' builder/source/wordcraft/vendor/rfd/src/backend/android.rs
           bash -n builder/lib/build-common.sh
           echo "PASS: full Android overlay anchors and builder workspace compatibility on exact v0.20.1 source"
-\n      - name: Adapt migrated WordCraft v0.20.1 host APIs before compile
+
+      - name: Adapt migrated WordCraft v0.20.1 host APIs before compile
         shell: bash
         run: |
           set -euo pipefail

@@ -87,7 +87,7 @@ def patch_v0252(builder: Path) -> None:
     # craft-libs' Menu/Scroll contract. Keep Android command routing local to
     # the VectorCraft UI crate; do not patch external dependencies in-place.
     s = menus.read_text()
-    s = insert_once(s, "use crate::VectorcraftApp;\\n", """// Android-only one-shot menu requests polled by the existing production shell.
+    s = insert_once(s, "use crate::VectorcraftApp;\n", """// Android-only one-shot menu requests polled by the existing production shell.
 #[cfg(target_os = "android")]
 static ANDROID_MENU_BITS: std::sync::atomic::AtomicU32 =
     std::sync::atomic::AtomicU32::new(0);
@@ -113,14 +113,14 @@ use crate::VectorcraftApp;
 
     srun = run.read_text()
     srun = insert_once(srun,
-        '    if UI_COMMANDS.iter().any(|c| c.0 == id) {\\n',
+        '    if UI_COMMANDS.iter().any(|c| c.0 == id) {\n',
         '''    #[cfg(target_os = "android")]
     if id.starts_with("android.vectorcraft.") {
         return Ok(());
     }
     if UI_COMMANDS.iter().any(|c| c.0 == id) {
 ''', "v0.25.2 Android menu parameter gate")
-    run_anchor = 'pub fn run_ui_command(app: &mut VectorcraftApp, id: &str, p: &Value) -> Option<Result<Value, String>> {\\n'
+    run_anchor = 'pub fn run_ui_command(app: &mut VectorcraftApp, id: &str, p: &Value) -> Option<Result<Value, String>> {\n'
     srun = insert_once(srun, run_anchor, run_anchor + '''    #[cfg(target_os = "android")]
     {
         let bit = match id {
@@ -141,7 +141,7 @@ use crate::VectorcraftApp;
 ''', "v0.25.2 Android menu command routing")
 
     sstate = state.read_text()
-    state_anchor = 'pub fn checked(app: &VectorcraftApp, id: &str, p: &Value) -> Option<bool> {\\n'
+    state_anchor = 'pub fn checked(app: &VectorcraftApp, id: &str, p: &Value) -> Option<bool> {\n'
     sstate = insert_once(sstate, state_anchor, state_anchor + '''    #[cfg(target_os = "android")]
     match id {
         "android.vectorcraft.touchPad" => return Some(super::ANDROID_TOUCH_ENABLED.load(std::sync::atomic::Ordering::Acquire)),
@@ -152,7 +152,7 @@ use crate::VectorcraftApp;
 
     stree = add_vc_menu(tree.read_text())
     stree = insert_once(stree,
-        '                sub("Type Orientation", vec![c("Horizontal", "type.orientation.horizontal"), c("Vertical", "type.orientation.vertical")]),\\n',
+        '                sub("Type Orientation", vec![c("Horizontal", "type.orientation.horizontal"), c("Vertical", "type.orientation.vertical")]),\n',
         '''                sub("Type Orientation", vec![c("Horizontal", "type.orientation.horizontal"), c("Vertical", "type.orientation.vertical")]),
                 #[cfg(target_os = "android")]
                 Sep,
@@ -164,7 +164,7 @@ use crate::VectorcraftApp;
                 c("Refresh Shared Fonts", "android.vectorcraft.fontRefresh"),
 ''', "v0.25.2 Type font menu")
     stree = insert_once(stree,
-        '            let mut window_items = vec![\\n                c("New Window", "window.newWindow"),',
+        '            let mut window_items = vec![\n                c("New Window", "window.newWindow"),',
         '''            let mut window_items = vec![
                 #[cfg(target_os = "android")]
                 c("Touch Shortcut Pad", "android.vectorcraft.touchPad"),

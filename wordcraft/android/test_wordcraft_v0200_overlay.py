@@ -12,6 +12,13 @@ GOOD = """impl WordApp {
         self.apply_close_answer(answer, false)
     }
 
+    fn test_prompt_creation(&mut self, scope: CloseScope, remaining: usize) {
+        let mut dialog = UnsavedChangesDialog::new(scope, self.prompt_name()).remaining(remaining);
+        if let Some(reason) = reason {
+            dialog = dialog.reason(reason);
+        }
+    }
+
     pub(crate) fn pump_close_prompt(&mut self) {
         let Some((window, id)) = self.closing.as_ref().and_then(|c| c.prompt.map(|id| (c.window, id))) else { return };
         let Some(result) = self.window_dialog_host_mut(window).and_then(|host| host.take_by_id::<HostedUnsavedChangesDialog>(id)) else { return };
@@ -44,6 +51,16 @@ class WordcraftV0200DcsTest(unittest.TestCase):
         self.assertIn("CloseAnswer::Cancel", result)
         self.assertIn("CloseAnswer::Save", result)
         self.assertIn("self.answer_save_changes(answer)", result)
+        self.assertIn('dialog.note("Keyboard shortcuts: N = No, C = Cancel, Y = Yes")', result)
+        self.assertIn("if scope != CloseScope::Revert", result)
+
+    def test_missing_hint_anchor_fails_without_mutating_file(self):
+        tmp, root, target = self._fixture(GOOD.replace(".remaining(remaining);", ";"))
+        self.addCleanup(tmp.cleanup)
+        before = target.read_text(encoding="utf-8")
+        with self.assertRaises(RuntimeError):
+            patch_unsaved_dcs.apply(root)
+        self.assertEqual(target.read_text(encoding="utf-8"), before)
 
     def test_missing_framework_anchor_fails_without_mutating_file(self):
         source = "impl WordApp { pub(crate) fn pump_close_prompt(&mut self) {} }"

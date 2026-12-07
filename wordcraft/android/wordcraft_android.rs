@@ -231,7 +231,7 @@ impl Tools {
     pub fn inject_stylus_motion(&self, ctx: &egui::Context) {
         let scale = ctx.pixels_per_point();
         if !scale.is_finite() || scale <= 0.0 { return; }
-        let samples = self.call_string("wcTakeStylusTrail").ok().flatten()
+        let mut samples = self.call_string("wcTakeStylusTrail").ok().flatten()
             .map(|text| text.split(';').take(256).filter_map(|sample| {
                 let mut parts = sample.split(',');
                 let (Some(x), Some(y), Some(p), None) =
@@ -255,11 +255,11 @@ impl Tools {
         // WC_WHEEL_HOVER_ISOLATION_V1: remove hover and sampled ink over
         // the wheel before the document's cursor/ink renderer can see it.
         let screen = ctx.content_rect();
-        let samples = if self.wheel.visible { Vec::new() } else {
-            samples.into_iter().filter(|p|
-                !self.wheel.owns(egui::pos2(p[0], p[1]), screen)
-            ).collect::<Vec<_>>()
-        };
+        if self.wheel.visible {
+            samples.clear();
+        } else {
+            samples.retain(|p| !self.wheel.owns(egui::pos2(p[0], p[1]), screen));
+        }
         let hover = hover.filter(|p|
             !self.wheel.visible && !self.wheel.owns(egui::pos2(p[0], p[1]), screen)
         );
@@ -363,6 +363,7 @@ impl Tools {
         let mut save_as = false;
         let mut open_file = false;
         let mut save_file = false;
+        let mut history_commands = Vec::new();
         let mut quit = false;
         raw.events.retain(|event| match event {
             egui::Event::Key { key, physical_key, pressed, repeat, modifiers, .. } => {
@@ -391,6 +392,14 @@ impl Tools {
                     if *pressed && !*repeat {
                         if actual_key == egui::Key::O { open_file = true; }
                         else { save_file = true; }
+                    }
+                    return false;
+                }
+                if actual_key == egui::Key::Z && modifiers.ctrl
+                    && !modifiers.alt && !modifiers.mac_cmd
+                {
+                    if !active && *pressed && !*repeat {
+                        history_commands.push(if modifiers.shift { b'r' } else { b'u' });
                     }
                     return false;
                 }
@@ -437,6 +446,10 @@ impl Tools {
                 ctx.data_mut(|d| d.insert_temp(egui::Id::new(key), true));
                 ctx.request_repaint();
             }
+        }
+        if !history_commands.is_empty() {
+            ctx.data_mut(|d| d.insert_temp(egui::Id::new("wordcraft.shortcut.history"), history_commands));
+            ctx.request_repaint();
         }
         if quit {
             log::info!("WC_SHORTCUT_DIAG raw_ctrl_q");
@@ -618,6 +631,23 @@ impl Tools {
                     if let Err(error) = app.run(command, serde_json::json!({})) { app.status(error); }
                     ctx.request_repaint();
                 }
+            }
+        }
+        let raw_history = ctx.data_mut(|d|
+            d.remove_temp::<Vec<u8>>(egui::Id::new("wordcraft.shortcut.history"))
+        ).unwrap_or_default();
+        let java_history = self.call_string("wcTakeHistoryCommands").ok().flatten().unwrap_or_default();
+        if !app.android_unsaved_dcs_active() {
+            // The Activity consumes handled key events. Raw egui input covers
+            // keyboards whose events reach the runtime directly.
+            for key in java_history.bytes().chain(raw_history) {
+                let command = match key {
+                    b'u' => "edit.undo",
+                    b'r' => "edit.redo",
+                    _ => continue,
+                };
+                if let Err(error) = app.run(command, serde_json::json!({})) { app.status(error); }
+                ctx.request_repaint();
             }
         }
         let raw_quit = ctx.data_mut(|d|

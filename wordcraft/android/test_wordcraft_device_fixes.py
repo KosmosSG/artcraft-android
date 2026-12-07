@@ -111,6 +111,18 @@ class WordCraftDeviceFixes(unittest.TestCase):
         self.assertIn("egui::Key::D | egui::Key::N => 1", rust)
         self.assertIn("egui::Key::S | egui::Key::Y => 3", rust)
 
+    def test_hardware_history_shortcuts_use_editor_commands_and_respect_modal(self):
+        java = text(JAVA)
+        self.assertIn("KEYCODE_Z && event.isCtrlPressed()", java)
+        self.assertIn("!wcDialogActive && event.getRepeatCount() == 0", java)
+        self.assertIn("wcHistoryCommands.offer(event.isShiftPressed() ? 'r' : 'u')", java)
+        rust = text(RUST)
+        self.assertIn("actual_key == egui::Key::Z && modifiers.ctrl", rust)
+        self.assertIn("if !active && *pressed && !*repeat", rust)
+        self.assertIn('b\'u\' => "edit.undo"', rust)
+        self.assertIn('b\'r\' => "edit.redo"', rust)
+        self.assertIn('self.call_string("wcTakeHistoryCommands")', rust)
+
     def test_raw_key_dcs_preempts_editor_and_does_not_override_pending_choice(self):
         s = text(RUST)
         self.assertIn('pub fn capture_unsaved_keys(&self, active: bool, ctx: &egui::Context, raw: &mut egui::RawInput)', s)

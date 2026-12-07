@@ -577,9 +577,8 @@
                     && tool != android.view.MotionEvent.TOOL_TYPE_ERASER) continue;
             final int count = event.getHistorySize();
             for (int h = Math.max(0, count - 80); h < count; ++h) {
-                wcAppendStylusPoint(event.getHistoricalX(i, h), event.getHistoricalY(i, h),
-                        event.getHistoricalPressure(i, h));
                 float pressure = event.getHistoricalPressure(i, h);
+                wcAppendStylusPoint(event.getHistoricalX(i, h), event.getHistoricalY(i, h), pressure);
                 if (Float.isFinite(pressure))
                     wcPenPeakPressure = Math.max(wcPenPeakPressure, pressure);
             }
@@ -1090,6 +1089,21 @@
     public boolean wcTakeSaveAs() { return wcSaveAs.getAndSet(0) != 0; }
     private final java.util.concurrent.atomic.AtomicInteger wcQuit = new java.util.concurrent.atomic.AtomicInteger();
     public boolean wcTakeQuit() { return wcQuit.getAndSet(0) != 0; }
+    private final java.util.concurrent.ArrayBlockingQueue<Character> wcHistoryCommands =
+            new java.util.concurrent.ArrayBlockingQueue<>(64);
+
+    public String wcTakeHistoryCommands() {
+        Character command = wcHistoryCommands.poll();
+        if (command == null) return null;
+        StringBuilder commands = new StringBuilder(64);
+        do {
+            commands.append(command.charValue());
+            if (commands.length() == 64) break;
+            command = wcHistoryCommands.poll();
+        } while (command != null);
+        return commands.toString();
+    }
+
     private final java.util.HashSet<Integer> wcDialogKeys = new java.util.HashSet<>();
     public int wcUnsavedDialog(boolean active) {
         boolean justOpened = active && !wcDialogActive;
@@ -1150,6 +1164,16 @@
                 }
                 return true;
             }
+        }
+        if (key == android.view.KeyEvent.KEYCODE_Z && event.isCtrlPressed()
+                && !event.isAltPressed() && !event.isMetaPressed()) {
+            if (event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
+                wcDialogKeys.add(key);
+                if (!wcDialogActive && event.getRepeatCount() == 0) {
+                    wcHistoryCommands.offer(event.isShiftPressed() ? 'r' : 'u');
+                }
+            }
+            return true;
         }
         if (!wcDialogActive && event.isCtrlPressed()
                 && !event.isAltPressed() && !event.isMetaPressed()) {

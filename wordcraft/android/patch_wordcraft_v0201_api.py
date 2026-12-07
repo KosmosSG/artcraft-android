@@ -87,7 +87,16 @@ def main() -> None:
     state.mirror.sync(bridge);
 }''' + block[poll_end:]
     block = once(block, "    saves: Mutex<HashMap<u64, Vec<u8>>>,", "    saves: Mutex<HashMap<u64, Vec<u8>>>,\n    mirror: saf::SaveMirror,", "track staged SAF writes")
-    block = once(block, '        "activity": "WordCraftActivity",', '        "activity": "WordCraftActivity",\n        "setup": ' + repr("    let launcher_bridge = saf_bridge.clone_ref();\n    rfd::artcraft_saf::install(std::sync::Arc::new(move |id, kind| {\n        match kind {\n            rfd::artcraft_saf::Kind::Open => { launcher_bridge.request_open(id, false).ok(); }\n            rfd::artcraft_saf::Kind::Save(ref name) => { launcher_bridge.request_save(id, name).ok(); }\n            rfd::artcraft_saf::Kind::Folder => { launcher_bridge.request_folder(id).ok(); }\n        }\n    }));") + ',', "install the SAF request bridge")
+    block = once(block, '        "activity": "WordCraftActivity",', '        "activity": "WordCraftActivity",\n        "setup": ' + repr("    let launcher_bridge = saf_bridge.clone_ref();\n    rfd::artcraft_saf::install(std::sync::Arc::new(move |id, kind| {\n        match kind {\n            rfd::artcraft_saf::Kind::Open => { launcher_bridge.request_open(id, false).ok(); }\n            rfd::artcraft_saf::Kind::Save(ref name) => { launcher_bridge.request_save(id, name).ok(); }\n            rfd::artcraft_saf::Kind::Folder => { launcher_bridge.request_folder(id).ok(); }\n        }\n    }));\n    let platform_services = saf_services(saf_bridge.clone_ref(), std::sync::Arc::clone(&saf_state), saf_inbox.clone());\n") + ',', "install the SAF request bridge")
+    # Custom setup suppresses the builder's default platform_services binding.
+    # Parse the actual emitted recipe, not merely the patch source.
+    import ast
+    # Recipe fields refer to generator constants, so validate only the setup literal.
+    setup_line = next(line for line in block.splitlines() if line.startswith('        "setup": '))
+    setup_code = ast.literal_eval(setup_line.split(": ", 1)[1].rstrip(","))
+    assert setup_code.count("let platform_services = saf_services(") == 1
+    assert setup_code.index("rfd::artcraft_saf::install") < setup_code.index("let platform_services")
+    assert setup_code.endswith(chr(10))
     s = s[:recipe_start] + block + s[recipe_end:]
     s = once(s, "if re.search(r\"\\brfd::\", ui_text) else ''", "if app == 'wordcraft' or re.search(r\"\\brfd::\", ui_text) else ''", "direct Android rfd dependency")
 

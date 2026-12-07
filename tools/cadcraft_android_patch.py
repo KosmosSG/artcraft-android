@@ -349,9 +349,12 @@ def install_pen_button(reference: Path) -> None:
     manifest_anchor = '    lines.append(f\'    <application {" ".join(app_attrs)}>\')'
     if manifest_source.count(manifest_anchor) != 1:
         raise SystemExit("CADCraft Back manifest anchor changed")
-    generator.write_text(manifest_source.replace(manifest_anchor,
-        '    app_attrs.append(\'android:enableOnBackInvokedCallback="true"\')\\n'
-        + manifest_anchor, 1), encoding="utf-8")
+    manifest_source = manifest_source.replace(manifest_anchor,
+        '    app_attrs.append(\'android:enableOnBackInvokedCallback="true"\')'
+        + chr(10) + manifest_anchor, 1)
+    # Check generated Python now, before expensive Rust/Gradle build.
+    compile(manifest_source, str(generator), "exec")
+    generator.write_text(manifest_source, encoding="utf-8")
     java.write_text(source, encoding="utf-8")
 
     # Vendor crate is copied into the CADCraft source during the builder step.

@@ -401,7 +401,10 @@ jobs:
           assert os.path.getsize(p)<122733939, 'APK is not smaller than owner-tested candidate'
           PY
           "$SDK/build-tools/35.0.0/aapt" dump xmltree "$APK" AndroidManifest.xml > manifest-tree.txt
-          if grep -Ei 'extractNativeLibs.*0x0
+          if grep -Ei 'extractNativeLibs.*0x0[[:space:]]*$' manifest-tree.txt; then
+            echo 'STOP: compressed libraries with extraction disabled'; exit 1
+          fi
+          stat -c '%s' verified/*.apk > verified/APK_SIZE_BYTES.txt
           printf 'Optimized LightCraft Android.1 APK bytes: '
           cat verified/APK_SIZE_BYTES.txt
           echo 'Native ARM64 payload details:'
@@ -418,33 +421,6 @@ jobs:
             cat verified/SHA256SUMS.txt
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload optimized package for permanent signing
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: LightCraft-v0.22.0-android.1-PRODUCTION-CANDIDATE-RESIGN-REQUIRED
-          path: verified/
-          retention-days: 14
-          if-no-files-found: error
- manifest-tree.txt; then
-            echo 'STOP: compressed libraries with extraction disabled'; exit 1
-          fi
-          stat -c '%s' verified/*.apk > verified/APK_SIZE_BYTES.txt
-          printf 'Optimized LightCraft Android.1 APK bytes: '
-          cat verified/APK_SIZE_BYTES.txt
-          echo 'Native ARM64 payload details:'
-          unzip -l "$APK" | grep 'lib/arm64-v8a/.*[.]so' || true
-          cp candidate-certificate.txt candidate-badging.txt verified/
-          {
-            echo '### LightCraft v0.22.0-android.1 — disposable-signing test candidate'
-            echo 'Target: HONOR MagicPad 4, ARM64 only'
-            echo 'Package: com.artcraft.lightcraft (separate from production)'
-            echo 'Published protected baseline: lightcraft-v0.21.1-android.4; working branch descends from owner-tested Android.4 source'
-            echo 'Source: storytold/lightcraft v0.22.0 SHA 84fad67b66816941bd8b35adf86f60ec5155413c'
-            echo 'Production signing: NEVER USED. Release publication: NOT AUTHORIZED.'
-            echo 'Device functional validation: PENDING.'
-            cat verified/SHA256SUMS.txt
-          } >> "$GITHUB_STEP_SUMMARY"
-      - name: Upload TEST APK only — never publish release
         if: success()
         uses: actions/upload-artifact@v4
         with:

@@ -431,6 +431,14 @@ jobs:
           python3 -m unittest discover -s wordcraft/android -p 'test_workspace_v014.py' -v
           bash -n builder/lib/build-common.sh
 
+      - name: Cache WordCraft Gradle downloads
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: wordcraft-gradle-${{ runner.os }}-ac54d62-${{ hashFiles('builder/templates/gradle/**') }}
+
       - name: Increase pinned Gradle download timeout and retry packaging only
         shell: bash
         run: |
@@ -448,15 +456,22 @@ jobs:
           s = shell.read_text(encoding="utf-8")
           old_gradle = '    ./gradlew --console=plain "$GRADLE_TASK"\n'
           assert s.count(old_gradle) == 1, "Pinned builder Gradle invocation changed: review first"
-          retry_gradle = """    bash -c 'for attempt in 1 2; do
-              if ./gradlew --console=plain "$1"; then exit 0; fi
-              if [[ "$attempt" == 2 ]]; then exit 1; fi
-              echo "Transient Gradle download or packaging failure; retrying only Gradle in 8 seconds"
-              sleep 8
-          done' -- "$GRADLE_TASK"
+          retry_gradle = """    bash -o pipefail -c '
+              gradle_log="$(mktemp)"
+              trap "rm -f \\"$gradle_log\\"" EXIT
+              for delay in 0 30 90 180; do
+                  if (( delay > 0 )); then
+                      echo "Gradle dependency download failed; retrying packaging in ${delay}s"
+                      sleep "$delay"
+                  fi
+                  if ./gradlew --console=plain "$1" 2>&1 | tee "$gradle_log"; then exit 0; fi
+                  if ! grep -Eiq "status code (429|50[234])|read timed out|connection reset" "$gradle_log"; then exit 1; fi
+              done
+              exit 1
+          ' -- "$GRADLE_TASK"
           """
           shell.write_text(s.replace(old_gradle, retry_gradle, 1), encoding="utf-8")
-          print("Ephemeral Gradle wrapper: timeout 120000ms; one packaging-only retry")
+          print("Ephemeral Gradle wrapper: timeout 120000ms; bounded packaging-only retries on transient download errors")
           PY
           bash -n builder/lib/build-common.sh
 

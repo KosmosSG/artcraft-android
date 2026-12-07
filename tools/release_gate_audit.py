@@ -31,9 +31,19 @@ for key in ("apply_to_all_apps_and_launcher", "apply_to_public_previews_and_hotf
             "apk_size_optimization_required", "measured_candidate_and_final_sizes",
             "compare_previous_public_apk_when_available", "preserve_features_and_performance",
             "owner_approval_for_material_growth_or_exceptions", "artifact_bound_optimization_evidence",
-            "fail_closed_on_missing_or_stale_evidence", "existing_release_protections_unchanged"):
+            "fail_closed_on_missing_or_stale_evidence", "existing_release_protections_unchanged",
+            "performance_optimization_required", "memory_optimization_required",
+            "gpu_optimization_assessment_required", "input_optimization_assessment_required",
+            "battery_thermal_optimization_assessment_required", "security_hardening_required",
+            "ui_ux_optimization_assessment_required", "regression_feature_verification_required",
+            "comparable_workload_measurements_required", "document_not_applicable_and_measurement_limits",
+            "no_unverified_device_claims", "all_ten_gates_assessed_each_release"):
     assert golden.get(key) is True, "Required golden rule missing: "+key
-print("PASS: Mandatory code-review and APK-optimization policy configured; per-release evidence still required.")
+assert golden.get("standard_version")==2
+assert golden.get("required_gate_ids")==["code_review","performance","memory","gpu","input","battery_thermal","security","ui_ux","apk_size","regression"], "Golden gate set or order changed"
+golden_doc=Path(golden["policy_doc"]).read_text()
+assert re.findall(r"^## Gate (\d+) — ", golden_doc, re.M)==[str(n) for n in range(1,11)], "Golden rule headings incomplete"
+print("PASS: All ten mandatory release quality gates configured; per-release evidence still required.")
 naming=d.get("version_naming",{})
 assert naming.get("scheme")=="upstream-semver-plus-android-revision-v1", "Unsupported suite naming scheme"
 assert naming.get("version_name")=="MAJOR.MINOR.PATCH-android.REVISION"

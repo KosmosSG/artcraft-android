@@ -27,7 +27,7 @@ GitHub Releases, not Google Play.
 
 ## Mandatory release golden rules (7 December 2026)
 
-Before each public release, require both **code review** and **APK size optimization**, with commit-bound review and artifact-bound optimization evidence. See [the suite-wide standard](ARTCRAFT_RELEASE_GOLDEN_RULES.md). Apply it to all current/future apps, the launcher, hotfixes and previews. Missing evidence blocks publication; existing signing, device and authorization gates remain in force.
+Before each public release, assess all ten mandatory gates: **code review, performance, memory, GPU, input, battery and thermal, security hardening, UI/UX, APK size optimization, and regression/feature verification**. Require commit-bound review, comparable workload metrics where applicable, documented limitations, and artifact-bound optimization and regression evidence. No arbitrary code changes or invented measurements; resolve release-blocking findings. See [the suite-wide standard](ARTCRAFT_RELEASE_GOLDEN_RULES.md). Apply it to all current/future apps, the launcher, hotfixes and previews. Missing evidence blocks publication; existing signing, device and authorization gates remain in force.
 
 ## Implementation progress
 

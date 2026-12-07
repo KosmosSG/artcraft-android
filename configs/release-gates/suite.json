@@ -280,6 +280,31 @@
     "owner_approval_for_material_growth_or_exceptions": true,
     "artifact_bound_optimization_evidence": true,
     "fail_closed_on_missing_or_stale_evidence": true,
-    "existing_release_protections_unchanged": true
+    "existing_release_protections_unchanged": true,
+    "standard_version": 2,
+    "required_gate_ids": [
+      "code_review",
+      "performance",
+      "memory",
+      "gpu",
+      "input",
+      "battery_thermal",
+      "security",
+      "ui_ux",
+      "apk_size",
+      "regression"
+    ],
+    "performance_optimization_required": true,
+    "memory_optimization_required": true,
+    "gpu_optimization_assessment_required": true,
+    "input_optimization_assessment_required": true,
+    "battery_thermal_optimization_assessment_required": true,
+    "security_hardening_required": true,
+    "ui_ux_optimization_assessment_required": true,
+    "regression_feature_verification_required": true,
+    "comparable_workload_measurements_required": true,
+    "document_not_applicable_and_measurement_limits": true,
+    "no_unverified_device_claims": true,
+    "all_ten_gates_assessed_each_release": true
   }
 }

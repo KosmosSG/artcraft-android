@@ -12,7 +12,35 @@ Review the pinned official upstream diff and the actual Android integration chan
 - Record the reviewed source commit, upstream pin, baseline, review findings, fixes and test results. Resolve every release-blocking finding (including critical/high security, data-loss and major regression risks). Re-review any changed source before publication; do not claim independent human review if review was automated.
 - No unresolved release-blocking finding, missing review or missing required check may pass.
 
-## Gate 2 — APK size optimization (before permanent signing)
+## Gate 2 — performance optimization
+
+Measure cold/warm startup, document open/save, interactive frame times, and representative processing/export throughput. Keep heavy work off UI threads, bound task queues, and avoid redundant work; review thread contention and dependency costs. Use comparable documents, settings, hardware and build profiles. Investigate regressions rather than assuming a smaller APK is faster.
+
+## Gate 3 — memory optimization
+
+Measure peak and steady-state RSS/PSS, resource lifetime and repeated open/edit/close behavior where applicable. Bound caches, undo history and decoded media buffers without removing required functionality. Review Rust ownership, JNI references, GPU resources and lifecycle cleanup; check for out-of-memory and data-loss risks.
+
+## Gate 4 — GPU optimization
+
+Assess rendering frame times, GPU memory, texture upload/readback and shader/pipeline overhead. Reuse resources, cull or invalidate only where correct, and use compatible hardware acceleration. Preserve visual fidelity, color handling, rendering accuracy and safe fallback paths. For non-GPU-intensive apps, document why GPU-specific tests are not applicable.
+
+## Gate 5 — input optimization
+
+Assess touchscreen, multi-touch gestures, stylus hover/button and wheel, trackpad/mouse, keyboard shortcuts, IME and focus/modal behavior where supported. Measure input-to-render latency or frame-time proxy when practical; avoid dropped or duplicated events, stutter, unintended editing on hover, and shortcut conflicts. Preserve all previously approved input features.
+
+## Gate 6 — battery and thermal optimization
+
+Compare representative idle and active workloads with equivalent brightness, duration and settings. Check unnecessary wakeups, redraws, polling, CPU/GPU load, background tasks and thermal throttling. Record actual power/temperature measurements when available; otherwise clearly label proxies and limitations. Never claim a battery improvement from CPU metrics alone.
+
+## Gate 7 — security hardening
+
+Review Android permissions, scoped storage/SAF, JNI boundaries, untrusted document parsing, bounded network I/O, dependencies and vulnerabilities, secret handling, update URL/tag/package/hash/certificate validation and original signing continuity. Run relevant static/dependency/security checks. Block unresolved critical/high security, data-loss and serious integrity risks; do not bypass them for optimization.
+
+## Gate 8 — UI/UX optimization
+
+Review approved branding, light/dark themes, typography, menus, dialogs, safe areas, scaling, accessibility, touch targets and error messages. Preserve established app-specific behavior, shortcuts and layouts; verify representative tablet orientations and keyboard/stylus interactions. Do not redesign unrelated approved UI merely to satisfy this gate.
+
+## Gate 9 — APK size optimization (before permanent signing)
 
 - Measure the unoptimized or comparable accepted candidate and the previous published APK in bytes; report the final APK bytes and percentage change. First releases may have no prior public APK; record that explicitly.
 - Inspect major APK entries/native libraries and dependencies. Use app-appropriate safe size optimizations (ARM64-only when required, stripping debug symbols, appropriate Rust optimization/LTO, resource or dependency reduction only when demonstrably safe).
@@ -20,12 +48,42 @@ Review the pinned official upstream diff and the actual Android integration chan
 - Require a measurable reduction against the comparable candidate, or document why further safe reduction is not possible. Explain growth against the previous published release (e.g. upstream features); obtain explicit owner approval for material growth or optimization exceptions. A first build still requires a size assessment.
 - Rerun affected regression and build checks after optimization. Verify final APK size, exact payload provenance, package, monotonic versionCode, ABI, permissions, ZIP integrity and certificate. Record the exact signed APK SHA-256; do not substitute a different build.
 
+## Gate 10 — regression and feature verification
+
+Compare the exact pinned integration and optimized artifact against the last accepted production baseline and suite feature contract. Run relevant automated tests before and after optimization; cover document round trips, formats, fonts, SAF, input, artwork, update metadata, and package/certificate/version continuity. Verify every changed area and shared-layer impact; keep unrelated apps protected. Record separately source, artifact and physical-device evidence. Missing tests, unresolved release-blocking regressions, or falsely asserted acceptance block publication. Apply the existing exact signed device-test and release authorization rules; any explicitly permitted release-only path must accurately disclose its actual coverage.
+
+## Assessment depth and evidence
+
+All ten gates must be assessed for every release; not all require code changes. Compare against a pinned previous approved release or documented first-release baseline using reproducible scenarios. Choose app-appropriate metrics and acceptance thresholds before measuring. Record baseline/candidate results, method, environment, unit, regression tolerance and findings for applicable metrics. Never invent measurements; an unavailable hardware measurement is a limitation, not a pass. An app-specific not-applicable decision must identify why, what was checked and supporting evidence. Missing applicable checks or unresolved blockers halt publication. If existing release rules permit an exception for a non-blocking measurement, require explicit owner approval, rationale and risk; never waive security/signing/data-integrity gates or claim unperformed tests.
+
+### App-specific priorities
+
+| App | Primary workload checks (in addition to all ten gates) |
+|---|---|
+| PhotoCraft | Large images, layers, GPU canvas and image processing |
+| VectorCraft | Complex vector paths, zoom/pan, selection and stylus |
+| DesignCraft | Large multi-page documents, typography, layout and wheel |
+| PDFCraft | Large PDF page rendering, cache bounds and annotation input |
+| FilmCraft | Hardware video decode/encode, playback, timeline and export |
+| EffectCraft | GPU effects, preview frame time and render fidelity |
+| LightCraft | GPU rendering, preview and memory/resource lifetime |
+| CADCraft | Complex geometry, precision, large drawings and navigation |
+| WordCraft | Pagination, typing latency, IME, text rendering and fonts |
+| GridCraft | Formula calculation, large sheets and scrolling |
+| DeckCraft | Slide rendering, media caching and presentation |
+| SoundCraft | Audio latency, playback/recording, underruns and background lifecycle |
+| FigCraft | Complex vector canvas, interaction and rendering |
+| ArtCraft Launcher | Startup, release-feed caching, update latency and background network use |
+| Future apps | Define workload-specific scenarios from the approved baseline |
+
 ## Release sequence
 
-Pin upstream → preserve baseline → review code and fix findings → test source → optimize APK → regression checks → permanent signing and exact artifact verification → required device evidence and release authorization → publish unchanged verified assets.
+Pin upstream → preserve baseline → code review and findings resolution → assess and safely optimize performance, memory, GPU, input, battery/thermal, security and UI/UX → optimize APK → regression checks → permanent signing and exact artifact verification → required device evidence and release authorization → publish unchanged verified assets.
 
-No separate device-test APK is implied by this policy if the owner explicitly authorizes a release-only fix; that authorization never waives code review, optimization or automated gates, and does not itself satisfy any separate exact-device-test requirement. Do not misrepresent test status. Keep prior releases, app data and permanent signing identity protected.
+No separate device-test APK is implied by this policy if the owner explicitly authorizes a release-only fix; that authorization never waives assessment of the ten golden rules or automated gates, and does not itself satisfy any separate exact-device-test requirement. Do not misrepresent test status. Keep prior releases, app data and permanent signing identity protected.
 
 ## Required release evidence
 
-Each app's publication workflow must check commit-bound review evidence and APK-bound optimization evidence before publishing. Record reviewer/method, reviewed commit and upstream pin, baseline, findings and resolution, tests, optimization methods, candidate/prior/final sizes, exceptions and approval where applicable, final artifact checksum and signing/verification outcomes. Fail closed if evidence is absent, stale or mismatched. The central suite audit checks the policy configuration; it is not a substitute for the individual publication workflow enforcing these gates. Existing workflows and independent private signers require adoption of these checks before their next publication. Existing public artifacts are not changed retroactively.
+Each app's publication workflow must check commit-bound review evidence, assessment of all ten named gates, and APK-bound optimization and regression evidence before publishing. Record reviewer/method, reviewed commit and upstream pin, baseline, findings and resolution, tests, optimization methods, candidate/prior/final sizes, exceptions and approval where applicable, final artifact checksum and signing/verification outcomes. Fail closed if evidence is absent, stale or mismatched. The central suite audit checks the policy configuration; it is not a substitute for the individual publication workflow enforcing these gates. Existing workflows and independent private signers require adoption of these checks before their next publication. Existing public artifacts are not changed retroactively.
+
+The canonical gate IDs, in order, are `code_review`, `performance`, `memory`, `gpu`, `input`, `battery_thermal`, `security`, `ui_ux`, `apk_size`, `regression`. The suite manifest and audit verify the required set and policy headings. Per-app and private signing workflows must still enforce real release evidence; passing this central audit alone is not publication authorization.

@@ -38,14 +38,14 @@ def patch_text(rust: str, java: str, manifest: str, java_overlay: str) -> tuple[
         raise RuntimeError("Refusing to patch an unknown FilmCraft Android launcher")
     if 'public final class FilmCraftActivity extends GameActivity' not in java:
         raise RuntimeError("Expected FilmCraft's own SAF/IME Java activity")
-    if "package com.artcraft.filmcraft.candidate_v0210a1;" not in java:
+    if "package com.artcraft.filmcraft.candidate_v0210a2;" not in java:
         raise RuntimeError("Generated FilmCraft Java package differs from the isolated candidate")
-    if "com.artcraft.filmcraft.test" in java_overlay or "com.artcraft.filmcraft.candidate_v0210a1" not in java_overlay:
+    if "com.artcraft.filmcraft.test" in java_overlay or "com.artcraft.filmcraft.candidate_v0210a2" not in java_overlay:
         raise RuntimeError("FilmCraft updater overlay does not recognize the candidate package")
     for bridge in ('safRequestOpen(', 'safRequestSave(', 'imeShow(', 'imeHide('):
         if bridge not in java:
             raise RuntimeError(f"FilmCraft SAF/IME bridge is missing: {bridge}")
-    if 'package = "com.artcraft.filmcraft.candidate_v0210a1"' not in manifest:
+    if 'package = "com.artcraft.filmcraft.candidate_v0210a2"' not in manifest:
         raise RuntimeError("FilmCraft package identity differs; inspect before porting features")
     if 'java_sources = "java"' not in manifest:
         raise RuntimeError("FilmCraft Java SAF bridge is missing")
@@ -53,6 +53,10 @@ def patch_text(rust: str, java: str, manifest: str, java_overlay: str) -> tuple[
     # v0.19's matching storyTold egui-winit 0.37 does not export the older
     # builder's android_activity registry. Avoid a stale E0433 at link stage.
     rust = remove_legacy_activity_registration(rust)
+    # v0.21 uses craft-ui's runtime for dock theme, focus and commands.
+    # Initialize the supported single-window NoWindows host before first input.
+    rust = require_once(rust, "Box::new(move |_cc| Ok(Box::new(shell)))", "Box::new(move |cc| {\n            filmcraft_ui_egui::framework::install_headless(&cc.egui_ctx);\n            Ok(Box::new(shell))\n        })", "Initialize FilmCraft shared runtime")
+    rust = require_once(rust, "        self.inner.raw_input_hook(ctx, raw);", "        if self.inner.android_unsaved_dcs_active() {\n            // Keep modal keys and IME commits out of the editor, before the shared UI runtime sees them.\n            let mut action: Option<u8> = None;\n            raw.events.retain(|event| match event {\n                egui::Event::Key { key, pressed, repeat, modifiers, .. } => {\n                    let code = match key {\n                        egui::Key::D => 1, egui::Key::C | egui::Key::Escape => 2,\n                        egui::Key::S => 3, _ => 0,\n                    };\n                    if code != 0 && *pressed && !*repeat && !modifiers.any() && action.is_none() {\n                        action = Some(code);\n                    }\n                    false\n                }\n                egui::Event::Text(_) | egui::Event::Ime(_) | egui::Event::Copy\n                | egui::Event::Cut | egui::Event::Paste(_) => false,\n                _ => true,\n            });\n            if let Some(action) = action {\n                ctx.data_mut(|d| d.insert_temp(egui::Id::new(\"filmcraft.unsaved.dcs\"), action));\n            }\n            ctx.memory_mut(|m| {\n                if let Some(focus) = m.focused() { m.surrender_focus(focus); }\n            });\n        }\n        self.inner.raw_input_hook(ctx, raw);", "Isolate unsaved modal raw keyboard input")
 
     # Android's per-app "install unknown apps" consent is required for the
     # official production APK installer. The .test package never launches it.
@@ -124,6 +128,14 @@ def patch_text(rust: str, java: str, manifest: str, java_overlay: str) -> tuple[
         '            }\n'
         '        }\n'
         '        if (!imeWanted) artcraftRestoreCanvasFocus();\n'
+        '        if (event != null && (event.getFlags() & android.view.KeyEvent.FLAG_SOFT_KEYBOARD) == 0) {\n'
+        '            int key = event.getKeyCode();\n'
+        '            if (event.getAction() == android.view.KeyEvent.ACTION_UP && fcCtrlKeys.remove(key)) {\n'
+        '                super.onKeyUp(key, event);\n'
+        '                return true;\n'
+        '            }\n'
+        '            if (event.getAction() == android.view.KeyEvent.ACTION_DOWN && event.isCtrlPressed() && !event.isSystem()) fcCtrlKeys.add(key);\n'
+        '        }\n'
         "        // Bypass focused EditText/SurfaceView dispatch: GameActivity's public\n"
         '        // handlers enqueue the original event (including modifiers and key-up).\n'
         '        // Let the IME keep printable input while editing; Escape always reaches\n'
@@ -131,7 +143,7 @@ def patch_text(rust: str, java: str, manifest: str, java_overlay: str) -> tuple[
         '        if (event != null\n'
         '                && (event.getFlags() & android.view.KeyEvent.FLAG_SOFT_KEYBOARD) == 0\n'
         '                && (event.getKeyCode() == android.view.KeyEvent.KEYCODE_ESCAPE\n'
-        '                    || (!imeWanted && !event.isSystem()))) {\n'
+        '                    || event.getKeyCode() == android.view.KeyEvent.KEYCODE_CTRL_LEFT\n'\n        '                    || event.getKeyCode() == android.view.KeyEvent.KEYCODE_CTRL_RIGHT\n'\n        '                    || event.isCtrlPressed()\n'\n        '                    || (!imeWanted && !event.isSystem()))) {\n'
         '            if (event.getAction() == android.view.KeyEvent.ACTION_DOWN) {\n'
         '                super.onKeyDown(event.getKeyCode(), event);\n'
         '                return true;\n'
@@ -207,7 +219,7 @@ def patch_text(rust: str, java: str, manifest: str, java_overlay: str) -> tuple[
         '        self.inner.ui(ui, frame);\n'
         '        self.features.unsaved_dialog(self.inner.android_unsaved_dcs_active(), ui.ctx());', 'FilmCraft modal keys')
     java = require_once(java, '    @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {\n',
-        '\n    private final java.util.concurrent.atomic.AtomicInteger fcDialogAction = new java.util.concurrent.atomic.AtomicInteger();\n    private volatile boolean fcDialogActive;\n    private final java.util.HashSet<Integer> fcDialogKeys = new java.util.HashSet<>();\n    public int fcUnsavedDialog(boolean active) {\n        fcDialogActive = active;\n        int action = fcDialogAction.getAndSet(0);\n        return active ? action : 0;\n    }\n    @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {\n        if (event != null && (event.getFlags() & android.view.KeyEvent.FLAG_SOFT_KEYBOARD) == 0) {\n            int code = event.getKeyCode();\n            if (fcDialogKeys.contains(code)) {\n                if (event.getAction() == android.view.KeyEvent.ACTION_UP) fcDialogKeys.remove(code);\n                return true;\n            }\n            int action = code == android.view.KeyEvent.KEYCODE_D ? 1 : code == android.view.KeyEvent.KEYCODE_C ? 2 : code == android.view.KeyEvent.KEYCODE_S ? 3 : 0;\n            if (fcDialogActive && action != 0 && event.hasNoModifiers()\n                    && event.getAction() == android.view.KeyEvent.ACTION_DOWN) {\n                fcDialogKeys.add(code);\n                if (event.getRepeatCount() == 0) fcDialogAction.compareAndSet(0, action);\n                return true;\n            }\n        }\n\n', 'FilmCraft modal dispatch')
+        '\n    private final java.util.concurrent.atomic.AtomicInteger fcDialogAction = new java.util.concurrent.atomic.AtomicInteger();\n    private volatile boolean fcDialogActive;\n    private final java.util.HashSet<Integer> fcDialogKeys = new java.util.HashSet<>();\n    private final java.util.HashSet<Integer> fcCtrlKeys = new java.util.HashSet<>();\n    public int fcUnsavedDialog(boolean active) {\n        fcDialogActive = active;\n        int action = fcDialogAction.getAndSet(0);\n        return active ? action : 0;\n    }\n    @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {\n        if (event != null && (event.getFlags() & android.view.KeyEvent.FLAG_SOFT_KEYBOARD) == 0) {\n            int code = event.getKeyCode();\n            if (fcDialogKeys.contains(code)) {\n                if (event.getAction() == android.view.KeyEvent.ACTION_UP) fcDialogKeys.remove(code);\n                return true;\n            }\n            int action = code == android.view.KeyEvent.KEYCODE_D ? 1 : (code == android.view.KeyEvent.KEYCODE_C || code == android.view.KeyEvent.KEYCODE_ESCAPE) ? 2 : code == android.view.KeyEvent.KEYCODE_S ? 3 : 0;\n            if (fcDialogActive && !event.isSystem()) {\n                if (event.getAction() == android.view.KeyEvent.ACTION_DOWN) {\n                    fcDialogKeys.add(code);\n                    if (action != 0 && event.hasNoModifiers() && event.getRepeatCount() == 0) fcDialogAction.compareAndSet(0, action);\n                }\n                return true;\n            }\n        }\n\n', 'FilmCraft modal dispatch')
     return rust, java, manifest
 
 
@@ -244,7 +256,7 @@ def main() -> None:
             assert name in rust, name
         assert 'filmcraft-v[0-9]+' in overlay
         assert "com.artcraft.filmcraft.test" not in overlay
-        assert overlay.count('"com.artcraft.filmcraft.candidate_v0210a1".equals(getPackageName())') == 6
+        assert overlay.count('"com.artcraft.filmcraft.candidate_v0210a2".equals(getPackageName())') == 6
         assert 'private static final String FC_PUBLIC_PACKAGE = "com.artcraft.filmcraft";' in overlay
         assert 'Test APK cannot install an update to the published FilmCraft package' in overlay
         # Fail before making any writes when given a wrong Java package.
@@ -284,7 +296,7 @@ def main() -> None:
     if not (project / ".artcraft-android-builder-generated").is_file():
         raise SystemExit("Not a builder-owned generated FilmCraft crate")
     src = project / "src" / "lib.rs"
-    java = project / "java" / Path(*"com.artcraft.filmcraft.candidate_v0210a1".split(".")) / "FilmCraftActivity.java"
+    java = project / "java" / Path(*"com.artcraft.filmcraft.candidate_v0210a2".split(".")) / "FilmCraftActivity.java"
     manifest = project / "Cargo.toml"
     if not all(path.is_file() for path in (src, java, manifest)):
         raise SystemExit("Incomplete FilmCraft SAF launcher; no changes made")

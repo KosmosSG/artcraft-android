@@ -23,3 +23,7 @@ No production update is authorized. Candidate CI may stop on upstream UI host or
 
 ## First build repair (7 December 2026)
 Run #47745625581 passed source verification and overlay staging, then stopped before native compilation: the generated candidate Java directory used the new package but runtime_patch_v0210 still looked for the old `.test` path. Align the lookup with the pinned builder's package-to-directory convention, retain strict package and SAF/IME guards, and explicitly recognize the new candidate in all six Java updater test-only checks (including install denial). The original production package remains unchanged. Rebuild required; no APK yet.
+
+
+## Android.1 device rejection and Android.2 recovery
+Owner reported 7 Dec: Save Project D/C/S ineffective, underlying typing still active, Ctrl+S/O/W/Z etc. unresponsive, mixed light panel chrome and dark contents. Do not publish. Android.2 initializes the v0.21 shared runtime in the Android creator using its headless/NoWindows host, blocks keyboard/text/IME events for unsaved prompts before runtime processing, includes clip dialogs in the IME modal condition, routes physical Ctrl chords while the IME host has focus, and preserves file chords in focused text editors without overriding local undo. New side-by-side candidate `com.artcraft.filmcraft.candidate_v0210a2`, version `0.21.0-android.2-test`, code `2100002`. Existing production and rejected Android.1 remain untouched. Build and device tests still required. Owner also reported an installation dialog; exact wording not yet established.

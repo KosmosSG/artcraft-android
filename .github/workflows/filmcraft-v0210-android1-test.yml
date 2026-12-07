@@ -1,4 +1,4 @@
-name: FilmCraft v0.21.0 Android.1 upstream compatibility TEST (DISPOSABLE)
+name: FilmCraft v0.21.0 Android.2 input and theme recovery TEST (DISPOSABLE)
 'on':
   push:
     branches:
@@ -161,6 +161,7 @@ jobs:
         # D/C/S methods called by the Android launcher must exist in pinned UI source.
         # Patch only the temporary checked-out FilmCraft v0.21.0 source.
         python3 suite/tools/filmcraft/patch_unsaved_dcs_v019.py filmcraft-builder/source/filmcraft
+        python3 suite/tools/filmcraft/patch_v0210_input_theme.py filmcraft-builder/source/filmcraft
         grep -Fq 'pub fn android_capture_unsaved_dcs' filmcraft-builder/source/filmcraft/crates/ui-egui/src/panels/clip_dialogs.rs
         grep -Fq 'pub fn android_unsaved_dcs_active' filmcraft-builder/source/filmcraft/crates/ui-egui/src/panels/clip_dialogs.rs
         # The pinned Android builder creates a fresh isolated Python venv.
@@ -200,9 +201,9 @@ jobs:
     - name: Build separate-install FilmCraft ARM64 TEST APK with disposable signer
       shell: bash
       env:
-        FILMCRAFT_ANDROID_VERSION_NAME: 0.21.0-android.1-test
-        FILMCRAFT_TEST_PACKAGE: com.artcraft.filmcraft.candidate_v0210a1
-        FILMCRAFT_EPHEMERAL_VERSION_CODE: '2100001'
+        FILMCRAFT_ANDROID_VERSION_NAME: 0.21.0-android.2-test
+        FILMCRAFT_TEST_PACKAGE: com.artcraft.filmcraft.candidate_v0210a2
+        FILMCRAFT_EPHEMERAL_VERSION_CODE: '2100002'
         ARTCRAFT_TARGET_SDK: '35'
       run: |
         set -euo pipefail
@@ -211,19 +212,19 @@ jobs:
         python3 -m pip install Pillow==11.3.0
         python3 suite/tools/approved-branding/approved_branding.py install filmcraft-builder filmcraft
         cd filmcraft-builder
-        bash build.sh -filmcraft -packagename=com.artcraft.filmcraft.candidate_v0210a1 -appicon="$GITHUB_WORKSPACE/suite/assets/filmcraft/fc-user-approved.png"
+        bash build.sh -filmcraft -packagename=com.artcraft.filmcraft.candidate_v0210a2 -appicon="$GITHUB_WORKSPACE/suite/assets/filmcraft/fc-user-approved.png"
         test -s output/filmcraft-0.21.0.apk
-        mv -- output/filmcraft-0.21.0.apk output/filmcraft-0.21.0-android.1-test.apk
-        test -s output/filmcraft-0.21.0-android.1-test.apk
-        printf 'FilmCraft Android.1 APK bytes: '
-        stat -c %s output/filmcraft-0.21.0-android.1-test.apk
-        echo "FilmCraft Android.1 APK size: $(stat -c %s output/filmcraft-0.21.0-android.1-test.apk) bytes (strip=symbols, thin LTO)" >> "$GITHUB_STEP_SUMMARY"
+        mv -- output/filmcraft-0.21.0.apk output/filmcraft-0.21.0-android.2-test.apk
+        test -s output/filmcraft-0.21.0-android.2-test.apk
+        printf 'FilmCraft Android.2 APK bytes: '
+        stat -c %s output/filmcraft-0.21.0-android.2-test.apk
+        echo "FilmCraft Android.2 APK size: $(stat -c %s output/filmcraft-0.21.0-android.2-test.apk) bytes (strip=symbols, thin LTO)" >> "$GITHUB_STEP_SUMMARY"
     - name: Verify compiled APK artwork and retain candidate evidence
       shell: bash
       run: |
         set -euo pipefail
         python3 suite/tools/approved-branding/verify_apk.py filmcraft-builder integrated-candidate
-        python3 suite/tools/filmcraft/verify_android_features_apk_v019.py filmcraft-builder/output/filmcraft-0.21.0-android.1-test.apk integrated-candidate
+        python3 suite/tools/filmcraft/verify_android_features_apk_v019.py filmcraft-builder/output/filmcraft-0.21.0-android.2-test.apk integrated-candidate
         # The approved-branding verifier already retains a uniquely named
         # ephemeral APK with SHA256SUMS.txt and compiled package metadata.
         test -s integrated-candidate/SHA256SUMS.txt
@@ -238,7 +239,7 @@ jobs:
     - name: Retain APK and verification evidence (no release)
       uses: actions/upload-artifact@v5
       with:
-        name: FilmCraft-v0210-android1-ARM64-TEST-ONLY
+        name: FilmCraft-v0210-android2-ARM64-TEST-ONLY
         path: integrated-candidate/
         retention-days: 30
         if-no-files-found: error
@@ -250,7 +251,7 @@ jobs:
       if: failure()
       uses: actions/upload-artifact@v5
       with:
-        name: FilmCraft-v0210-android1-diagnostics
+        name: FilmCraft-v0210-android2-diagnostics
         path: filmcraft-builder/logs/
         retention-days: 7
         if-no-files-found: warn

@@ -258,6 +258,29 @@ s=once(s,'name = ".PhotoCraftActivity"','name = "com.artcraft.photocraft.PhotoCr
 assert s.count('label = "PhotoCraft"')==2
 s=s.replace('label = "PhotoCraft"','label = "PhotoCraft 0.24.2 Test"')
 put(p,s)
+# The published pad used the old craft-ui wrapper over egui::ComboBox.
+# v0.24.2 replaces that wrapper with an editable text picker, and no longer
+# declares craft-ui in workspace.dependencies. Our two fixed-option menus
+# have no filter or dynamic-length search, so the pinned egui ComboBox
+# is the equivalent API. Preserve all original rows, colors and callbacks.
+p=adapter/"src/shortcut_pad.rs";s=get(p)
+assert s.count("craft_ui::ComboBox::from_id_salt(")==2
+s=s.replace("craft_ui::ComboBox::from_id_salt(","egui::ComboBox::from_id_salt(")
+put(p,s)
+p=adapter/"Cargo.toml";s=get(p)
+s=once(s,"craft-ui = { workspace = true }\n","")
+s=once(s,'craft = { workspace = true, features = ["settings"] }','craft = { workspace = true, features = ["settings", "ui"] }')
+put(p,s)
+# Validate every inherited dependency before handing off to cargo-apk2.
+import tomllib
+manifest=tomllib.loads(s)
+workspace=tomllib.loads(get(up/"Cargo.toml"))["workspace"]["dependencies"]
+for name, spec in manifest["dependencies"].items():
+    if isinstance(spec,dict) and spec.get("workspace"):
+        assert name in workspace, f"Unresolved inherited dependency: {name}"
+assert "craft_ui::ComboBox" not in get(adapter/"src/shortcut_pad.rs")
+print("PASS fixed-option pad preset/color menus and official v0.24.2 workspace dependencies")
+
 # Assert presence of each critical recovered feature and input ownership. These
 # are source checks only, not device verification.
 required={

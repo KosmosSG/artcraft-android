@@ -242,7 +242,7 @@ s=once(s,oldpaint,r'''                    let env = craft::ui::runtime::env::Env
                     let name = TOOLBAR_ICONS[item];
                     let id = craft::behavior::IconId::new(name);
                     let id = if craft::ui::primitives::has_icon(&id) { id } else {
-                        craft::behavior::IconId::from(name.replace('-', "_"))
+                        craft::behavior::IconId::from(std::borrow::Cow::Owned(name.replace('-', "_")))
                     };
                     let spec = craft::ui::primitives::IconSpec::svg(id)
                         .data_color(craft::ui::style::DataColor::new(theme.text));
@@ -280,6 +280,22 @@ for name, spec in manifest["dependencies"].items():
         assert name in workspace, f"Unresolved inherited dependency: {name}"
 assert "craft_ui::ComboBox" not in get(adapter/"src/shortcut_pad.rs")
 print("PASS fixed-option pad preset/color menus and official v0.24.2 workspace dependencies")
+
+# Compiler diagnostics from run 47779701711: the new shell exposes a typed
+# ScreenMode, and the framework-owned Type editor no longer has a separate
+# reset-pass tail (the official eframe::App now ends at ui_frame).
+p=adapter/"src/shortcut_pad.rs";s=get(p)
+s=once(s,'''        match app.ui.view.screen_mode.as_str() {
+            "standard" => ScreenStep::Normal,
+            "fullScreenWithMenuBar" => ScreenStep::WithToolbar,''','''        match app.ui.view.screen_mode {
+            craft::ui::shell::ScreenMode::Standard => ScreenStep::Normal,
+            craft::ui::shell::ScreenMode::FullScreenWithMenuBar => ScreenStep::WithToolbar,''')
+put(p,s)
+p=adapter/"src/lib.rs";s=get(p)
+s=once(s,"        self.inner.finish_type_reset_pass(ui.ctx());\n","")
+assert "self.inner.ui_frame(ui, frame)" in s
+put(p,s)
+print("PASS typed screen mode, shared Type lifecycle and owned icon identifiers migrated")
 
 # Assert presence of each critical recovered feature and input ownership. These
 # are source checks only, not device verification.

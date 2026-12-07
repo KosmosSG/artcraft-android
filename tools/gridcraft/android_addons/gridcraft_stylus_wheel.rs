@@ -274,7 +274,9 @@ impl Wheel {
         if !self.enabled { return; }
         // Guard only the actual wheel area (or canvas-side live preview).
         // GridCraft still receives input outside it, including the dialog.
-        let mut keep = Vec::with_capacity(raw.events.len()+1);
+        // Empty event batches need no scratch allocation; still process timers below.
+        let mut keep = if raw.events.is_empty() { Vec::new() }
+            else { Vec::with_capacity(raw.events.len()+1) };
         for event in raw.events.drain(..) {
             match event {
                 egui::Event::PointerMoved(p) => {
@@ -322,7 +324,7 @@ impl Wheel {
                 other => keep.push(other),
             }
         }
-        raw.events = keep;
+        if !keep.is_empty() || raw.events.capacity() == 0 { raw.events = keep; }
         if let Some((when, at)) = self.single_wait {
             if when.elapsed() >= WAIT {
                 self.single_wait = None;
@@ -580,7 +582,10 @@ impl Wheel {
             else { 1.0 - (elapsed-FEEDBACK_HOLD).as_secs_f32() /
                 FEEDBACK_FADE.as_secs_f32() };
         let alpha = alpha.clamp(0.0,1.0);
-        ctx.request_repaint_after(Duration::from_millis(40));
+        // The fully opaque hold is static; wake only at the fade boundary.
+        let next = if elapsed < FEEDBACK_HOLD { FEEDBACK_HOLD - elapsed }
+            else { Duration::from_millis(40).min(FEEDBACK_HOLD + FEEDBACK_FADE - elapsed) };
+        ctx.request_repaint_after(next);
         let screen=ctx.content_rect();
         egui::Area::new(Id::new("gc-wheel-bottom-notification"))
             .order(Order::Foreground)
@@ -660,7 +665,9 @@ impl Wheel {
             // PhotoCraft uses 43-degree wedges with fine 2-degree gutters.
             let a = (deg-21.5).to_radians();
             let b = (deg+21.5).to_radians();
-            let mut vertices = vec![c];
+            // One allocation for centre and all 17 arc samples.
+            let mut vertices = Vec::with_capacity(18);
+            vertices.push(c);
             for n in 0..=16 {
                 let rad = a+(b-a)*n as f32/16.0;
                 vertices.push(c+vec2(rad.cos(),rad.sin())*R*scale);

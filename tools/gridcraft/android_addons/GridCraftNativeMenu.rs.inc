@@ -40,41 +40,42 @@
                 ui.separator();
                 ui.menu_button("App Updates", |ui| {
                     ui.set_min_width(250.0);
-                    let action_id = egui::Id::new("artcraft.updater.action");
+                    let action_id = command_id; // GC_PHOTO_STYLE_UPDATER_V1: one GridCraft command route
                     let installed = ui.ctx().data(|d|
-                        d.get_temp::<String>(egui::Id::new("artcraft.updater.installed"))
+                        d.get_temp::<String>(egui::Id::new("gridcraft.android.menu.installed"))
                     ).unwrap_or_default();
                     if !installed.is_empty() { ui.small(format!("Installed: {installed}")); }
                     if ui.button("Check for Updates").clicked() {
-                        ui.ctx().data_mut(|d| d.insert_temp(action_id, "check".to_owned()));
+                        ui.ctx().data_mut(|d| d.insert_temp(action_id, "updates".to_owned()));
                         ui.ctx().request_repaint();
                         ui.close();
                     }
                     let available = ui.ctx().data(|d|
-                        d.get_temp::<bool>(egui::Id::new("artcraft.updater.available"))
+                        d.get_temp::<bool>(egui::Id::new("gridcraft.android.menu.can_install"))
                     ).unwrap_or(false);
                     if available && ui.button("Download & Install Update…").clicked() {
-                        ui.ctx().data_mut(|d| d.insert_temp(action_id, "download".to_owned()));
+                        ui.ctx().data_mut(|d| d.insert_temp(action_id, "download_install".to_owned()));
                         ui.ctx().request_repaint();
                         ui.close();
                     }
-                    if available && ui.button("View Release Notes…").clicked() {
-                        ui.ctx().data_mut(|d| d.insert_temp(action_id, "view".to_owned()));
+                    let has_release = ui.ctx().data(|d| d.get_temp::<bool>(egui::Id::new("gridcraft.android.menu.has_release"))).unwrap_or(false);
+                    if has_release && ui.button("View Release Notes…").clicked() {
+                        ui.ctx().data_mut(|d| d.insert_temp(action_id, "open_release".to_owned()));
                         ui.ctx().request_repaint();
                         ui.close();
                     }
                     let mut startup = ui.ctx().data(|d|
-                        d.get_temp::<bool>(egui::Id::new("artcraft.updater.startup"))
+                        d.get_temp::<bool>(egui::Id::new("gridcraft.android.menu.startup_check"))
                     ).unwrap_or(false);
                     if ui.checkbox(&mut startup, "Check at Startup").changed() {
                         ui.ctx().data_mut(|d| {
-                            d.insert_temp(action_id, "toggle".to_owned());
-                            d.insert_temp(egui::Id::new("artcraft.updater.startup"), startup);
+                            d.insert_temp(action_id, if startup { "startup_on" } else { "startup_off" }.to_owned());
+                            d.insert_temp(egui::Id::new("gridcraft.android.menu.startup_check"), startup);
                         });
                         ui.ctx().request_repaint();
                     }
                     let status = ui.ctx().data(|d|
-                        d.get_temp::<String>(egui::Id::new("artcraft.updater.status"))
+                        d.get_temp::<String>(egui::Id::new("gridcraft.android.menu.update_status"))
                     ).unwrap_or_default();
                     if !status.is_empty() { ui.small(status); }
                     // Diagnostics are visible only to separately installed, temporary-signed candidates.
@@ -84,7 +85,7 @@
                     if diagnostics {
                         ui.separator();
                         if ui.button("Test APK download + SHA-256 (no install)").clicked() {
-                            ui.ctx().data_mut(|d| d.insert_temp(action_id, "test".to_owned()));
+                            ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("artcraft.updater.action"), "test".to_owned()));
                             ui.ctx().request_repaint();
                             ui.close();
                         }

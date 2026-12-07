@@ -12,6 +12,7 @@ pub struct GridCraftTools {
     vm: Arc<JavaVM>,
     pub font_status: String,
     pub update_status: String,
+    installed_version: String,
     release_url: Option<String>,
     install_available: bool,
     checking: bool,
@@ -145,6 +146,7 @@ impl GridCraftTools {
             app: app.clone(), vm: Arc::new(vm),
             font_status: "Import TTF/OTF or choose ArtCraft-Fonts; families refresh automatically.".into(),
             update_status: "Manual update check available; no automatic APK installation.".into(),
+            installed_version: String::new(),
             release_url: None, install_available: false, checking: false, check_started_at: None,
             startup_loaded: false, startup_check: false,
             font_request_pending: false, font_request_started: None,
@@ -162,6 +164,7 @@ impl GridCraftTools {
                 Action::Import => env.call_method(&*activity, jni_str!("gcImportFont"), jni_sig!("()V"), &[]),
                 Action::SelectFolder => env.call_method(&*activity, jni_str!("gcSelectSharedFolder"), jni_sig!("()V"), &[]),
                 Action::RefreshFolder => env.call_method(&*activity, jni_str!("gcRefreshSharedFolder"), jni_sig!("()V"), &[]),
+                Action::StartupCheck => env.call_method(&*activity, jni_str!("gcStartIfEnabled"), jni_sig!("()V"), &[]),
                 Action::CheckUpdates => env.call_method(&*activity, jni_str!("gcCheckForUpdates"), jni_sig!("()V"), &[]),
                 Action::DownloadInstall => env.call_method(&*activity, jni_str!("gcDownloadAndInstallUpdate"), jni_sig!("()V"), &[]),
             };
@@ -169,6 +172,15 @@ impl GridCraftTools {
             result?;
             Ok(())
         }).map_err(|e| format!("Android integration unavailable: {e}"))
+    }
+    fn read_installed_version(&self) -> Result<String, String> {
+        self.vm.attach_current_thread(|env| -> jni::errors::Result<String> {
+            let raw = self.app.activity_as_ptr() as jni::sys::jobject;
+            let activity = unsafe { env.as_cast_raw::<JObject>(&raw)? };
+            let value = env.call_method(&*activity, jni_str!("gcInstalledVersion"), jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
+            let value = JString::cast_local(env, value)?;
+            Ok(value.try_to_string(env)?)
+        }).map_err(|e| format!("Cannot read installed version: {e}"))
     }
     fn read_startup(&self) -> Result<bool, String> {
         self.vm.attach_current_thread(|env| -> jni::errors::Result<bool> {
@@ -269,8 +281,18 @@ impl GridCraftTools {
             }
         }
         if !self.startup_loaded {
+            self.installed_version = self.read_installed_version().unwrap_or_default();
             match self.read_startup() {
-                Ok(value) => { self.startup_check = value; self.startup_loaded = true; },
+                Ok(value) => {
+                    self.startup_check = value;
+                    self.startup_loaded = true;
+                    if value {
+                        match self.send(Action::StartupCheck) {
+                            Ok(()) => { self.checking = true; self.check_started_at = Some(std::time::Instant::now()); },
+                            Err(err) => self.update_status = err,
+                        }
+                    }
+                },
                 Err(err) => { self.update_status = err; self.startup_loaded = true; },
             }
         }
@@ -299,7 +321,10 @@ impl GridCraftTools {
                             self.checking = false;
                             self.check_started_at = None;
                             self.update_status = text.clone();
-                            self.notify(text);
+                            // Native Android feedback is independent of egui repaint timing.
+                            if let Some(installed) = value.get("installed").and_then(|v| v.as_str()) {
+                                self.installed_version = installed.to_owned();
+                            }
                             self.release_url = value.get("url").and_then(|v| v.as_str())
                                 .filter(|s| s.starts_with("https://github.com/KosmosSG/artcraft-android/releases/tag/gridcraft-v"))
                                 .map(str::to_owned);
@@ -321,10 +346,10 @@ impl GridCraftTools {
                     self.update_status = "Checking published GridCraft Android releases…".into();
                     self.checking = true;
                     self.check_started_at = Some(std::time::Instant::now());
-                    self.notify("Checking GridCraft releases on GitHub…".into());
+                    // Java shows the PhotoCraft-style checking toast immediately.
                 } else if matches!(action, Action::DownloadInstall) {
                     self.update_status = "Downloading and verifying the official GridCraft APK…".into();
-                    self.notify(self.update_status.clone());
+                    // Java shows download progress and verification feedback.
                 } else {
                     self.font_status = "Waiting for Android Files…".into();
                     self.font_request_pending = true;
@@ -523,6 +548,7 @@ impl GridCraftTools {
         ctx.data_mut(|d| {
             d.insert_temp(egui::Id::new("gridcraft.android.menu.font_status"), self.font_status.clone());
             d.insert_temp(egui::Id::new("gridcraft.android.menu.catalog_status"), self.catalog_status.clone());
+            d.insert_temp(egui::Id::new("gridcraft.android.menu.installed"), self.installed_version.clone());
             d.insert_temp(egui::Id::new("gridcraft.android.menu.update_status"), self.update_status.clone());
             d.insert_temp(egui::Id::new("gridcraft.android.menu.checking"), self.checking);
             d.insert_temp(egui::Id::new("gridcraft.android.menu.startup_check"), self.startup_check);
@@ -532,4 +558,4 @@ impl GridCraftTools {
     }
 }
 #[derive(Clone, Copy)]
-enum Action { Import, SelectFolder, RefreshFolder, CheckUpdates, DownloadInstall }
+enum Action { Import, SelectFolder, RefreshFolder, CheckUpdates, DownloadInstall, StartupCheck }

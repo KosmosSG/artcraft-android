@@ -76,6 +76,26 @@ class GridCraftJavaSyntaxTests(unittest.TestCase):
         self.assertIn('Duration::from_millis(40)', wheel)
         self.assertIn('tool == android.view.MotionEvent.TOOL_TYPE_UNKNOWN', JAVA.read_text())
 
+    def test_photocraft_style_update_menu_dispatch_and_feedback(self):
+        root = JAVA.parent
+        menu = (root / "GridCraftNativeMenu.rs.inc").read_text()
+        native = (root / "gridcraft_tools.rs").read_text()
+        java = JAVA.read_text()
+        for action in ("updates", "download_install", "open_release", "startup_on", "startup_off"):
+            self.assertIn(f'"{action}"', menu)
+            self.assertIn(f'"{action}"', native)
+        self.assertIn("let action_id = command_id;", menu)
+        self.assertIn("gcCheckForUpdatesInternal(true)", java)
+        self.assertIn("gcCheckForUpdatesInternal(false)", java)
+        self.assertIn("android.widget.Toast.makeText", java)
+        self.assertIn("android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK", java)
+        self.assertIn('setPositiveButton("Install"', java)
+        self.assertIn('setNegativeButton("Later"', java)
+        self.assertIn('setNeutralButton("Skip this version"', java)
+        self.assertIn('getPackageName().equals("com.artcraft.gridcraft")', java)
+        self.assertIn('installed.endsWith("-test")', java)
+        self.assertIn("gcUpdateToast", UPDATER.read_text())
+
     def test_java_fragment_is_valid_java_syntax_before_full_android_build(self):
         java_bin, javac_bin = shutil.which("java"), shutil.which("javac")
         self.assertIsNotNone(java_bin, "JDK must be present for build-source preflight")

@@ -18,6 +18,7 @@ public void gcDownloadAndInstallUpdate() {
         return;
     }
     if (!gcUpdateDownloading.compareAndSet(false, true)) return;
+    gcUpdateToast("Downloading GridCraft update…");
     new Thread(() -> {
         android.app.DownloadManager manager = (android.app.DownloadManager) getSystemService(DOWNLOAD_SERVICE);
         long downloadId = -1;
@@ -89,6 +90,7 @@ public void gcDownloadAndInstallUpdate() {
                 throw new java.io.IOException("Downloaded APK is not newer than installed version");
             }
             gcSend("update", "verified", "APK downloaded and original signature verified. Confirm installation in Android.");
+            gcUpdateToast("Update verified. Confirm installation in Android.");
             final android.net.Uri contentUri = downloaded;
             runOnUiThread(() -> {
                 try {
@@ -104,6 +106,7 @@ public void gcDownloadAndInstallUpdate() {
             });
         } catch (Exception error) {
             gcSend("update", "error", "Verified APK update stopped: " + error.getMessage());
+            gcUpdateToast("Update stopped: " + error.getMessage());
         } finally {
             if (verificationFile != null && verificationFile.exists() && !verificationFile.delete()) {
                 android.util.Log.w(TAG, "GridCraft update temporary verification file will be removed by cache cleanup");

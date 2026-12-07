@@ -259,11 +259,31 @@
         getSharedPreferences(GC_SETTINGS, MODE_PRIVATE).edit().putBoolean("startup_update", enabled).apply();
     }
 
-    private void gcStartIfEnabled() {
-        if (gcStartupChecksEnabled()) gcCheckForUpdates();
+    public String gcInstalledVersion() {
+        try {
+            String version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            return version != null ? version : "0.0.0";
+        } catch (android.content.pm.PackageManager.NameNotFoundException error) { return "0.0.0"; }
     }
 
-    public void gcCheckForUpdates() {
+    public void gcStartIfEnabled() {
+        if (gcStartupChecksEnabled()) gcCheckForUpdatesInternal(false);
+    }
+
+    private void gcUpdateToast(String message) {
+        runOnUiThread(() -> {
+            if (!isFinishing() && !isDestroyed())
+                android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show();
+        });
+    }
+
+    private final java.util.concurrent.atomic.AtomicBoolean gcManualUpdateFeedback = new java.util.concurrent.atomic.AtomicBoolean(false);
+    public void gcCheckForUpdates() { gcCheckForUpdatesInternal(true); }
+    private synchronized void gcCheckForUpdatesInternal(boolean manual) {
+        if (manual) {
+            gcManualUpdateFeedback.set(true);
+            gcUpdateToast("Checking for updates…");
+        }
         if (!gcChecking.compareAndSet(false, true)) return;
         gcEligibleUpdateApkUrl = null;
         gcEligibleUpdateDigest = null;
@@ -281,12 +301,12 @@
                 try (java.io.InputStream input = connection.getInputStream()) {
                     byte[] buffer = new byte[8192]; int n;
                     while ((n = input.read(buffer)) != -1) {
-                        if (bytes.size() + n > 1024 * 1024) throw new java.io.IOException("Release list exceeds safe size");
+                        if (bytes.size() + n > 8 * 1024 * 1024) throw new java.io.IOException("Release list exceeds safe size");
                         bytes.write(buffer, 0, n);
                     }
                 }
                 org.json.JSONArray releases = new org.json.JSONArray(bytes.toString("UTF-8"));
-                String bestVersion = null, bestUrl = null, bestApk = null, bestDigest = null;
+                String bestVersion = null, bestUrl = null, bestApk = null, bestDigest = null, bestNotes = "";
                 for (int i = 0; i < releases.length(); i++) {
                     org.json.JSONObject release = releases.optJSONObject(i);
                     if (release == null || release.optBoolean("draft") || release.optBoolean("prerelease")) continue;
@@ -320,10 +340,11 @@
                         bestUrl = page;
                         bestApk = releaseApk;
                         bestDigest = releaseDigest;
+                        String notes = release.optString("body", "").trim();
+                        bestNotes = notes.substring(0, Math.min(notes.length(), 1200));
                     }
                 }
-                String installed = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
-                if (installed == null) installed = "0.0.0";
+                String installed = gcInstalledVersion();
                 org.json.JSONObject result = new org.json.JSONObject();
                 result.put("kind", "update");
                 result.put("installed", installed);
@@ -333,7 +354,7 @@
                 } else {
                     result.put("latest", bestVersion);
                     result.put("url", bestUrl);
-                    boolean newer = gcCompareVersion(bestVersion, installed) > 0;
+                    boolean newer = gcCompareVersion(bestVersion, installed.endsWith("-test") ? installed.substring(0, installed.length() - 5) : installed) > 0;
                     boolean compatiblePackage = getPackageName().equals("com.artcraft.gridcraft");
                     if (newer && compatiblePackage) {
                         gcEligibleUpdateApkUrl = bestApk;
@@ -347,12 +368,42 @@
                             : "GridCraft Android is up to date (" + installed + ").");
                 }
                 gcEvents.offer(result.toString());
+                gcShowUpdateResult(result, bestNotes, gcManualUpdateFeedback.getAndSet(false));
             } catch (Exception error) {
-                gcSend("update", "error", "Could not check GitHub releases: " + error.getMessage());
+                String message = "Could not check GitHub releases: " + error.getMessage();
+                gcSend("update", "error", message);
+                if (gcManualUpdateFeedback.getAndSet(false)) gcUpdateToast(message);
             } finally {
                 if (connection != null) connection.disconnect();
-                gcChecking.set(false);
+                synchronized (this) {
+                    if (gcManualUpdateFeedback.getAndSet(false)) gcUpdateToast("Update check completed. See App Updates for the result.");
+                    gcChecking.set(false);
+                }
             }
+        });
+    }
+
+    private void gcShowUpdateResult(org.json.JSONObject result, String notes, boolean manual) {
+        final String state = result.optString("state");
+        final String version = result.optString("latest");
+        final String installed = result.optString("installed");
+        if (!"update_available".equals(state)) {
+            if (manual) gcUpdateToast(result.optString("message"));
+            return;
+        }
+        if (!manual && version.equals(getSharedPreferences(GC_SETTINGS, MODE_PRIVATE).getString("skipped_update", ""))) return;
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            String line = System.lineSeparator();
+            new android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+                    .setTitle("GridCraft " + version + " is available")
+                    .setMessage("You have " + installed + "." + line + line + notes + line + line
+                            + "Download and install it now? Save your work first: GridCraft closes to update.")
+                    .setPositiveButton("Install", (dialog, which) -> gcDownloadAndInstallUpdate())
+                    .setNegativeButton("Later", null)
+                    .setNeutralButton("Skip this version", (dialog, which) -> getSharedPreferences(GC_SETTINGS, MODE_PRIVATE)
+                            .edit().putString("skipped_update", version).apply())
+                    .show();
         });
     }
 

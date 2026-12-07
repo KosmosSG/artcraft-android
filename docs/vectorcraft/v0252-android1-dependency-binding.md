@@ -1,0 +1,7 @@
+# v0.25.2 follow-up source checkpoint
+
+- Source audit 47744403996 passed the pinned overlay, Python fixtures and Rust syntax parse. This is not a compile/device pass.
+- Android.18 host keyboard/startup and Android.8 stylus/vendor functions were split from the removed canvas code in 887e9bd; the original legacy wrappers still apply all old stages.
+- Local dependency binding is required: official VectorCraft Cargo.toml points at the remote craft-libs git revision even when a sibling checkout exists. The new bind script maps all 34 reviewed root dependencies and patches to the pinned sibling tree, preserving feature/version fields and requiring matching package names. It includes a Cargo metadata resolution gate; it is not wired to the APK workflow yet. Root Cargo patches from the VectorCraft workspace remain authoritative over dependency workspace patches.
+- Native Android backend inspection confirms the builder emits glass pans and trackpad pans as separate native callbacks but converts both into indistinguishable egui MouseWheel events. The old frame-wide counter cannot classify mixed batches safely. A future candidate must carry source identity on each actual packet through the winit-to-egui conversion; do not simply flip all point-wheel packets when any glass packet appears. Preserve menu sign, stylus cursor and Java lifecycle. No new native routing has been activated in this checkpoint.
+- Next source gate must verify final builder Cargo metadata after vendoring; an actual resolved graph and compiled behavior tests are still required.

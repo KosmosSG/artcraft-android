@@ -1,0 +1,122 @@
+"""Bind pinned VectorCraft v0.25.2 dependencies to the staged craft-libs checkout.
+
+Without this step Cargo downloads the unmodified git dependency instead of
+building the reviewed local canvas overlay. Never run on a production tree.
+"""
+from pathlib import Path
+import argparse
+import json
+import re
+import subprocess
+import tomllib
+
+UPSTREAM = "b8e28a9f71e78638233896dab6fd709b423c83e5"
+FRAMEWORK = "052344f6f86bbcbf44d97259a5720bf7049b2637"
+URL = "https://github.com/storytold/craft-libs"
+PATHS = {
+    "craft-cms": "crates/cms",
+    "craft-pdf": "crates/pdf",
+    "craft-proof": "crates/proof",
+    "craft-vectorcraft-format": "crates/vectorcraft-format",
+    "craft-gzip": "crates/gzip",
+    "craft-doc": "crates/doc",
+    "craft-affinity": "crates/affinity",
+    "craft-cdr": "crates/cdr",
+    "craft-svg": "crates/svg",
+    "craft-mime": "crates/mime",
+    "craft-eps": "crates/eps",
+    "craft-plotter": "crates/plotter",
+    "craft-dxf": "crates/dxf",
+    "craft-metafile": "crates/metafile",
+    "craft-xml": "crates/xml",
+    "craft-image-codecs": "crates/image-codecs",
+    "craft-gif": "crates/gif",
+    "craft-tiff": "crates/tiff",
+    "craft-ps": "crates/ps",
+    "craft-psd": "crates/psd",
+    "craft-stream-codecs": "crates/stream-codecs",
+    "craft-jxl": "crates/jxl",
+    "craft-codepage": "crates/codepage",
+    "craft": "crates/craft",
+    "craft-color-ui": "crates/color-ui",
+    "craft-theme": "crates/theme",
+    "craft-fonts-build": "crates/fonts-build",
+    "hayro-syntax": "vendor/hayro-syntax",
+    "hayro-interpret": "vendor/hayro-interpret",
+    "hayro-jbig2": "vendor/hayro-jbig2",
+    "hayro-cmap": "vendor/hayro-cmap",
+    "hayro-postscript": "vendor/hayro-postscript",
+    "krilla": "vendor/krilla",
+    "linesweeper": "vendor/linesweeper"
+}
+
+def bind(root: Path) -> None:
+    vector = root / "source/vectorcraft"
+    craft = root / "source/craft-libs"
+    for checkout, sha in ((vector, UPSTREAM), (craft, FRAMEWORK)):
+        actual = subprocess.check_output(["git", "-C", str(checkout), "rev-parse", "HEAD"], text=True).strip()
+        if actual != sha:
+            raise ValueError(f"unexpected source pin: {checkout}: {actual}")
+    p = vector / "Cargo.toml"
+    old = p.read_text()
+    doc = tomllib.loads(old)
+    framework = tomllib.loads((craft / "Cargo.toml").read_text())
+    updates = []
+    for section in (doc["workspace"]["dependencies"], doc["patch"]["crates-io"]):
+        for name, spec in section.items():
+            if not isinstance(spec, dict) or spec.get("git") != URL:
+                continue
+            if name not in PATHS or spec.get("rev") != FRAMEWORK:
+                raise ValueError(f"unreviewed dependency: {name}: {spec}")
+            relative = PATHS[name]
+            entry = framework["workspace"]["dependencies"].get(name, {})
+            vendor = framework.get("patch", {}).get("crates-io", {}).get(name, {})
+            if not any(isinstance(e, dict) and e.get("path") == relative for e in (entry, vendor)):
+                raise ValueError(f"unexpected framework package path: {name}")
+            package = tomllib.loads((craft / relative / "Cargo.toml").read_text())["package"]
+            if package["name"] != name:
+                raise ValueError(f"package identity mismatch: {name}")
+            before = f'{name} = {{ git = "{URL}", rev = "{FRAMEWORK}"'
+            after = f'{name} = {{ path = "../craft-libs/{relative}"'
+            if old.count(before) != 1:
+                raise ValueError(f"expected exactly one root dependency anchor: {name}")
+            updates.append((name, before, after))
+    if {name for name, _, _ in updates} != set(PATHS):
+        raise ValueError("framework dependency set drift or already bound")
+    new = old
+    for _, before, after in updates:
+        new = new.replace(before, after, 1)
+    parsed = tomllib.loads(new)
+    if f'git = "{URL}"' in new:
+        raise ValueError("remote framework reference remains")
+    for section in (parsed["workspace"]["dependencies"], parsed["patch"]["crates-io"]):
+        for name, spec in section.items():
+            if name in PATHS and isinstance(spec, dict) and "path" in spec:
+                assert spec["path"] == "../craft-libs/" + PATHS[name]
+    p.write_text(new)
+    print(f"PASS: {len(updates)} pinned framework dependencies use local staged sources")
+
+
+def verify_metadata(root: Path, metadata: dict) -> None:
+    """Use after actual cargo metadata (not --no-deps); reject remote UI crates."""
+    craft = (root / "source/craft-libs").resolve()
+    packages = metadata["packages"]
+    for name in ("craft", "craft-ui-contract", "craft-ui-canvas"):
+        found = [pkg for pkg in packages if pkg["name"] == name]
+        if len(found) != 1:
+            raise ValueError(f"expected one resolved package: {name}: {len(found)}")
+        pkg = found[0]
+        if pkg.get("source") is not None or not Path(pkg["manifest_path"]).resolve().is_relative_to(craft):
+            raise ValueError(f"unpatched or nonlocal package: {name}: {pkg}")
+    print("PASS: Cargo resolved the patched local Canvas and wheel runtime")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("builder", type=Path)
+    parser.add_argument("--metadata", type=Path)
+    args = parser.parse_args()
+    if args.metadata:
+        verify_metadata(args.builder, json.loads(args.metadata.read_text()))
+    else:
+        bind(args.builder)

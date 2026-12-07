@@ -79,6 +79,8 @@ def install_pen_button(reference: Path) -> None:
     if source.count(anchor) != 1:
         raise SystemExit("CADCraft pen Activity anchor changed")
     inject = """public final class __CLASS__ extends NativeActivity {
+    private native void cadRegisterUpdaterNative();
+    private native void cadUnregisterUpdaterNative();
     // Java Activity is the safe classloader boundary for the CAD updater.
     public void cadCheckUpdates() {
         runOnUiThread(() -> {
@@ -324,6 +326,11 @@ def install_pen_button(reference: Path) -> None:
             or "void onBackPressed(" in source):
         raise SystemExit("CADCraft Back lifecycle anchor changed")
     source = source.replace(back_create, back_create + """
+        try {
+            cadRegisterUpdaterNative();
+        } catch (UnsatisfiedLinkError error) {
+            Log.e(TAG, "CADCraft updater registration unavailable", error);
+        }
         if (android.os.Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
@@ -343,6 +350,15 @@ def install_pen_button(reference: Path) -> None:
 """ + back_anchor, 1)
     if source.count("CADCRAFT_ANDROID_BACK_MINIMIZE") != 1:
         raise SystemExit("CADCraft Back override not installed")
+    destroy_anchor = "    protected void onDestroy() {"
+    if source.count(destroy_anchor) != 1:
+        raise SystemExit("CADCraft updater destroy anchor changed")
+    source = source.replace(destroy_anchor, destroy_anchor + """
+        try {
+            cadUnregisterUpdaterNative();
+        } catch (UnsatisfiedLinkError error) {
+            Log.w(TAG, "CADCraft updater unregistration unavailable", error);
+        }""", 1)
     # Opt in explicitly on target SDK 35; older Android ignores the attribute.
     generator = reference / "lib/android_project.py"
     manifest_source = generator.read_text(encoding="utf-8")

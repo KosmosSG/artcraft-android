@@ -236,15 +236,20 @@ jobs:
           SDK="$ANDROID_HOME/build-tools/35.0.0"
           "$SDK/zipalign" -P 16 -f 4 "$RUNNER_TEMP/repacked.apk" "$RUNNER_TEMP/aligned.apk"
           export EC_TEST_STOREPASS="$(cat keys/.keystore-password)"
-          "$SDK/apksigner" sign --ks keys/artcraft-builder.jks --ks-key-alias artcraftbuilder --ks-pass env:EC_TEST_STOREPASS --key-pass env:EC_TEST_STOREPASS --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false --out "$RUNNER_TEMP/optimized-signed.apk" "$RUNNER_TEMP/aligned.apk"
+          # Explicitly produce both schemes even though the app itself requires API 28.
+          # API 24-27 is a verification range for the v2 signing block, not a supported install target.
+          "$SDK/apksigner" sign --min-sdk-version 24 --ks keys/artcraft-builder.jks --ks-key-alias artcraftbuilder --ks-pass env:EC_TEST_STOREPASS --key-pass env:EC_TEST_STOREPASS --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false --out "$RUNNER_TEMP/optimized-signed.apk" "$RUNNER_TEMP/aligned.apk"
+          "$SDK/zipalign" -P 16 -f 4 "$APK" "$RUNNER_TEMP/original-aligned.apk"
+          "$SDK/apksigner" sign --min-sdk-version 24 --ks keys/artcraft-builder.jks --ks-key-alias artcraftbuilder --ks-pass env:EC_TEST_STOREPASS --key-pass env:EC_TEST_STOREPASS --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false --out "$RUNNER_TEMP/original-signed.apk" "$RUNNER_TEMP/original-aligned.apk"
           unset EC_TEST_STOREPASS
+          python3 tools/effectcraft/optimize_v0260_apk.py --compare "$APK" "$RUNNER_TEMP/original-signed.apk"
           "$SDK/apksigner" verify --verbose "$RUNNER_TEMP/optimized-signed.apk"
           "$SDK/zipalign" -c -P 16 -v 4 "$RUNNER_TEMP/optimized-signed.apk"
           python3 tools/effectcraft/optimize_v0260_apk.py --compare "$APK" "$RUNNER_TEMP/optimized-signed.apk"
-          if [[ "$(stat -c%s "$RUNNER_TEMP/optimized-signed.apk")" -lt "$(stat -c%s "$APK")" ]]; then
+          if [[ "$(stat -c%s "$RUNNER_TEMP/optimized-signed.apk")" -lt "$(stat -c%s "$RUNNER_TEMP/original-signed.apk")" ]]; then
             cp "$RUNNER_TEMP/optimized-signed.apk" "$OPT_APK"
           else
-            cp "$APK" "$OPT_APK"
+            cp "$RUNNER_TEMP/original-signed.apk" "$OPT_APK"
           fi
           python3 tools/effectcraft/optimize_v0260_apk.py --compare "$APK" "$OPT_APK"
           "$SDK/zipalign" -c -P 16 -v 4 "$OPT_APK"
@@ -273,8 +278,14 @@ jobs:
             exit 1
           fi
           grep -F 'android.permission.INTERNET' candidate/permissions.txt
-          grep -F 'Verified using v2 scheme (APK Signature Scheme v2): true' candidate/signing.txt
-          grep -F 'Verified using v3 scheme (APK Signature Scheme v3): true' candidate/signing.txt
+          # Default apksigner verification starts at manifest minSdk 28 and can
+          # report v2=false even when the v2 block is valid. Verify each scheme
+          # independently, and retain the ordinary supported-range report.
+          "$SDK/apksigner" verify --min-sdk-version 24 --max-sdk-version 27 --verbose --print-certs "$OPT_APK" > candidate/signing-v2.txt
+          "$SDK/apksigner" verify --min-sdk-version 28 --max-sdk-version 35 --verbose --print-certs "$OPT_APK" > candidate/signing-v3.txt
+          grep -F 'Verified using v2 scheme (APK Signature Scheme v2): true' candidate/signing-v2.txt
+          grep -F 'Verified using v3 scheme (APK Signature Scheme v3): true' candidate/signing-v3.txt
+          echo "PASS: actual v2 and v3 signature verification with explicit API ranges"
           echo "PASS: final APK permission audit; browser-only updater, no package install/delete permission"
           cp source/effectcraft/Cargo.lock candidate/upstream-dependencies.lock
           python3 - <<'PY'
@@ -333,6 +344,8 @@ jobs:
             candidate/permissions.txt
             candidate/manifest.txt
             candidate/signing.txt
+            candidate/signing-v2.txt
+            candidate/signing-v3.txt
             candidate/badging.txt
             candidate/SHA256SUMS.txt
           retention-days: 14

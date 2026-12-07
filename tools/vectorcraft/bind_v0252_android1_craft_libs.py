@@ -15,6 +15,7 @@ FRAMEWORK = "052344f6f86bbcbf44d97259a5720bf7049b2637"
 URL = "https://github.com/storytold/craft-libs"
 PATHS = {
     "craft-cms": "crates/cms",
+    "craft-docpath": "crates/docpath",
     "craft-pdf": "crates/pdf",
     "craft-proof": "crates/proof",
     "craft-vectorcraft-format": "crates/vectorcraft-format",
@@ -76,10 +77,13 @@ def bind(root: Path) -> None:
             package = tomllib.loads((craft / relative / "Cargo.toml").read_text())["package"]
             if package["name"] != name:
                 raise ValueError(f"package identity mismatch: {name}")
-            before = f'{name} = {{ git = "{URL}", rev = "{FRAMEWORK}"'
-            after = f'{name} = {{ path = "../craft-libs/{relative}"'
-            if old.count(before) != 1:
+            candidates = [line for line in old.splitlines()
+                          if line.startswith(name + " = {") and f'git = "{URL}", rev = "{FRAMEWORK}"' in line]
+            if len(candidates) != 1:
                 raise ValueError(f"expected exactly one root dependency anchor: {name}")
+            before = candidates[0]
+            after = before.replace(f'git = "{URL}", rev = "{FRAMEWORK}"',
+                                   f'path = "../craft-libs/{relative}"', 1)
             updates.append((name, before, after))
     if {name for name, _, _ in updates} != set(PATHS):
         raise ValueError("framework dependency set drift or already bound")

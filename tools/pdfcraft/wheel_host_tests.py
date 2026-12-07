@@ -14,7 +14,7 @@ with tempfile.TemporaryDirectory() as td:
   impl Tokens {pub fn get(_: &egui::Context)->Self {Self {panel:egui::Color32::GRAY,border:egui::Color32::GRAY,field:egui::Color32::GRAY,text:egui::Color32::WHITE,text_muted:egui::Color32::GRAY}}}
  }
  pub mod icons {pub fn paint(_: &egui::Ui,_:egui::Rect,_:&str,_:f32,_:egui::Color32){}}
- pub fn android_wheel_icon(_: &egui::Ui,_:&egui::Painter,_:egui::Rect,_:&str,_:egui::Color32){}
+ pub fn android_wheel_icon(_: &egui::Ui,_:&egui::Painter,_:egui::Rect,_:&'static str,_:egui::Color32){}
  mod wheel;
  mod native;
 ''')

@@ -9,7 +9,7 @@ helper = r'''
 // PDFCRAFT_ANDROID_WHEEL_ICON_API: draw the approved tool icon names through
 // the actual craft-ui SVG catalog, not replacement Unicode glyphs.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn android_wheel_icon(ui: &egui::Ui, painter: &egui::Painter, rect: egui::Rect, name: &str, color: egui::Color32) {
+pub fn android_wheel_icon(ui: &egui::Ui, painter: &egui::Painter, rect: egui::Rect, name: &'static str, color: egui::Color32) {
     use craft::ui::primitives::{Draw, DrawEnv, IconSpec, PaintRecord};
     use craft::ui::style::{DataColor, Ink};
     let env = craft::ui::runtime::env::Env::of(ui);

@@ -74,6 +74,9 @@ jobs:
           printf '\n' >> upstream/crates/ui-egui/tests/it/pickers.rs
           python3 tools/pdfcraft/fresh_runtime_patch.py upstream --test-harness
           python3 tools/pdfcraft/fresh_runtime_patch.py upstream --test-harness
+          # Compile the actual SVG helper (not the wheel harness stub) in the host gate.
+          python3 tools/pdfcraft/fresh_wheel_compat.py upstream
+          python3 tools/pdfcraft/fresh_wheel_compat.py upstream
           cat tools/pdfcraft/fresh_home_input_tests.rs >> upstream/crates/ui-egui/tests/it/pickers.rs
       - name: Exercise upstream real Home hit targets and file dispatch
         working-directory: upstream

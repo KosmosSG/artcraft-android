@@ -42,7 +42,7 @@ def transform(s):
             if entry.count(old) != 1:
                 raise SystemExit("WordCraft Craft runtime anchor changed: " + old)
             entry = entry.replace(old, new, 1)
-        wc_runtime_once("    inner: WordApp,", "    inner: WordApp,\\\\n    wc_file_panels: Option<craft::dialogs::service::FilePanels>,")
+        wc_runtime_once("    inner: WordApp,", "    inner: WordApp," + chr(10) + "    wc_file_panels: Option<craft::dialogs::service::FilePanels>,")
         wc_runtime_once("Self { inner, app, ime,", "Self { inner, wc_file_panels: None, app, ime,")
         wc_runtime_once("Box::new(move |_cc| Ok(Box::new(shell)))", """Box::new(move |cc| {
             let mut shell = shell;
@@ -70,6 +70,8 @@ def transform(s):
             log::info!("WC_ANDROID_CRAFT_RUNTIME_V1 installed");
             Ok(Box::new(shell))
         })""")
+        if "    inner: WordApp," + chr(10) + "    wc_file_panels: Option<craft::dialogs::service::FilePanels>," not in entry:
+            raise SystemExit("WordCraft generated launcher: file panel field is not on a new line")
         for marker in ("embed::before_input", "embed::before_ui", "embed::logic", "WC_ANDROID_CRAFT_RUNTIME_V1 installed", "panels.pump_with"):
             if marker not in entry:
                 raise SystemExit("WordCraft Craft runtime missing: " + marker)

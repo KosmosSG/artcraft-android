@@ -140,7 +140,7 @@ jobs:
           print("PASS: pressure overlay applied to pinned upstream and module tests.")
           PY
 
-      - name: Verify Android.31 navigation cancellation and ink guard on pinned upstream
+      - name: Verify Android.11 navigation cancellation and ink guard on pinned upstream
         shell: bash
         run: |
           set -euo pipefail
@@ -231,7 +231,7 @@ jobs:
           print("PASS: updater location follows actual candidate package")
           PY
 
-      - name: Verify Android.31 pinch/trackpad no-drag sources before Android tools
+      - name: Verify Android.11 pinch/trackpad no-drag sources before Android tools
         shell: bash
         run: |
           set -euo pipefail
@@ -246,10 +246,10 @@ jobs:
           assert 'wcTouchNavSuppressInk || wcTrackpadNavigationActive()' in java
           assert 'wcTouchPinchEvidence >= 2' in java
           assert 'raw.events.retain(|event| !matches!(event,' in native
-          print('PASS: Android.31 pinch and trackpad no-drag source preflight')
+          print('PASS: Android.11 pinch and trackpad no-drag source preflight')
           PY
 
-      - name: Validate Android.31 classified MagicOS touchpad and compact menu preflight
+      - name: Validate Android.11 classified MagicOS touchpad and compact menu preflight
         shell: bash
         run: |
           set -euo pipefail
@@ -269,7 +269,7 @@ jobs:
           print("PASS: classified trackpad swipe/pinch, touch pan, pressure-on, compact menu")
           PY
 
-      - name: Validate Android.31 pan-first motion scenarios and Appearance before Android setup
+      - name: Validate Android.11 pan-first motion scenarios and Appearance before Android setup
         shell: bash
         run: |
           set -euo pipefail
@@ -342,6 +342,7 @@ jobs:
           python3 -m py_compile wordcraft/android/patch_wordcraft_v0201_api.py
           python3 wordcraft/android/patch_wordcraft_v0201_api.py builder
           python3 -m py_compile wordcraft/android/patch_craft_runtime_v0201.py
+          python3 -m unittest discover -s wordcraft/android -p 'test_craft_runtime_v0201.py' -v
           python3 wordcraft/android/patch_craft_runtime_v0201.py builder
           bash -n builder/lib/build-common.sh
           grep -F "WC_ANDROID_CRAFT_RUNTIME_V1 installed" builder/lib/build-common.sh

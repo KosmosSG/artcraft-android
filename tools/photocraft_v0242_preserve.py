@@ -293,7 +293,10 @@ s=once(s,'''        match app.ui.view.screen_mode.as_str() {
 put(p,s)
 p=adapter/"src/lib.rs";s=get(p)
 s=once(s,"        self.inner.finish_type_reset_pass(ui.ctx());\n","")
-assert "self.inner.ui_frame(ui, frame)" in s
+assert s.count("self.inner.ui(ui, _frame);")==1, "Android host must delegate to upstream eframe::App::ui"
+assert "self.inner.finish_type_reset_pass(" not in s
+assert "self.stylus_wheel.render(ui);" in s
+assert "self.bridge.hide_native_keyboard()" in s
 put(p,s)
 print("PASS typed screen mode, shared Type lifecycle and owned icon identifiers migrated")
 

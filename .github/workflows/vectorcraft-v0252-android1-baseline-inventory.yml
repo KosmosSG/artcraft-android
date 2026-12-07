@@ -1,0 +1,75 @@
+name: VectorCraft v0.25.2 protected baseline transplant inventory
+
+on:
+  push:
+    branches: [integration/vectorcraft-v0252-android1-20261206]
+    paths:
+      - .github/workflows/vectorcraft-v0252-android1-baseline-inventory.yml
+      - tools/vectorcraft/reconstruct_v0241_android16.sh
+      - tools/vectorcraft/inventory_v0252_android1_baseline.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vectorcraft-v0252-baseline-inventory
+  cancel-in-progress: true
+
+jobs:
+  baseline-inventory:
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/vectorcraft-v0252-android1-20261206'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          ref: 615b313563043cacf0f3118e3d0b8c56d5c427b8
+          path: android-port
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: MostafaXS1/artcraft-android
+          ref: 52308fbcb26d8d8625f35fc1f048813f8e1e12a8
+          path: builder
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: storytold/vectorcraft
+          ref: f4922aa7ac99a4f6d56fc68a83a44945207ec610
+          path: builder/source/vectorcraft
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: storytold/vectorcraft
+          ref: b8e28a9f71e78638233896dab6fd709b423c83e5
+          path: latest
+          persist-credentials: false
+      - name: Reconstruct all protected Android.16 source overlays
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash candidate/tools/vectorcraft/reconstruct_v0241_android16.sh
+      - name: Inventory actual baseline-to-latest upstream overlay merge
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C latest rev-parse HEAD)" = "b8e28a9f71e78638233896dab6fd709b423c83e5"
+          python3 candidate/tools/vectorcraft/inventory_v0252_android1_baseline.py builder/source/vectorcraft latest migration-report
+          # Save only reviewed source, never signing data or a release.
+          mkdir -p migration-report/adapter
+          cp -a builder/adapters/vectorcraft/. migration-report/adapter/
+          git -C builder/source/vectorcraft diff --stat > migration-report/baseline-diff-stat.txt
+          git -C builder/source/vectorcraft diff > migration-report/baseline-upstream.patch
+          echo "Adapter migration seam lines:"
+          grep -nE 'use vectorcraft_ui_egui|fn services\(|fn logic\(|fn raw_input_hook\(|fn ui\(|inner\.(raw_input_hook|logic|tick)|ui\.dialog|ui\.about|canvas_rect|vc_glass_pan_take|Box::new\(move \|' builder/adapters/vectorcraft/src/lib.rs
+      - name: Upload source migration reference (no APK, no signing)
+        uses: actions/upload-artifact@v4
+        with:
+          name: vectorcraft-v0252-protected-baseline-source-inventory
+          path: migration-report/
+          if-no-files-found: error
+          retention-days: 7

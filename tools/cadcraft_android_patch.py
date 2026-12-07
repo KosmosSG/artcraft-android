@@ -317,6 +317,44 @@ def install_pen_button(reference: Path) -> None:
             return super.onKeyUp(keyCode, event);
         }
 """ + view_anchor, 1)
+    # CADCraft system Back minimizes the task; keyboard Escape stays native.
+    back_anchor = "    protected void onCreate(Bundle savedInstanceState) {"
+    back_create = "        super.onCreate(savedInstanceState);"
+    if (source.count(back_anchor) != 1 or source.count(back_create) != 1
+            or "void onBackPressed(" in source):
+        raise SystemExit("CADCraft Back lifecycle anchor changed")
+    source = source.replace(back_create, back_create + """
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                this::cadMoveTaskToBackground);
+        }""", 1)
+    source = source.replace("    @Override\n" + back_anchor, """    // CADCRAFT_ANDROID_BACK_MINIMIZE: no finish or native Escape synthesis.
+    private void cadMoveTaskToBackground() {
+        moveTaskToBack(true);
+    }
+
+    @Override
+    public void onBackPressed() {
+        cadMoveTaskToBackground();
+    }
+
+    @Override
+""" + back_anchor, 1)
+    if source.count("CADCRAFT_ANDROID_BACK_MINIMIZE") != 1:
+        raise SystemExit("CADCraft Back override not installed")
+    # Opt in explicitly on target SDK 35; older Android ignores the attribute.
+    generator = reference / "lib/android_project.py"
+    manifest_source = generator.read_text(encoding="utf-8")
+    manifest_anchor = '    lines.append(f\'    <application {" ".join(app_attrs)}>\')'
+    if manifest_source.count(manifest_anchor) != 1:
+        raise SystemExit("CADCraft Back manifest anchor changed")
+    manifest_source = manifest_source.replace(manifest_anchor,
+        '    app_attrs.append(\'android:enableOnBackInvokedCallback="true"\')'
+        + chr(10) + manifest_anchor, 1)
+    # Check generated Python now, before expensive Rust/Gradle build.
+    compile(manifest_source, str(generator), "exec")
+    generator.write_text(manifest_source, encoding="utf-8")
     java.write_text(source, encoding="utf-8")
 
     # Vendor crate is copied into the CADCraft source during the builder step.

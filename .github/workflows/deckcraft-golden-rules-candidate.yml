@@ -713,11 +713,24 @@ jobs:
           trap 'rm -f "$KEY"' EXIT
           export TEST_KEY_PASSWORD="$(openssl rand -hex 24)"
           keytool -genkeypair -keystore "$KEY" -storetype PKCS12 -storepass:env TEST_KEY_PASSWORD -keypass:env TEST_KEY_PASSWORD -alias candidate -keyalg RSA -keysize 2048 -validity 3650 -dname 'CN=DeckCraft isolated test only'
-          "$BT/apksigner" sign --ks "$KEY" --ks-type PKCS12 --ks-key-alias candidate --ks-pass env:TEST_KEY_PASSWORD --key-pass env:TEST_KEY_PASSWORD --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false --out "$FINAL" "$SRC"
-          "$BT/apksigner" verify --verbose --print-certs "$FINAL" > candidate/signature.txt
-          grep -F 'Verified using v2 scheme (APK Signature Scheme v2): true' candidate/signature.txt
-          grep -F 'Verified using v3 scheme (APK Signature Scheme v3): true' candidate/signature.txt
-          if grep -Fi '7911c60bdcae5bea6a252e33164855cad150194b8ca567a4f752acd010c80dc9' candidate/signature.txt; then exit 1; fi
+          # Explicit signing range ensures both v2 and v3 blocks are emitted.
+          # This does not alter the APK manifest's minimum supported Android version.
+          "$BT/apksigner" sign --min-sdk-version 24 --ks "$KEY" --ks-type PKCS12 --ks-key-alias candidate --ks-pass env:TEST_KEY_PASSWORD --key-pass env:TEST_KEY_PASSWORD --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false --out "$FINAL" "$SRC"
+          # Verify actual manifest compatibility and each scheme independently.
+          # On API 28+ apksig can select v3 and skip v2, even when both are present.
+          "$BT/apksigner" verify --verbose --print-certs "$FINAL" 2>&1 | tee candidate/signature.txt
+          "$BT/apksigner" verify --min-sdk-version 24 --max-sdk-version 27 --verbose --print-certs "$FINAL" 2>&1 | tee candidate/signature-v2.txt
+          "$BT/apksigner" verify --min-sdk-version 28 --verbose --print-certs "$FINAL" 2>&1 | tee candidate/signature-v3.txt
+          grep -F 'Verified using v2 scheme (APK Signature Scheme v2): true' candidate/signature-v2.txt
+          grep -F 'Verified using v3 scheme (APK Signature Scheme v3): true' candidate/signature-v3.txt
+          keytool -exportcert -keystore "$KEY" -storetype PKCS12 -storepass:env TEST_KEY_PASSWORD -alias candidate -file "$RUNNER_TEMP/deckcraft-candidate-cert.der"
+          EXPECTED="$(sha256sum "$RUNNER_TEMP/deckcraft-candidate-cert.der" | cut -d' ' -f1)"
+          for report in candidate/signature.txt candidate/signature-v2.txt candidate/signature-v3.txt; do
+            ACTUAL="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$report" | tr '[:upper:]' '[:lower:]')"
+            test "$ACTUAL" = "$EXPECTED"
+            if grep -Fi '7911c60bdcae5bea6a252e33164855cad150194b8ca567a4f752acd010c80dc9' "$report"; then exit 1; fi
+          done
+          rm -f "$RUNNER_TEMP/deckcraft-candidate-cert.der"
           "$BT/zipalign" -c -P 16 4 "$FINAL"
           "$BT/aapt" dump badging "$FINAL" > candidate/badging.txt
           grep -F "name='com.artcraft.deckcraft.candidate_golden_v0200a1'" candidate/badging.txt

@@ -28,6 +28,10 @@ jobs:
         persist-credentials: false
     - name: Verify isolated v0.21.0 version staging and baseline preservation
       run: python3 -m unittest discover -s suite/tools/filmcraft -p 'test_upstream_v019_*.py' -v
+    - name: Preflight Android.2 generated keyboard source
+      run: |
+        python3 -m py_compile suite/tools/filmcraft/runtime_patch_v0210.py suite/tools/filmcraft/patch_v0210_input_theme.py
+        python3 suite/tools/filmcraft/test_v0210_input_preflight.py
     - name: Validate 4 GiB Java scan boundaries
       run: cd suite && python3 tools/font_scan_budget_regression.py
     - name: Validate app-specific keyboard focus handoff

@@ -27,3 +27,7 @@ Run #47745625581 passed source verification and overlay staging, then stopped be
 
 ## Android.1 device rejection and Android.2 recovery
 Owner reported 7 Dec: Save Project D/C/S ineffective, underlying typing still active, Ctrl+S/O/W/Z etc. unresponsive, mixed light panel chrome and dark contents. Do not publish. Android.2 initializes the v0.21 shared runtime in the Android creator using its headless/NoWindows host, blocks keyboard/text/IME events for unsaved prompts before runtime processing, includes clip dialogs in the IME modal condition, routes physical Ctrl chords while the IME host has focus, and preserves file chords in focused text editors without overriding local undo. New side-by-side candidate `com.artcraft.filmcraft.candidate_v0210a2`, version `0.21.0-android.2-test`, code `2100002`. Existing production and rejected Android.1 remain untouched. Build and device tests still required. Owner also reported an installation dialog; exact wording not yet established.
+
+
+## Android.2 build syntax repair
+Run #47817141687 stopped during compatibility staging before native compilation because the Java Ctrl forwarding replacement contained literal backslash-n separators outside Python string literals. Correct the separators and add an early AST/compile and injected-code preflight for the Ctrl, modal and runtime host patches. This validates source construction, not actual Android behavior. Rebuild and owner acceptance still required.

@@ -279,6 +279,57 @@ def back_to_background(root):
     print("PASS: VectorCraft Back moves task to background; API 33 callback and legacy fallback")
 
 
+def stylus_wheel(root, baseline):
+    wheel = root / "adapters/vectorcraft/src/stylus_wheel.rs"
+    source = once(wheel.read_text(), "        let theme = vectorcraft_ui_egui::theme::Tokens::get(&ctx);\n", "")
+    source = once(source, "vectorcraft_ui_egui::theme::Tokens::get(ui.ctx())", "ui.visuals()")
+    palette = {
+        "dark": "dark_mode", "panel": "panel_fill", "input": "extreme_bg_color",
+        "input_border": "widgets.noninteractive.bg_stroke.color",
+        "text": "text_color()", "text_dim": "weak_text_color()",
+    }
+    source = re.sub(r"\btheme\.(\w+)", lambda m: "theme." + palette[m[1]], source)
+    wheel.write_text(once(source, "vectorcraft_ui_egui::icons::paint(", "vectorcraft_ui_egui::icons::paint_android_wheel("))
+
+    # Keep the approved command artwork, including separate black/white arrow fills.
+    ui = root / "source/vectorcraft/crates/ui-egui/src"
+    assets = ui / "android_wheel_icons"
+    assets.mkdir()
+    names = re.search(r'const ICONS: \[&str; 12\] = \[([^\]]+)\];', source)
+    commands = re.findall(r'"([\w-]+)"', names[1])
+    assert len(set(commands)) == 12
+    arms = []
+    for name in [*commands, "dc-arrow-fill"]:
+        svg = (baseline / "assets/icons" / (name + ".svg")).read_text()
+        svg = re.sub(r'stroke-width="[^"]+"', 'stroke-width="1.6"', svg.replace("currentColor", "white"))
+        (assets / (name + ".svg")).write_text(svg)
+        arms.append(f'        "{name}" => egui::include_image!("android_wheel_icons/{name}.svg"),')
+    icons = ui / "icons.rs"
+    icons.write_text(icons.read_text() + """
+pub use egui_extras::install_image_loaders as install_android_wheel_loaders;
+
+pub fn paint_android_wheel(ui: &egui::Ui, name: &str, rect: egui::Rect, tint: egui::Color32) {
+    let image = match name {
+""" + "\n".join(arms) + """
+        _ => return,
+    };
+    let fill = match name {
+        "dc-selection" => Some(egui::Color32::BLACK),
+        "dc-direct" => Some(egui::Color32::WHITE),
+        _ => None,
+    };
+    if let Some(color) = fill {
+        egui::Image::new(egui::include_image!("android_wheel_icons/dc-arrow-fill.svg"))
+            .tint(color).fit_to_exact_size(rect.size()).paint_at(ui, rect);
+    }
+    egui::Image::new(image).tint(tint).fit_to_exact_size(rect.size()).paint_at(ui, rect);
+}
+""")
+    host = root / "adapters/vectorcraft/src/lib.rs"
+    anchor = "            let ctx = &cc.egui_ctx;"
+    host.write_text(once(host.read_text(), anchor, anchor + "\n            vectorcraft_ui_egui::icons::install_android_wheel_loaders(ctx);"))
+
+
 def main(root, baseline):
     host(root)
     ui(root, baseline)
@@ -288,6 +339,7 @@ def main(root, baseline):
     native(root)
     bind_craft(root)
     back_to_background(root)
+    stylus_wheel(root, baseline)
     print("PASS: combined protected-baseline transplant source stage")
 
 if __name__ == "__main__":

@@ -31,11 +31,18 @@ jobs:
           mkdir -p retained stable audit
           gh run download 47846019136 -R "$GITHUB_REPOSITORY" -n INTERNAL-DesignCraft-v0.22.0-android.4-GOLDEN-PREFLIGHT-NOT-OWNER-READY -D retained
           gh release download designcraft-v0.22.0-android.3 -R "$GITHUB_REPOSITORY" -p DesignCraft-v0.22.0-android.3-arm64-v8a.apk -D stable
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'build-tools;35.0.0'
       - name: Independently verify both APKs, signer, identity and permissions
         run: |
           set -euo pipefail
-          sdkmanager 'build-tools;35.0.0' >/dev/null
           SDK="$ANDROID_HOME/build-tools/35.0.0"
+          test -x "$SDK/apksigner" && test -x "$SDK/aapt" && test -x "$SDK/aapt2"
           APK="$(find retained -name '*.apk' -type f)"
           BASE=stable/DesignCraft-v0.22.0-android.3-arm64-v8a.apk
           "$SDK/apksigner" verify --verbose --print-certs "$BASE" > audit/stable-signature.txt

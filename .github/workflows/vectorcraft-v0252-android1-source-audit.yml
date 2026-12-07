@@ -1,0 +1,65 @@
+name: VectorCraft v0.25.2 isolated source audit (NO APK)
+
+on:
+  push:
+    branches: [integration/vectorcraft-v0252-android1-20261206]
+    paths:
+      - .github/workflows/vectorcraft-v0252-android1-source-audit.yml
+      - tools/vectorcraft/patch_v0252_android1_canvas_input.py
+      - tools/vectorcraft/test_v0252_android1_canvas_input.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vectorcraft-v0252-source-audit
+  cancel-in-progress: true
+
+jobs:
+  source-audit:
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/vectorcraft-v0252-android1-20261206'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: android-port
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: storytold/vectorcraft
+          ref: b8e28a9f71e78638233896dab6fd709b423c83e5
+          path: builder/source/vectorcraft
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: storytold/craft-libs
+          ref: 052344f6f86bbcbf44d97259a5720bf7049b2637
+          path: builder/source/craft-libs
+          persist-credentials: false
+      - name: Verify pins and run Python overlay regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C builder/source/vectorcraft rev-parse HEAD)" = "b8e28a9f71e78638233896dab6fd709b423c83e5"
+          test "$(git -C builder/source/craft-libs rev-parse HEAD)" = "052344f6f86bbcbf44d97259a5720bf7049b2637"
+          cd android-port/tools/vectorcraft
+          python3 -m py_compile patch_v0252_android1_canvas_input.py test_v0252_android1_canvas_input.py
+          python3 test_android7_startup.py
+          python3 test_v0252_android1_overlay_isolation.py
+          python3 test_v0252_android1_canvas_input.py ../../../builder
+      - name: Stage actual pinned sources and parse generated Rust without compilation
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 android-port/tools/vectorcraft/patch_v0252_android1_canvas_input.py builder
+          for file in \
+            builder/source/craft-libs/crates/ui-contract/src/runtime/wheel.rs \
+            builder/source/craft-libs/crates/ui-canvas/src/canvas/mod.rs \
+            builder/source/vectorcraft/crates/ui-egui/src/canvas.rs \
+            builder/source/craft-libs/crates/ui-contract/tests/it/runtime/wheel.rs
+          do
+            rustfmt --edition 2024 --config skip_children=true --emit stdout "$file" >/dev/null
+            echo "PASS Rust syntax: $file"
+          done
+          echo "Source audit only; no Cargo build, Android SDK, signing or APK."

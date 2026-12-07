@@ -102,6 +102,8 @@ jobs:
           "$RUNNER_TEMP/vc-pan-tests"
           rustc --edition=2024 --test candidate/tools/vectorcraft/test_android_host_v0252.rs -o "$RUNNER_TEMP/vc-saf-tests"
           "$RUNNER_TEMP/vc-saf-tests"
+          rustfmt --edition 2024 --config skip_children=true --emit stdout builder/vendor/egui-winit/src/lib.rs >/dev/null
+          rustfmt --edition 2024 --config skip_children=true --emit stdout builder/adapters/vectorcraft/src/ime_bridge.rs >/dev/null
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -271,6 +273,7 @@ jobs:
           CARGO_PROFILE_TEST_DEBUG: '0'
         run: |
           set -euo pipefail
+          python3 candidate/tools/vectorcraft/run_v0252_ime_reset_tests.py
           cargo metadata --manifest-path builder/source/vectorcraft/Cargo.toml --format-version 1 > "$RUNNER_TEMP/vc-metadata.json"
           python3 candidate/tools/vectorcraft/bind_v0252_android1_craft_libs.py builder --metadata "$RUNNER_TEMP/vc-metadata.json"
           cargo test --manifest-path builder/source/craft-libs/Cargo.toml -p craft-ui-contract --test it vc_android -- --nocapture | tee "$RUNNER_TEMP/vc-wheel-tests.log"
@@ -310,6 +313,8 @@ jobs:
           bash builder/build.sh -vectorcraft --noupdate "-appicon=$RUNNER_TEMP/vectorcraft-test-icon.png"
           grep -Fq 'VcPanOrigin::Glass' builder/source/vectorcraft/vendor/winit/src/platform_impl/android/mod.rs
           grep -Fq 'vc_pan_gain' builder/source/vectorcraft/vendor/egui-winit/src/lib.rs
+          grep -Fq 'self.vc_ime_reset.retire(retired_ime_resets);' builder/source/vectorcraft/vendor/egui-winit/src/lib.rs
+          test -f builder/source/vectorcraft/vendor/egui-winit/src/vc_ime_reset.rs
           grep -Fq 'self.inner.raw_input(ctx, raw);' builder/source/vectorcraft/apps/vectorcraft-android/src/lib.rs
           grep -Fq 'embed::before_input' builder/source/vectorcraft/apps/vectorcraft-android/src/lib.rs
           test "$(git -C builder/source/vectorcraft rev-parse HEAD)" = "$UPSTREAM_SHA"

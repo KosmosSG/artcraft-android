@@ -2,6 +2,7 @@
 All paths are disposable. Keep baseline Java, JNI, updater, stylus and diagnostics.
 """
 from pathlib import Path
+from patch_v0252_android1_ime_lifecycle import patch as ime_lifecycle
 import argparse
 import shutil
 import subprocess
@@ -215,16 +216,9 @@ def native(root):
     for name in ("patch_v0252_android1_native_pan_origin.py","native_pan_origin_v0252.rs"):
         shutil.copyfile(HERE/name,root/"tools"/name)
     sh.write_text(s)
-    # IME reset fences now belong to Craft's runtime, not the removed VectorCraft ime.rs.
-    p=root/"source/craft-libs/crates/ui-contract/src/runtime/ime.rs"
-    s=p.read_text()
-    s=once(s,"    let carried = app_reset.filter(|id| written.as_ref().is_none_or(|(reset, _)| *reset == Some(*id)));",
-    '''    let carried = app_reset.filter(|id| written.as_ref().is_none_or(|(reset, _)| *reset == Some(*id)));
-    #[cfg(target_os = "android")]
-    if let Some(request_id) = written.as_ref().and_then(|(reset, _)| *reset).or(carried) {
-        ctx.data_mut(|data| data.insert_temp(egui::Id::unique(("vc-android-ime-reset", viewport)), Some(request_id)));
-    }''')
-    p.write_text(s)
+    # Only the actual backend dispatch may publish a token for the Java queue.
+    # Do not write a separate, unsettled token from the Craft UI runtime.
+    ime_lifecycle(root)
 
 def main(root, baseline):
     host(root)

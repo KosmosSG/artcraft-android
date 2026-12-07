@@ -1,1 +1,1 @@
-2026-12-07: combined Android.16 transplant, required compiled gates, disposable ARM64 test only
+2026-12-07: retry after E0027; port request-bound IME reset lifecycle, preserve compiled gates and disposable ARM64 package

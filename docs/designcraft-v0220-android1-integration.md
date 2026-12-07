@@ -14,3 +14,7 @@ Reuse the Android.10 overlays and the successful v0.21.1 test workflow (run 4605
 - Verify exact candidate APK checksum, ABI, package, version, signature and runtime functionality; exact production-signed APK requires separate device acceptance and authorization. Do not publish, sign with production key or change other apps.
 
 Status at initial commit: staged integration only; source probe, compilation and device verification not yet confirmed.
+
+## First compilation correction
+
+Run [47745531023](https://github.com/KosmosSG/artcraft-android/actions/runs/47745531023) passed upstream and source-overlay checks, but Rust E0063 reported a missing `ImportRequest.wanted` field in the Android font adapter. Official v0.22.0 `crates/ui-egui/src/state.rs` defines `wanted: Vec<String>` as the lower-case filename filter for Relink to Folder; empty means any. Set `wanted: Vec::new()` only on the disposable font import overlay. Preserve the original published overlay hash, existing request purpose and target, native picker and error cleanup. The workflow checks the staged and generated source. Rebuild and device verification remain required.

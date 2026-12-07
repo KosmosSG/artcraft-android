@@ -60,6 +60,17 @@ def main(root):
     o = overlay.read_text()
     o = exactly(o, 'candidate_version = "0.17.2-android.5"', f'candidate_version = "{NEW_VERSION}"', "test manifest version")
     overlay.write_text(o)
+
+    # v0.22.0 added ImportRequest.wanted for relinking named files in a folder.
+    # The Android font picker accepts any valid font, so an empty list is intentional.
+    # Apply only in the disposable v0.22.0 builder; leave the published overlay intact.
+    font_bridge = root / "tools/designcraft/v016_android.rs"
+    font_source = font_bridge.read_text()
+    font_source = exactly(font_source,
+        'ImportRequest { purpose: "android-font".into(), target: None }',
+        'ImportRequest { purpose: "android-font".into(), target: None, wanted: Vec::new() }',
+        "v0.22.0 Android font import request")
+    font_bridge.write_text(font_source)
     print(f"Prepared isolated, fail-closed DesignCraft v0.22.0 test builder ({NEW_VERSION}); original release unaffected")
 
 if __name__ == "__main__":

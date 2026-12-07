@@ -88,6 +88,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/designcraft-builder"
           cp -a "$GITHUB_WORKSPACE/." "$RUNNER_TEMP/designcraft-builder/"
           python3 tools/designcraft/prepare_v0220_test_builder.py "$RUNNER_TEMP/designcraft-builder"
+          grep -Fq 'ImportRequest { purpose: "android-font".into(), target: None, wanted: Vec::new() }' "$RUNNER_TEMP/designcraft-builder/tools/designcraft/v016_android.rs"
           bash -n "$RUNNER_TEMP/designcraft-builder/lib/build-common.sh"
           grep -Fq 'stage_v0201_wheel.py' "$RUNNER_TEMP/designcraft-builder/lib/build-common.sh"
           grep -Fq 'stage_v0201_native.py' "$RUNNER_TEMP/designcraft-builder/lib/build-common.sh"
@@ -131,6 +132,7 @@ jobs:
             -packagename=com.artcraft.designcraft.test \
             -appname='DesignCraft 0.22.0 Test'
           grep -Fq 'dc-wheel-hover-block' source/designcraft/crates/ui-egui/src/canvas/input.rs
+          grep -Fq 'ImportRequest { purpose: "android-font".into(), target: None, wanted: Vec::new() }' source/designcraft/apps/designcraft-android/src/v016_android.rs
           grep -Fq 'dc_stylus_wheel::ui' source/designcraft/apps/designcraft-android/src/v016_android.rs
           grep -Fq 'dcTakeWheelAction' source/designcraft/apps/designcraft-android/java/com/artcraft/designcraft/test/DesignCraftActivity.java
           grep -Fq 'dcStylusDeviceIds' source/designcraft/apps/designcraft-android/java/com/artcraft/designcraft/test/DesignCraftActivity.java

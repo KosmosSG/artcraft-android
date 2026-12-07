@@ -1,4 +1,4 @@
-name: EffectCraft v0.26.0-android.4 isolated ARM64 integration test
+name: EffectCraft v0.26.0-android.5 isolated ARM64 integration test
 # CI is restricted to this integration branch; never signs or publishes a production release.
 # Fresh official upstream candidate based on the published Android.6 baseline.
 
@@ -15,6 +15,8 @@ on:
       - tools/effectcraft/patch_android_gestures.py
       - tools/effectcraft/test_android_gestures.py
       - tools/effectcraft/patch_v0260_android2.py
+      - tools/effectcraft/patch_back_minimize.py
+      - tools/effectcraft/test_back_minimize.py
       - tools/effectcraft/patch_v0260_browser_updater.py
       - tools/effectcraft/test_v0260_browser_updater.py
       - tools/effectcraft/optimize_v0260_apk.py
@@ -64,6 +66,8 @@ jobs:
             tools/effectcraft/patch_android_gestures.py \
             tools/effectcraft/test_android_gestures.py \
             tools/effectcraft/patch_v0260_android2.py \
+            tools/effectcraft/patch_back_minimize.py \
+            tools/effectcraft/test_back_minimize.py \
             tools/effectcraft/patch_v0260_browser_updater.py \
             tools/effectcraft/test_v0260_browser_updater.py \
             tools/effectcraft/optimize_v0260_apk.py \
@@ -124,7 +128,7 @@ jobs:
           build=Path("lib/build-common.sh")
           s=build.read_text()
           old='version_line = f\'version = "{app_version}-android.3"\' if app == "effectcraft" else "version.workspace = true"'
-          new='version_line = f\'version = "{app_version}-android.4"\' if app == "effectcraft" else "version.workspace = true"'
+          new='version_line = f\'version = "{app_version}-android.5"\' if app == "effectcraft" else "version.workspace = true"'
           assert s.count(old)==1, "EffectCraft Android version hook drift"
           s=s.replace(old,new,1)
           build.write_text(s)
@@ -135,11 +139,11 @@ jobs:
           for k,v in expected.items():
               assert m.get(k)==v, (k,m.get(k))
           m["package"]="com.artcraft.effectcraft.candidate_v0260a2"
-          m["previous_version_code"]=16870003
-          m["version_name"]="0.26.0-android.4"
-          m["version_code"]=16870004
+          m["previous_version_code"]=16870004
+          m["version_name"]="0.26.0-android.5"
+          m["version_code"]=16870005
           manifest.write_text(json.dumps(m,indent=2)+"\n")
-          print("PASS: only disposable build metadata advanced to 0.26.0-android.4 / 16870004")
+          print("PASS: only disposable build metadata advanced to 0.26.0-android.5 / 16870005")
           PY
 
       - name: Rebase approved Android pointer and hover handling onto pinned upstream winit
@@ -175,6 +179,7 @@ jobs:
           python3 tools/effectcraft/patch_v0260_browser_updater.py .
           python3 tools/effectcraft/render_wheel_ec_logo.py .
           python3 tools/effectcraft/patch_v0260_android2.py .
+          python3 tools/effectcraft/patch_back_minimize.py .
           test -s source/effectcraft/crates/ui-egui/src/stylus_wheel.rs
           grep -Fq 'include_bytes!("stylus_wheel_ec.rgba")' source/effectcraft/crates/ui-egui/src/stylus_wheel.rs
           python3 - <<'PY'
@@ -230,7 +235,7 @@ jobs:
           # cargo-apk2 already produced an aligned, signed release APK. Do not run
           # zipalign after signing: zipalign rewrites the ZIP and invalidates APK
           # Signature Scheme v2/v3. Keep the builder's signed artifact intact.
-          OPT_APK="candidate/EffectCraft-v0.26.0-android.4-ARM64-TEST.apk"
+          OPT_APK="candidate/EffectCraft-v0.26.0-android.5-ARM64-TEST.apk"
           # Recompress only existing DEFLATE entries, keep STORED entries stored, and preserve all app payload bytes.
           python3 tools/effectcraft/optimize_v0260_apk.py "$APK" "$RUNNER_TEMP/repacked.apk" evidence/apk-size.json
           SDK="$ANDROID_HOME/build-tools/35.0.0"
@@ -256,17 +261,17 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import zipfile
-          apk=Path("candidate/EffectCraft-v0.26.0-android.4-ARM64-TEST.apk")
+          apk=Path("candidate/EffectCraft-v0.26.0-android.5-ARM64-TEST.apk")
           with zipfile.ZipFile(apk) as z:
               assert z.testzip() is None
           print("PASS: release APK ZIP integrity; builder alignment/signature preserved")
           PY
           stat -c 'APK size: %s bytes' "$OPT_APK"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs candidate/EffectCraft-v0.26.0-android.4-ARM64-TEST.apk > candidate/signing.txt
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging candidate/EffectCraft-v0.26.0-android.4-ARM64-TEST.apk > candidate/badging.txt
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs candidate/EffectCraft-v0.26.0-android.5-ARM64-TEST.apk > candidate/signing.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging candidate/EffectCraft-v0.26.0-android.5-ARM64-TEST.apk > candidate/badging.txt
           grep -F "name='com.artcraft.effectcraft.candidate_v0260a2'" candidate/badging.txt
-          grep -F "versionName='0.26.0-android.4'" candidate/badging.txt
-          grep -F "versionCode='16870004'" candidate/badging.txt
+          grep -F "versionName='0.26.0-android.5'" candidate/badging.txt
+          grep -F "versionCode='16870005'" candidate/badging.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions "$OPT_APK" > candidate/permissions.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree "$OPT_APK" AndroidManifest.xml > candidate/manifest.txt
           if grep -E 'android.permission.(REQUEST_INSTALL_PACKAGES|INSTALL_PACKAGES|DELETE_PACKAGES|REQUEST_DELETE_PACKAGES)' candidate/permissions.txt; then
@@ -278,6 +283,16 @@ jobs:
             exit 1
           fi
           grep -F 'android.permission.INTERNET' candidate/permissions.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile
+          apk=Path("candidate/EffectCraft-v0.26.0-android.5-ARM64-TEST.apk")
+          with zipfile.ZipFile(apk) as z:
+              dex=b"".join(z.read(n) for n in z.namelist() if n.endswith(".dex"))
+          for marker in (b"moveTaskToBack", b"registerOnBackInvokedCallback", b"unregisterOnBackInvokedCallback", b"ecBackgroundTask"):
+              assert marker in dex, ("missing compiled back gesture marker", marker)
+          print("PASS: compiled Android back-to-background bridge present")
+          PY
           # Default apksigner verification starts at manifest minSdk 28 and can
           # report v2=false even when the v2 block is valid. Verify each scheme
           # independently, and retain the ordinary supported-range report.
@@ -291,7 +306,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import zipfile
-          apk=Path("candidate/EffectCraft-v0.26.0-android.4-ARM64-TEST.apk")
+          apk=Path("candidate/EffectCraft-v0.26.0-android.5-ARM64-TEST.apk")
           with zipfile.ZipFile(apk) as z:
               assert z.testzip() is None
               names=z.namelist()
@@ -306,9 +321,9 @@ jobs:
           fi
           sha256sum candidate/*.apk > candidate/SHA256SUMS.txt
           {
-            echo "### EffectCraft v0.26.0-android.4 isolated ARM64 candidate"
+            echo "### EffectCraft v0.26.0-android.5 isolated ARM64 candidate"
             echo "Package: com.artcraft.effectcraft.candidate_v0260a2"
-            echo "Version: 0.26.0-android.4 (explicit isolated test versionCode 16870004)"
+            echo "Version: 0.26.0-android.5 (explicit isolated test versionCode 16870005)"
             echo "Temporary builder signing only. No production key, tag, release, or publication."
             cat candidate/SHA256SUMS.txt
             grep '^package:' candidate/badging.txt
@@ -321,14 +336,26 @@ jobs:
         run: |
           set -euo pipefail
           cargo install cargo-audit --locked
-          cargo audit --file candidate/upstream-dependencies.lock --json > evidence/rustsec-audit.json
+          # Preserve the audit's failure status while printing concise, actionable findings.
+          audit_status=0
+          cargo audit --file candidate/upstream-dependencies.lock --json > evidence/rustsec-audit.json || audit_status=$?
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          data=json.loads(Path("evidence/rustsec-audit.json").read_text())
+          for item in data.get("vulnerabilities", {}).get("list", []):
+              a=item.get("advisory", {}); p=item.get("package", {})
+              print(f"RustSec: {a.get('id')} {p.get('name')} {p.get('version')} {a.get('title')} patched={item.get('versions',{}).get('patched',[])}")
+          print("RustSec vulnerability count:",data.get("vulnerabilities", {}).get("count"))
+          PY
+          exit "$audit_status"
 
       - name: Record all ten golden-rule assessments and enforce handoff gate
         shell: bash
         run: |
           set -euo pipefail
           python3 tools/effectcraft/golden_v0260_evidence.py "$GITHUB_SHA"
-          APK=candidate/EffectCraft-v0.26.0-android.4-ARM64-TEST.apk
+          APK=candidate/EffectCraft-v0.26.0-android.5-ARM64-TEST.apk
           DIGEST="$(sha256sum "$APK" | cut -d' ' -f1)"
           python3 tools/golden_pretest_gate.py evidence/golden-pretest-evidence.json "$APK" --app effectcraft --source "$GITHUB_SHA" --sha256 "$DIGEST"
           cp evidence/golden-pretest-evidence.json candidate/
@@ -337,7 +364,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: EffectCraft-v0.26.0-android.4-INTERNAL-GOLDEN-AUDIT
+          name: EffectCraft-v0.26.0-android.5-INTERNAL-GOLDEN-AUDIT
           path: |
             evidence/
             candidate/branding-verification.json
@@ -354,7 +381,7 @@ jobs:
       - name: Upload gated isolated test APK (not a release)
         uses: actions/upload-artifact@v4
         with:
-          name: EffectCraft-v0.26.0-android.4-ARM64-ISOLATED-TEST
+          name: EffectCraft-v0.26.0-android.5-ARM64-ISOLATED-TEST
           path: candidate/
           retention-days: 14
           if-no-files-found: error

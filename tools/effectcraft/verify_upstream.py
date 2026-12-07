@@ -15,12 +15,12 @@ expected = {
     "official_tag": "v0.26.0",
     "official_commit": "c9339144c4ed1c5fc58292273b1c2c81c6116b58",
     "official_release_url": "https://github.com/storytold/effectcraft/releases/tag/v0.26.0",
-    "android_revision": 4,
-    "android_version_name": "0.26.0-android.4",
-    "candidate_apk_name": "EffectCraft-v0.26.0-android.4-ARM64-TEST.apk",
+    "android_revision": 5,
+    "android_version_name": "0.26.0-android.5",
+    "candidate_apk_name": "EffectCraft-v0.26.0-android.5-ARM64-TEST.apk",
     "expected_abi": "arm64-v8a",
     "proposed_package": "com.artcraft.effectcraft.candidate_v0260a2",
-    "version_code": 16870004,
+    "version_code": 16870005,
     "signing_certificate_sha256": None,
     "permanent_signing_ready": False,
     "public_release_enabled": False,
@@ -29,5 +29,5 @@ expected = {
 }
 for key, value in expected.items():
     assert lock.get(key) == value, (key, lock.get(key), value)
-print("PASS: immutable EffectCraft v0.26.0 lock and 0.26.0-android.4 test metadata")
+print("PASS: immutable EffectCraft v0.26.0 lock and 0.26.0-android.5 test metadata")
 print("HOLD: permanent signing and public release remain disabled.")

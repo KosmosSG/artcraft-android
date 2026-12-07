@@ -92,12 +92,15 @@ fn fresh_pdfcraft_runtime_bootstrap_pointer_feed() {
         for pressed in [true, false] {
             let mut input = egui::RawInput::default();
             input.events = vec![egui::Event::PointerMoved(p), fresh_primary(p, pressed)];
-            let _ = ctx.run_ui(input, |ui| {
+            let mut output = ctx.run_ui(input, |ui| {
                 saw_egui_press |= ui.ctx().input(|i| i.pointer.primary_pressed());
                 let frame = craft::ui::runtime::pointer::frame(ui.ctx());
                 saw_framework_press |= frame.press.is_some();
                 saw_framework_release |= frame.release.is_some();
             });
+            // This test observes input only; there is deliberately no painter.
+            // Explicitly discard rendering deltas as required by egui 0.37.
+            output.textures_delta.clear();
         }
         assert!(saw_egui_press, "egui received primary press regardless of runtime install");
         assert_eq!(saw_framework_press, installed, "framework press depends on bootstrap");

@@ -59,11 +59,52 @@ fn with_activity<R: Default>(f: impl FnOnce(&mut jni::JNIEnv<'_>, &JObject<'_>)
     }
 }
 
-pub fn check_updates() {
-    with_activity::<()>(|env, activity| {
-        env.call_method(&activity, "cadCheckUpdates", "()V", &[])?;
-        Ok(())
-    });
+// Registered by the actual Java Activity, rather than assuming ndk_context
+// contains a usable Activity object on every Android implementation.
+static UPDATE_ACTIVITY: std::sync::Mutex<Option<(JavaVM, jni::objects::GlobalRef)>> =
+    std::sync::Mutex::new(None);
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_artcraft_cadcraft_candidatev0210a1_CadCraftActivity_cadRegisterUpdaterNative(
+    env: jni::JNIEnv<'_>, activity: JObject<'_>,
+) {
+    if let (Ok(vm), Ok(reference)) = (env.get_java_vm(), env.new_global_ref(&activity)) {
+        if let Ok(mut slot) = UPDATE_ACTIVITY.lock() {
+            *slot = Some((vm, reference));
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_artcraft_cadcraft_candidatev0210a1_CadCraftActivity_cadUnregisterUpdaterNative(
+    env: jni::JNIEnv<'_>, activity: JObject<'_>,
+) {
+    if let Ok(mut slot) = UPDATE_ACTIVITY.lock() {
+        if slot.as_ref().is_some_and(|(_, reference)|
+            env.is_same_object(reference.as_obj(), &activity).unwrap_or(false)) {
+            *slot = None;
+        }
+    }
+}
+
+pub fn check_updates() -> bool {
+    if let Ok(slot) = UPDATE_ACTIVITY.lock() {
+        if let Some((vm, activity)) = slot.as_ref() {
+            if let Ok(mut env) = vm.attach_current_thread() {
+                let called = env.call_method(activity.as_obj(), "cadCheckUpdates", "()V", &[]).is_ok();
+                if env.exception_check().unwrap_or(false) {
+                    let _ = env.exception_clear();
+                } else if called {
+                    return true;
+                }
+            }
+        }
+    }
+    // Legacy route, with an explicit result so the UI never fails silently.
+    with_activity::<bool>(|env, activity| {
+        env.call_method(activity, "cadCheckUpdates", "()V", &[])?;
+        Ok(true)
+    })
 }
 
 pub fn show_pen_diagnostics() {

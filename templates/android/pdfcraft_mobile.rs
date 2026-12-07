@@ -11,6 +11,10 @@ pub struct Mobile {
     app: AndroidApp,
     wheel: crate::pdfcraft_stylus_wheel::Wheel,
     wheel_scan: std::time::Instant,
+    wheel_native_signals: u64,
+    wheel_java_signals: u64,
+    wheel_blocked_signals: u64,
+    wheel_last_signal: &'static str,
     renderer: String,
     panel_open: bool,
     fonts_open: bool,
@@ -58,6 +62,7 @@ impl Mobile {
     pub fn new(app: AndroidApp) -> Self {
         let mut mobile = Self {
             wheel: crate::pdfcraft_stylus_wheel::Wheel::new(false), wheel_scan: std::time::Instant::now(),
+            wheel_native_signals: 0, wheel_java_signals: 0, wheel_blocked_signals: 0, wheel_last_signal: "No validated pen button received",
             app, renderer: "Renderer not initialized".into(), panel_open: false, fonts_open: false, gpu_details_open: false,
             trackpad_details_open: false, performance_enabled: false,
             perf_last_frame: None, perf_frame_count: 0, perf_mean_ms: 0.0,
@@ -194,13 +199,20 @@ impl Mobile {
             ctx.request_repaint_after(std::time::Duration::from_millis(45));
         }
         self.wheel.set_pen_hover(if focused { self.pen_hover(ctx) } else { None });
-        let blocked = blocked || self.panel_open || self.fonts_open || self.updates_open || self.about_open;
+        let blocked = blocked || !focused || self.panel_open || self.fonts_open || self.updates_open || self.about_open || self.wheel.is_customizing();
+        // Count only validated pen-button signals, never general keyboard input.
         for code in android_activity::pdf_stylus_native_take() {
-            if !blocked { self.wheel.signal(if code == 19 { "D" } else { "S" }, ctx); }
+            self.wheel_native_signals += 1;
+            if blocked { self.wheel_blocked_signals += 1; self.wheel_last_signal = "Native signal blocked by UI/focus gate"; }
+            else { self.wheel_last_signal = "Native signal forwarded to wheel"; self.wheel.signal(if code == 19 { "D" } else { "S" }, ctx); }
         }
         for _ in 0..12 {
             match self.pdf_stylus_poll() {
-                Ok(Some(signal)) => if !blocked { self.wheel.signal(&signal, ctx); },
+                Ok(Some(signal)) => {
+                    self.wheel_java_signals += 1;
+                    if blocked { self.wheel_blocked_signals += 1; self.wheel_last_signal = "Java signal blocked by UI/focus gate"; }
+                    else { self.wheel_last_signal = "Java signal forwarded to wheel"; self.wheel.signal(&signal, ctx); }
+                },
                 _ => break,
             }
         }
@@ -880,6 +892,12 @@ impl Mobile {
                     self.raw_pointer_moves, self.raw_pointer_buttons, self.raw_touch_events,
                     self.raw_key_events, self.raw_wheel_events));
                 ui.monospace(format!("Last egui event: {}", self.raw_last_event));
+                ui.separator();
+                ui.heading("Stylus wheel trigger diagnostics");
+                ui.label(format!("Wheel enabled: {}; pen hover: {}; validated native signals: {}; Java signals: {}; blocked: {}",
+                    self.wheel.enabled, self.pen_hover(ctx).is_some(), self.wheel_native_signals, self.wheel_java_signals, self.wheel_blocked_signals));
+                ui.label(self.wheel_last_signal);
+                ui.small("Close diagnostics before testing the pen button; reopen to read these session counters.");
                 ui.separator();
                 ui.heading("Trackpad / performance diagnostics");
                 if ui.checkbox(&mut self.performance_enabled, "Enable performance measurements").changed() {

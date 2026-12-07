@@ -15,7 +15,8 @@ const FEEDBACK_FADE: Duration = Duration::from_millis(500);
 const WAIT: Duration = Duration::from_millis(400);
 // All actions below map to existing PDFCraft tools or commands.
 const LABELS: [&str; 12] = ["Select", "Hand", "Ink", "Highlight", "Text", "Eraser", "Undo", "Redo", "Eraser", "Note", "Rectangle", "Zoom"];
-const ICONS: [&str; 12] = ["mouse-pointer", "hand", "pencil", "highlighter", "type", "eraser", "undo-2", "redo-2", "eraser", "message-square-plus", "square", "zoom-in"];
+// Use catalogue IDs, not Lucide filenames. App-specific registered icons retain their names.
+const ICONS: [&str; 12] = ["mouse_pointer_2", "hand", "pencil", "highlighter", "type", "eraser", "undo", "redo", "eraser", "message-square-plus", "square", "zoom_in"];
 const COMMANDS: [&str; 12] = ["view.select_tool", "view.hand_tool", "comment.ink", "comment.highlight", "edit.text", "comment.eraser", "edit.undo", "edit.redo", "comment.eraser", "comment.note", "comment.square", "view.marquee_zoom"];
 const DEFAULT_LAYOUT: [usize; 8] = [0, 1, 2, 3, 4, 5, 6, 7];
 const POSITIONS: [&str; 8] = ["Upper right", "Right", "Lower right", "Bottom", "Lower left", "Left", "Upper left", "Top"];
@@ -128,6 +129,7 @@ impl Wheel {
     /// Read a bounded list of tool indices; malformed or outdated preferences
     /// leave the default layout intact. Never deserialize unchecked action strings.
     pub fn is_visible(&self) -> bool { self.open || self.customize_open }
+    pub fn is_customizing(&self) -> bool { self.customize_open }
     pub fn set_pen_hover(&mut self, position: Option<Pos2>) { self.pen_hover = position; self.hover = position; }
     fn display_scale(&self, rect: egui::Rect) -> f32 {
         (self.size_percent / 100.0).min(((rect.width().min(rect.height()) - 20.0) / SIZE).max(0.2))
@@ -277,6 +279,7 @@ impl Wheel {
                 .default_width(340.0)
                 .show(&ctx, |ui| {
                     ui.label("Style: Default  •  8 segments");
+                    ui.label(if self.enabled { "Button trigger: ON (close this dialog to use it)" } else { "Button trigger: OFF (enable in Pc > Stylus Wheel)" });
                     ui.label("Choose a tool for each position. Existing selections swap positions.");
                     ui.separator();
                     // Frame the whole assignment section and give each slot its
@@ -559,6 +562,26 @@ mod tests {
         wheel.set_layout_string("7,6,5,4,3,2,1,0");wheel.action=Some(0);
         assert_eq!(wheel.take_action(),Some("edit.redo"));
         wheel.signal("D",&ctx);assert_eq!(wheel.take_action(),Some("comment.eraser"));
+    }
+    #[test]
+    fn physical_button_signal_opens_after_delay_and_respects_block() {
+        let ctx = Context::default();
+        let mut wheel = Wheel::new(true);
+        let p = pos2(300.0, 300.0);
+        wheel.set_pen_hover(Some(p));
+        wheel.signal("S", &ctx);
+        assert!(wheel.single_wait.is_some());
+        wheel.single_wait = Some((Instant::now() - WAIT, Some(p)));
+        let mut raw = RawInput::default();
+        wheel.capture(&ctx, &mut raw, false);
+        assert!(wheel.open, "accepted single signal opens the wheel after its delay");
+        wheel.capture(&ctx, &mut raw, true);
+        assert!(!wheel.open, "modal or text editing must close the wheel");
+        assert!(wheel.take_action().is_none());
+        let mut off = Wheel::new(false);
+        off.set_pen_hover(Some(p));
+        off.signal("S", &ctx);
+        assert!(off.single_wait.is_none(), "opt-out remains respected");
     }
     #[test] fn wheel_contact_never_reaches_document() {
         let ctx=Context::default();let mut wheel=Wheel::new(true);

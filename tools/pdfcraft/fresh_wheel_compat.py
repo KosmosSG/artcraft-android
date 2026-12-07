@@ -18,6 +18,16 @@ pub fn android_wheel_icon(ui: &egui::Ui, painter: &egui::Painter, rect: egui::Re
     let icon = IconSpec::svg(craft::behavior::IconId::new(name)).data_color(DataColor::new(color));
     draw.icon(rect, &icon);
 }
+
+// Restore the published gate semantics: keyboard focus on a non-text widget
+// must not suppress a physical pen button. Keep actual modal/text/popup gates.
+#[cfg(not(target_arch = "wasm32"))]
+impl crate::PdfCraftApp {
+    pub fn android_wheel_input_blocked(&self, ctx: &egui::Context) -> bool {
+        self.active_ids().is_none() || crate::menus::gated(self)
+            || crate::menus::text_editing(ctx) || egui::Popup::is_any_open(ctx)
+    }
+}
 '''
 if "PDFCRAFT_ANDROID_WHEEL_ICON_API" in text:
     assert helper in text, "partial wheel icon adapter"

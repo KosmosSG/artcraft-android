@@ -84,11 +84,14 @@ with tempfile.TemporaryDirectory() as folder:
     native = (android / 'src/lib.rs').read_text()
     # PDFCraft v0.23.2 pins the storytold egui fork at 0.37.0; guard the public APIs
     # used by the generated Android shell and stylus wheel against API drift.
-    assert 'ctx.egui_wants_keyboard_input()' in native
+    assert 'self.inner.android_wheel_input_blocked(ctx)' in native
+    assert 'ctx.egui_wants_keyboard_input()' not in native
     assert 'ctx.wants_keyboard_input()' not in native
     wheel_template = (root / 'templates/android/pdfcraft_stylus_wheel.rs').read_text()
     assert 'ctx.global_style().visuals.clone()' in wheel_template
     assert 'ctx.style().visuals.clone()' not in wheel_template
+    assert '"mouse_pointer_2"' in wheel_template and '"undo", "redo"' in wheel_template and '"zoom_in"' in wheel_template
+    assert '"mouse-pointer"' not in wheel_template and '"undo-2"' not in wheel_template and '"redo-2"' not in wheel_template and '"zoom-in"' not in wheel_template
     assert 'modifiers: AndroidModifiers' in native
     assert 'mod pdfcraft_ocr;' in native
     assert 'fn finish_pdfcraft_android_activity(' in native

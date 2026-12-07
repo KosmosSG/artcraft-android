@@ -124,3 +124,33 @@ fn fresh_pdfcraft_batched_native_touch_tap() {
     h.steps(4);
     fresh_assert_one_open(&h);
 }
+
+#[test]
+fn fresh_pdfcraft_wheel_catalogue_resolves_all_slots() {
+    let mut h = harness(&[1]);
+    h.steps(4);
+    for name in ["mouse_pointer_2", "hand", "pencil", "highlighter", "type", "eraser", "undo", "redo", "eraser", "message-square-plus", "square", "zoom_in"] {
+        assert!(craft::ui::primitives::has_icon(&craft::behavior::IconId::new(name)), "missing wheel icon: {name}");
+    }
+}
+
+#[test]
+fn fresh_pdfcraft_wheel_gate_allows_nontext_focus_and_blocks_modal() {
+    let mut h = harness(&[1]);
+    h.steps(4);
+    let ctx = h.ctx.clone();
+    assert!(h.state().active_ids().is_some());
+    assert!(!h.state().android_wheel_input_blocked(&ctx), "active document should allow the wheel");
+    let focus = egui::Id::new("pdfcraft-fresh-nontext-focus");
+    ctx.memory_mut(|m| m.request_focus(focus));
+    assert!(ctx.egui_wants_keyboard_input(), "ordinary focus reproduced the old false-positive gate");
+    assert!(!ctx.text_edit_focused());
+    assert!(!h.state().android_wheel_input_blocked(&ctx), "ordinary widget focus must not block the pen");
+    ctx.memory_mut(|m| m.surrender_focus(focus));
+    assert!(h.execute("app.preferences"));
+    h.steps(2);
+    assert!(h.state().android_wheel_input_blocked(&ctx), "preferences modal must still block the pen");
+    let mut home = harness(&[]);
+    home.steps(2);
+    assert!(home.state().android_wheel_input_blocked(&home.ctx), "no document must block the wheel");
+}

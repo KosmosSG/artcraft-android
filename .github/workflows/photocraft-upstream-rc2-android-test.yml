@@ -1,12 +1,9 @@
-name: PhotoCraft upstream RC2 Android test
+name: PhotoCraft official v0.24.2 Android.1 isolated test
 
 on:
   push:
     branches:
-      - integration/photocraft-upstream-20261127
-  pull_request:
-    branches:
-      - photocraft-upstream-base-20261127
+      - integration/photocraft-v0242-android1-20261207
   workflow_dispatch:
 
 permissions:
@@ -19,14 +16,16 @@ jobs:
     env:
       ARTCRAFT_TARGET_SDK: "35"
       ARTCRAFT_BUILD_TOOLS_VERSION: "35.0.0"
-      UPSTREAM_TAG: "v0.24.0-rc.2"
-      UPSTREAM_SHA: "9e518a5c55e52028869cc6d91b0555d5e7ddafae"
-      TEST_PACKAGE: "com.artcraft.photocraft.test"
+      UPSTREAM_TAG: "v0.24.2"
+      UPSTREAM_SHA: "bdc42775ff6d07b65929c3e9bd56efa6c64fc5dc"
+      TEST_PACKAGE: "com.artcraft.photocraft.candidate_v0242a1"
+      CANDIDATE_VERSION: "0.24.2-android.1"
     steps:
       - name: Checkout protected integration branch
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Check protected baseline
         shell: bash
@@ -34,6 +33,7 @@ jobs:
           set -euo pipefail
           BASELINE="$(git rev-list -n 1 photocraft-v0.23.1-android.5)"
           test "$BASELINE" = "36cace94c2fb589cae68a614eef6d8e98a4230c4"
+          git merge-base --is-ancestor "$BASELINE" HEAD
           echo "Protected baseline: $BASELINE"
 
       - name: Check out exact Storytold upstream
@@ -49,6 +49,7 @@ jobs:
           python3 - <<'PY'
           import pathlib, tomllib
           data = tomllib.loads(pathlib.Path("source/photocraft/Cargo.toml").read_text())
+          assert data["workspace"]["package"]["version"] == "0.24.2"
           print(data["workspace"]["package"]["version"])
           PY
 
@@ -62,26 +63,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # The upstream RC tag is authoritative for the candidate APK version. Some upstream
-          # release tags retain the previous workspace package version, so align the workspace
-          # package metadata before invoking the builder (the protected baseline is never changed).
+          # Keep the exact upstream workspace version; stage only the Android adapter metadata.
           APP_VERSION="${UPSTREAM_TAG#v}"
-          python3 - "$APP_VERSION" <<'PY'
-          import pathlib, re, sys
-          path = pathlib.Path("source/photocraft/Cargo.toml")
-          text = path.read_text()
-          version = sys.argv[1]
-          pattern = r'(?ms)(^\[workspace\.package\]\s*.*?^version\s*=\s*)["\'][^"\']+["\']'
-          updated, count = re.subn(pattern, lambda m: m.group(1) + '"' + version + '"', text, count=1)
-          if count != 1:
-              raise SystemExit("Could not safely update [workspace.package].version")
-          path.write_text(updated)
-          print(f"Candidate workspace package version: {version}")
-          PY
           # The custom adapter owns its Android manifest, so the generic builder's
           # -packagename option cannot override it. Change only this disposable CI checkout;
           # keep the Java Activity's original fully-qualified class name.
-          python3 - "$TEST_PACKAGE" <<'PY'
+          python3 - "$TEST_PACKAGE" "$CANDIDATE_VERSION" <<'PY'
           import pathlib, re, sys
           path = pathlib.Path("adapters/photocraft/Cargo.toml")
           text = path.read_text()
@@ -92,6 +79,12 @@ jobs:
           text, count = re.subn(r'(?m)^name = "[.]PhotoCraftActivity"$', lambda _: 'name = "com.artcraft.photocraft.PhotoCraftActivity"', text, count=1)
           if count != 1:
               raise SystemExit("Could not safely make the PhotoCraft Activity class fully qualified")
+          text, count = re.subn(r"(?m)^version\.workspace = true$", lambda _: f'version = "{sys.argv[2]}"', text, count=1)
+          if count != 1:
+              raise SystemExit("Could not set isolated Android version")
+          if text.count('label = "PhotoCraft"') != 2:
+              raise SystemExit("Unexpected launcher labels")
+          text = text.replace('label = "PhotoCraft"', 'label = "PhotoCraft 0.24.2 Test"')
           path.write_text(text)
           print(f"Isolated test application ID: {package}")
           PY
@@ -115,22 +108,22 @@ jobs:
           echo "EXPECTED_CERT=$EXPECTED_CERT" >> "$GITHUB_ENV"
 
           echo "Upstream release tag: $UPSTREAM_TAG"
-          echo "APK versionName from upstream release tag: $APP_VERSION"
+          echo "APK candidate versionName: $CANDIDATE_VERSION"
           echo "APP_VERSION=$APP_VERSION" >> "$GITHUB_ENV"
           bash build.sh -photocraft
           APK="output/photocraft-$APP_VERSION.apk"
           test -s "$APK"
           mkdir -p verified
-          cp "$APK" "verified/PhotoCraft-v0.24.0-rc.2-android-test-ARM64-TEMP-SIGNED.apk"
+          cp "$APK" "verified/PhotoCraft-v0.24.2-android.1-ARM64-TEMP-SIGNED.apk"
 
       - name: Verify test APK
         shell: bash
         run: |
           set -euo pipefail
-          APK="verified/PhotoCraft-v0.24.0-rc.2-android-test-ARM64-TEMP-SIGNED.apk"
+          APK="verified/PhotoCraft-v0.24.2-android.1-ARM64-TEMP-SIGNED.apk"
           AAPT="$ANDROID_HOME/build-tools/$ARTCRAFT_BUILD_TOOLS_VERSION/aapt"
           "$AAPT" dump badging "$APK" | grep -Fq "name='$TEST_PACKAGE'"
-          "$AAPT" dump badging "$APK" | grep -Fq "versionName='$APP_VERSION'"
+          "$AAPT" dump badging "$APK" | grep -Fq "versionName='$CANDIDATE_VERSION'"
           unzip -l "$APK" | grep -Fq "lib/arm64-v8a/"
           if unzip -l "$APK" | grep -Eq "lib/(armeabi-v7a|x86|x86_64)/"; then
             echo "Unexpected non-ARM64 native library found in test APK." >&2
@@ -142,11 +135,24 @@ jobs:
           test -n "$ACTUAL_CERT"
           test "$ACTUAL_CERT" = "$EXPECTED_CERT"
           echo "Verified disposable CI signing certificate: $ACTUAL_CERT"
+          test "$ACTUAL_CERT" != "edda8ab30390e383e10450193b8ae5864312a6ff80e9d6c7f3437816524e6936"
+          unzip -tq "$APK"
           sha256sum "$APK" | tee verified/SHA256SUMS.txt
+          printf "upstream=%s\ncommit=%s\nbaseline=%s\n" "$UPSTREAM_SHA" "$GITHUB_SHA" "36cace94c2fb589cae68a614eef6d8e98a4230c4" > verified/SOURCE.txt
+          echo "Compile/identity candidate only; published overlay features and device input are not verified." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload verified test APK
         uses: actions/upload-artifact@v4
         with:
-          name: PhotoCraft-v0.24.0-rc.2-android-test-ARM64-TEMP-SIGNED
+          name: PhotoCraft-v0.24.2-android.1-ARM64-TEMP-SIGNED
           path: verified/*
           if-no-files-found: error
+
+      - name: Retain build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PhotoCraft-v0242-android1-build-diagnostics
+          path: logs/
+          if-no-files-found: warn
+          retention-days: 7

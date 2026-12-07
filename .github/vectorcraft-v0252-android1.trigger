@@ -1,1 +1,1 @@
-2026-12-07: retry E0599; upstream mouse-motion repaint API and held mouse button lifecycle, compiled tests retained
+2026-12-08: Back gesture move task to background; verify packaged handler; capture ARM64 build failure diagnostics; test only.

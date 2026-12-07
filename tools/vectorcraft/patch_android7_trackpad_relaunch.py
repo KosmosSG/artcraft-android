@@ -66,6 +66,12 @@ def patch(root: Path) -> None:
     if "trackpad_pinch_needs_anchor" not in canvas:
         raise ValueError("Android.7 required Android.5 canvas pinch guard missing")
 
+    patch_startup(root)
+    print("PASS: Android.7 canvas-only trackpad X/Y natural pan, separate menu/touch/pinch, bounded startup probe, main-thread ANR diagnostics")
+
+
+def patch_startup(root: Path) -> None:
+    """Install the Activity startup and heartbeat changes independently of canvas routing."""
     java=root/"adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java"
     j=java.read_text()
     # Report the worst main-looper callback delay after an ANR recovery.
@@ -139,7 +145,6 @@ def patch(root: Path) -> None:
         if must not in j:
             raise ValueError(f"Android.7 Java guard missing {must}")
     java.write_text(j)
-    print("PASS: Android.7 canvas-only trackpad X/Y natural pan, separate menu/touch/pinch, bounded startup probe, main-thread ANR diagnostics")
 
 
 if __name__=="__main__":

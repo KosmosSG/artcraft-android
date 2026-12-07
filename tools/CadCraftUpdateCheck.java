@@ -40,7 +40,7 @@ import java.util.regex.Pattern;
 public final class UpdateCheck {
     private static final String RELEASES =
         "https://api.github.com/repos/KosmosSG/artcraft-android/releases?per_page=100";
-    private static final String CURRENT = "cadcraft-v0.19.0-android.15";
+    private static final String CURRENT = "cadcraft-0.21.0-android.1";
     private static final Pattern CAD_TAG = Pattern.compile(
         "^cadcraft-v([0-9]+)\\.([0-9]+)\\.([0-9]+)-android\\.([0-9]+)$",
         Pattern.CASE_INSENSITIVE);
@@ -171,7 +171,7 @@ public final class UpdateCheck {
     }
 
     private static void offerDownload(Activity activity, Release release) {
-        final boolean isTest = activity.getPackageName().endsWith(".test");
+        final boolean isTest = !activity.getPackageName().equals("com.artcraft.cadcraft");
         String note = "Published version: " + release.tag + "\n" +
             "Official source: KosmosSG/artcraft-android\n\n" +
             "Download the APK inside CADCraft, then confirm installation in Android.";

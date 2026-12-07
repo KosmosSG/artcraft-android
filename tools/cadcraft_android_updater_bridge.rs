@@ -127,7 +127,7 @@ static PEN_DIRECT: std::sync::atomic::AtomicI32 =
     std::sync::atomic::AtomicI32::new(0);
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_artcraft_cadcraft_test_CadCraftActivity_cadWheelButtonNative(
+pub extern "system" fn Java_com_artcraft_cadcraft_candidatev0210a1_CadCraftActivity_cadWheelButtonNative(
     _env: jni::JNIEnv<'_>,
     _activity: JObject<'_>,
     code: jni::sys::jint,
@@ -151,7 +151,7 @@ static PEN_HOVER: std::sync::Mutex<Option<(f32, f32)>> =
     std::sync::Mutex::new(None);
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_artcraft_cadcraft_test_CadCraftActivity_cadStylusHoverNative(
+pub extern "system" fn Java_com_artcraft_cadcraft_candidatev0210a1_CadCraftActivity_cadStylusHoverNative(
     _env: jni::JNIEnv<'_>,
     _activity: JObject<'_>,
     x: jni::sys::jfloat,

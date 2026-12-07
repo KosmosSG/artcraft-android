@@ -71,7 +71,14 @@ def patch(root: Path) -> None:
         "canvas zoom gate",
     )
     canvas.write_text(source)
+    patch_menu(root)
+    assert "trackpad_pinch_needs_anchor" in source
+    assert "gesture_on_canvas" in source
+    print("PASS: Android.5 hoverless first pinch fallback, natural menu trackpad direction, quit unchanged")
 
+
+def patch_menu(root: Path) -> None:
+    """Apply only the existing popup correction; no legacy canvas file required."""
     # AXIS_GESTURE_SCROLL_Y_DISTANCE is a viewport scroll distance; egui
     # MouseWheel::delta is content motion. Reverse vertical *popup* wheel
     # steps to make fingers UP reveal later items; fingers DOWN earlier ones.
@@ -111,10 +118,7 @@ def patch(root: Path) -> None:
     )
     adapter.write_text(rust)
     assert "self.menu_scroll.apply(ctx, raw);" not in rust, "double popup scroll integrator"
-    assert "trackpad_pinch_needs_anchor" in source
-    assert "gesture_on_canvas" in source
     assert "vc_quit_after_native" in rust, "preserve proven native-loop-first Ctrl+Q"
-    print("PASS: Android.5 hoverless first pinch fallback, natural menu trackpad direction, quit unchanged")
 
 
 if __name__ == "__main__":

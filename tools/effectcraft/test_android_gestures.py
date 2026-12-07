@@ -2,7 +2,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from patch_android_gestures import apply, APP_ANCHOR, VIEW_ANCHOR, PANELS_ANCHOR, MARKER
+from patch_android_gestures import apply, APP_ANCHOR, VIEW_ANCHOR, VIEW_ANCHOR_026, PANELS_ANCHOR, MARKER
 
 class TouchNavigationTests(unittest.TestCase):
     def fixture(self, root: Path):
@@ -57,3 +57,24 @@ class TouchNavigationTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "drift"):
                 apply(root)
             self.assertEqual(a.read_text(), original)
+
+    def test_v026_shared_canvas_registration_is_preserved(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            a, b, c = self.fixture(root)
+            host = VIEW_ANCHOR_026 + '\n    crate::framework::host_canvas(ui.ctx());'
+            c.write_text(c.read_text().replace(VIEW_ANCHOR, host))
+            apply(root)
+            self.assertEqual(c.read_text().count(host), 1)
+            self.assertIn('effectcraft.android.viewer.area', c.read_text())
+            self.assertIn('self.android_route_touch_navigation(ctx, raw_input)', a.read_text())
+
+    def test_v026_missing_host_registration_fails_closed(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            a, b, c = self.fixture(root)
+            c.write_text(c.read_text().replace(VIEW_ANCHOR, VIEW_ANCHOR_026))
+            before = [f.read_text() for f in (a, b, c)]
+            with self.assertRaisesRegex(RuntimeError, 'shared canvas registration drift'):
+                apply(root)
+            self.assertEqual([f.read_text() for f in (a, b, c)], before)

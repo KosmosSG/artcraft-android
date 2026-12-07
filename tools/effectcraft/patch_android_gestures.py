@@ -14,6 +14,9 @@ PANELS = "crates/ui-egui/src/panels.rs"
 
 APP_ANCHOR = "            self.feed_synthetic(raw_input);"
 VIEW_ANCHOR = '    let resp = ui.interact(area, egui::Id::unique("viewer-interact"), Sense::click_and_drag());'
+# v0.26.0 registers the canvas via the shared host framework. Keep both
+# the new response ID and host_canvas call intact; older fixtures still work.
+VIEW_ANCHOR_026 = '    let resp = ui.interact(area, crate::framework::viewer_id(), Sense::click_and_drag());'
 PANELS_ANCHOR = '''    if trackpad != was {
         ctx.data_mut(|d| d.insert_temp(id, trackpad));
     }'''
@@ -153,9 +156,17 @@ def apply(root: Path) -> None:
     data = [p.read_text(encoding="utf-8") for p in paths]
     if MARKER in "".join(data):
         raise RuntimeError("STOP: EffectCraft gesture patch already applied")
-    if (data[0].count(APP_ANCHOR) != 1 or data[2].count(VIEW_ANCHOR) != 1
+    view_matches = [anchor for anchor in (VIEW_ANCHOR, VIEW_ANCHOR_026)
+                    if data[2].count(anchor) == 1]
+    if (sum(data[2].count(anchor) for anchor in (VIEW_ANCHOR, VIEW_ANCHOR_026)) != 1
+            or len(view_matches) != 1 or data[0].count(APP_ANCHOR) != 1
             or data[3].count(PANELS_ANCHOR) != 1):
         raise RuntimeError("STOP: upstream EffectCraft viewer/raw_input_hook drift")
+    view_anchor = view_matches[0]
+    if view_anchor == VIEW_ANCHOR_026 and data[2].count(
+        VIEW_ANCHOR_026 + '\n    crate::framework::host_canvas(ui.ctx());'
+    ) != 1:
+        raise RuntimeError("STOP: upstream EffectCraft shared canvas registration drift")
     if (data[2].count('        let scroll = super::viewer_scroll(&ctx);') != 1
             or data[2].count('} else if scroll.pan != egui::Vec2::ZERO && area.contains(hp) {') != 1
             or data[2].count('app.ui.viewer.pan = [app.ui.viewer.pan[0] + scroll.pan.x, app.ui.viewer.pan[1] + scroll.pan.y];') != 1):
@@ -169,11 +180,11 @@ def apply(root: Path) -> None:
         + APP_ANCHOR, 1)
     data[1] += "\n" + TOUCH_SOURCE + "\n"
     data[2] = data[2].replace(
-        VIEW_ANCHOR,
+        view_anchor,
         '    #[cfg(target_os = "android")]\n'
         '    ui.ctx().data_mut(|d| d.insert_temp(\n'
         '        egui::Id::new("effectcraft.android.viewer.area"), area,\n'
-        '    ));\n' + VIEW_ANCHOR, 1)
+        '    ));\n' + view_anchor, 1)
     data[2] = data[2].replace(
         '        let scroll = super::viewer_scroll(&ctx);',
         '''        let scroll = super::viewer_scroll(&ctx);

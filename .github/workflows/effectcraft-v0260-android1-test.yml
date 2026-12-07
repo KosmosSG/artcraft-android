@@ -12,6 +12,8 @@ on:
       - tools/effectcraft/upstream-lock.json
       - tools/effectcraft/verify_upstream.py
       - tools/effectcraft/prepare_candidate.py
+      - tools/effectcraft/patch_android_gestures.py
+      - tools/effectcraft/test_android_gestures.py
 
 permissions:
   contents: read
@@ -53,6 +55,8 @@ jobs:
             .github/workflows/effectcraft-v0260-android1-test.yml \
             tools/effectcraft/upstream-lock.json \
             tools/effectcraft/verify_upstream.py \
+            tools/effectcraft/patch_android_gestures.py \
+            tools/effectcraft/test_android_gestures.py \
             tools/effectcraft/prepare_candidate.py | sort)"
           test "$ACTUAL" = "$EXPECTED" || {
             echo "::error::Unexpected changes outside the isolated EffectCraft integration scope"

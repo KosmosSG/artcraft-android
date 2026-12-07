@@ -102,7 +102,7 @@ class WordCraftDeviceFixes(unittest.TestCase):
         self.assertIn("ui.add_space(4.0);", menu)
         self.assertIn("egui::vec2(20.0, 20.0)", menu)
         patch = text(HERE / "patch_unsaved_dcs.py")
-        for label in ("(N)NO", "(C)Cancel", "(Y) Yes"):
+        for label in ("(N) NO", "(C) Cancel", "(Y) YES"):
             self.assertIn(label, patch)
         self.assertIn("WordsOverride::Overlay(rows)", patch)
         self.assertIn("closing.guard.scope() != craft::quit::CloseScope::Revert", patch)

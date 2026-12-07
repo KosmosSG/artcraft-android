@@ -1,4 +1,4 @@
-name: PhotoCraft v0.24.2 Android.4 - menu scroll and Back background ARM64 TEST
+name: PhotoCraft v0.24.2 Android.5 - Back manifest and menu scroll ARM64 TEST
 on:
   push:
     branches:
@@ -110,9 +110,9 @@ jobs:
           p=Path("adapters/photocraft/Cargo.toml")
           s=p.read_text()
           for a,b,n in [
-              ('package = "com.artcraft.photocraft.candidate_v0242a2"','package = "com.artcraft.photocraft.candidate_v0242a4"',1),
-              ('label = "PhotoCraft 0.24.2 Test"','label = "PhotoCraft 0.24.2 Android.4 Test"',2),
-              ('version = "0.24.2-android.2"','version = "0.24.2-android.4"',1),
+              ('package = "com.artcraft.photocraft.candidate_v0242a2"','package = "com.artcraft.photocraft.candidate_v0242a5"',1),
+              ('label = "PhotoCraft 0.24.2 Test"','label = "PhotoCraft 0.24.2 Android.5 Test"',2),
+              ('version = "0.24.2-android.2"','version = "0.24.2-android.5"',1),
           ]:
               assert s.count(a)==n,(a,s.count(a))
               s=s.replace(a,b)
@@ -202,56 +202,56 @@ jobs:
           assert "run_android_question" in (u/"dialogs/discard_ui.rs").read_text()
           print("PASS: shared menu state, native scroll fallback, UI touch ownership and approved features")
           PY
-          # System Back backgrounds the task; it never closes the editor.
-          # Apply after the published Android input overlays are reconstructed.
+          # Android system Back backgrounds this task, including OEM legacy key delivery.
           python3 - <<'PY'
           from pathlib import Path
           p=Path("adapters/photocraft/java/com/artcraft/photocraft/PhotoCraftActivity.java")
           s=p.read_text()
-          old='''    @Override public void onBackPressed() {
-              if (pcOwnsCancel) artcraftHardwareKeys.offer("111,0,1");
-              else super.onBackPressed();
-          }'''
-          # Match the reconstructed Java source exactly (not YAML indentation).
-          import textwrap
-          old=textwrap.indent(textwrap.dedent(old), "    ")
-          # The leading indentation of the old method is four spaces.
-          old='    @Override public void onBackPressed() {\n        if (pcOwnsCancel) artcraftHardwareKeys.offer("111,0,1");\n        else super.onBackPressed();\n    }'
-          new='''    private android.window.OnBackInvokedCallback pcSystemBackCallback;
-              private void pcMoveTaskToBackground() {
-                  moveTaskToBack(true);
-              }
-              @Override public void onBackPressed() {
-                  pcMoveTaskToBackground();
-              }'''
-          new='    private android.window.OnBackInvokedCallback pcSystemBackCallback;\n    private void pcMoveTaskToBackground() {\n        moveTaskToBack(true);\n    }\n    @Override public void onBackPressed() {\n        pcMoveTaskToBackground();\n    }'
-          assert s.count(old)==1, "Unexpected reconstructed Back handler"
-          s=s.replace(old,new,1)
-          anchor='        super.onCreate(savedInstanceState);'
-          assert s.count(anchor)==1
-          s=s.replace(anchor,anchor+'''
-                  if (Build.VERSION.SDK_INT >= 33) {
-                      pcSystemBackCallback = this::pcMoveTaskToBackground;
-                      getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                              android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-                              pcSystemBackCallback);
-                  }''',1)
-          assert 'void onDestroy(' not in s, "Existing lifecycle override must be reconciled"
-          anchor='    @Override public void onBackPressed() {'
-          s=s.replace(anchor,'''    @Override protected void onDestroy() {
-                  if (Build.VERSION.SDK_INT >= 33 && pcSystemBackCallback != null) {
-                      getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(pcSystemBackCallback);
-                      pcSystemBackCallback = null;
-                  }
-                  super.onDestroy();
-              }
-          '''+anchor,1)
-          assert s.count("moveTaskToBack(true);")==1
+          def once(old,new):
+              global s
+              assert s.count(old)==1,(old,s.count(old))
+              s=s.replace(old,new,1)
+          once('    @Override public void onBackPressed() {\n        if (pcOwnsCancel) artcraftHardwareKeys.offer("111,0,1");\n        else super.onBackPressed();\n    }',
+               '    private android.window.OnBackInvokedCallback pcSystemBackCallback;\n'
+               '    private void pcMoveTaskToBackground() {\n'
+               '        if (isFinishing() || isDestroyed()) return;\n'
+               '        boolean moved = moveTaskToBack(true);\n'
+               '        Log.i(TAG, "PhotoCraft system Back: task backgrounded=" + moved);\n'
+               '    }\n'
+               '    @Override public void onBackPressed() {\n'
+               '        pcMoveTaskToBackground();\n'
+               '    }\n'
+               '    @Override protected void onDestroy() {\n'
+               '        if (Build.VERSION.SDK_INT >= 33 && pcSystemBackCallback != null) {\n'
+               '            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(pcSystemBackCallback);\n'
+               '            pcSystemBackCallback = null;\n'
+               '        }\n'
+               '        super.onDestroy();\n'
+               '    }')
+          once('        super.onCreate(savedInstanceState);',
+               '        super.onCreate(savedInstanceState);\n'
+               '        if (Build.VERSION.SDK_INT >= 33) {\n'
+               '            pcSystemBackCallback = this::pcMoveTaskToBackground;\n'
+               '            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(\n'
+               '                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, pcSystemBackCallback);\n'
+               '            Log.i(TAG, "PhotoCraft system Back callback registered");\n'
+               '        }')
+          # MagicOS can deliver Back as a KeyEvent instead of the callback.
+          # Preserve physical Escape scan code 1 and all normal keyboard keys.
+          once('    public boolean dispatchKeyEvent(KeyEvent event) {',
+               '    public boolean dispatchKeyEvent(KeyEvent event) {\n'
+               '        if (event.getKeyCode() == KeyEvent.KEYCODE_BACK && event.getScanCode() != 1) {\n'
+               '            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {\n'
+               '                pcMoveTaskToBackground();\n'
+               '            }\n'
+               '            return true;\n'
+               '        }')
+          assert s.count("moveTaskToBack(true)")==1
           assert "super.onBackPressed()" not in s
-          assert "pcSetCancel(boolean owned)" in s
-          assert "KeyEvent.KEYCODE_ESCAPE" in s
+          assert "pcSetCancel(boolean owned)" in s and "KeyEvent.KEYCODE_ESCAPE" in s
+          assert s.count("void onDestroy(")==1
           p.write_text(s)
-          print("PASS: legacy Back and API 33+ system Back background task; keyboard Escape routing retained")
+          print("PASS: callback, legacy system Back key fallback, task backgrounding and physical Escape preserved")
           PY
           base64 --decode tools/photocraft_v019_pc_launcher.png.b64 > "$icon"
           echo "addd5c0eec37a85984e53981b811288cbc06ea238ed453e4381cb828b4c4e5a7  $icon" | sha256sum --check
@@ -267,13 +267,54 @@ jobs:
         with:
           toolchain: "1.100.0"
           targets: aarch64-linux-android,wasm32-unknown-unknown
-      - name: Compile Android.4 with menu scroll and Back gesture repair (TEST ONLY)
+      - name: Enable predictive Back in the actual cargo-apk2 generated manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Android.4 used these exact crate versions; cargo-apk2 has no
+          # Cargo.toml field for enableOnBackInvokedCallback in this version.
+          cargo install cargo-apk2 --version 1.5.0 --locked
+          ROOT="${CARGO_HOME:-$HOME/.cargo}/registry/src"
+          APK2="$(find "$ROOT" -mindepth 2 -maxdepth 2 -type d -name cargo-apk2-1.5.0 -print -quit)"
+          NDK2="$(find "$ROOT" -mindepth 2 -maxdepth 2 -type d -name ndk-build2-1.5.0 -print -quit)"
+          test -n "$APK2" && test -n "$NDK2"
+          mkdir -p "$RUNNER_TEMP/pc-apk2"
+          cp -a "$APK2" "$RUNNER_TEMP/pc-apk2/cargo-apk2"
+          cp -a "$NDK2" "$RUNNER_TEMP/pc-apk2/ndk-build2"
+          python3 - "$RUNNER_TEMP/pc-apk2" <<'PY'
+          import pathlib, sys, tomllib
+          root=pathlib.Path(sys.argv[1])
+          manifest=root/"ndk-build2/src/manifest.rs"
+          s=manifest.read_text()
+          old='        quick_xml::se::to_writer(&mut buf, &self).map_err(NdkError::Serialize)?;'
+          assert s.count(old)==1,"Unexpected ndk-build2 1.5.0 serializer"
+          new=old+'''
+                  // PhotoCraft test candidate only. Keep every other manifest
+                  // attribute and all generated intent filters untouched.
+                  if self.package == "com.artcraft.photocraft.candidate_v0242a5" {
+                      assert!(buf.matches("<application").count() == 1);
+                      assert!(!buf.contains("android:enableOnBackInvokedCallback="));
+                      buf = buf.replacen("<application",
+                          "<application android:enableOnBackInvokedCallback=\\"true\\"", 1);
+                  }'''
+          manifest.write_text(s.replace(old,new,1))
+          p=root/"cargo-apk2/Cargo.toml"
+          s=p.read_text()
+          assert "patch" not in tomllib.loads(s)
+          s+='\n[patch.crates-io]\nndk-build2 = { path = "../ndk-build2" }\n'
+          tomllib.loads(s)
+          p.write_text(s)
+          print("PASS: exact cargo-apk2 1.5.0 serializer patched for isolated PhotoCraft package")
+          PY
+          cargo install --path "$RUNNER_TEMP/pc-apk2/cargo-apk2" --offline --force
+          cargo apk2 --version
+      - name: Compile Android.5 with verified Back manifest and menu scroll fix (TEST ONLY)
         shell: bash
         run: |
           set -euo pipefail
           export ARTCRAFT_TARGET_SDK=35 ARTCRAFT_BUILD_TOOLS_VERSION=35.0.0
           export CARGO_BUILD_JOBS=2 CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_STRIP=symbols
-          export PHOTOCRAFT_OVERRIDE_VERSION=0.24.2-android.4
+          export PHOTOCRAFT_OVERRIDE_VERSION=0.24.2-android.5
           mkdir -p keys
           test ! -e keys/artcraft-builder.jks
           python3 - <<'PY' > keys/.keystore-password
@@ -289,17 +330,28 @@ jobs:
           bash build.sh -photocraft
           test -s output/photocraft-0.24.2.apk
           mkdir -p verified
-          cp output/photocraft-0.24.2.apk verified/PhotoCraft-v0.24.2-android.4-ARM64-TEMP-SIGNED.apk
+          cp output/photocraft-0.24.2.apk verified/PhotoCraft-v0.24.2-android.5-ARM64-TEMP-SIGNED.apk
       - name: Verify test APK package, version, ABI and disposable signature
         shell: bash
         run: |
           set -euo pipefail
-          APK=verified/PhotoCraft-v0.24.2-android.4-ARM64-TEMP-SIGNED.apk
+          APK=verified/PhotoCraft-v0.24.2-android.5-ARM64-TEMP-SIGNED.apk
           AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
           APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           "$AAPT" dump badging "$APK" | tee verified/package.txt
-          grep -Fq "name='com.artcraft.photocraft.candidate_v0242a4'" verified/package.txt
-          grep -Fq "versionName='0.24.2-android.4'" verified/package.txt
+          "$AAPT" dump xmltree "$APK" AndroidManifest.xml > verified/manifest.txt
+          grep -E 'enableOnBackInvokedCallback.*(0xffffffff|0x1|true)[[:space:]]*$' verified/manifest.txt
+          # Verify the patched Java handler is present in the actual packaged DEX.
+          python3 - "$APK" <<'PY'
+          import sys,zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              dex=b"".join(z.read(n) for n in z.namelist() if n.startswith("classes") and n.endswith(".dex"))
+              for marker in (b"pcMoveTaskToBackground", b"moveTaskToBack", b"registerOnBackInvokedCallback", b"PhotoCraft system Back: task backgrounded="):
+                  assert marker in dex,marker
+          print("PASS: packaged manifest Back opt-in and compiled Back handlers verified")
+          PY
+          grep -Fq "name='com.artcraft.photocraft.candidate_v0242a5'" verified/package.txt
+          grep -Fq "versionName='0.24.2-android.5'" verified/package.txt
           "$APKSIGNER" verify --verbose --print-certs "$APK" > verified/signer.txt
           ACTUAL_CERT="$(awk -F': ' '/Signer #1 certificate SHA-256 digest/ {print tolower($2)}' verified/signer.txt | tr -d ':')"
           test "$ACTUAL_CERT" = "$EXPECTED_CERT"
@@ -317,7 +369,7 @@ jobs:
       - name: Upload verified test APK (not production or device verified)
         uses: actions/upload-artifact@v4
         with:
-          name: PhotoCraft-v0.24.2-android.4-ARM64-TEMP-SIGNED
+          name: PhotoCraft-v0.24.2-android.5-ARM64-TEMP-SIGNED
           path: verified/
           if-no-files-found: error
           retention-days: 14
@@ -332,7 +384,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: PhotoCraft-v0242-android4-menu-scroll-back-evidence
+          name: PhotoCraft-v0242-android5-back-manifest-evidence
           path: |
             preservation-report/
             logs/photocraft*.log

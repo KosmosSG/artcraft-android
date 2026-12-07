@@ -1,0 +1,371 @@
+name: PhotoCraft v0.24.2 Android.2 - optimized original-certificate production release
+on:
+  push:
+    branches:
+      - release/photocraft-v0242-android2-optimized-20261207
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: photocraft-v0242-android2-production
+  cancel-in-progress: false
+jobs:
+  reconcile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      BASELINE: "36cace94c2fb589cae68a614eef6d8e98a4230c4"
+      OLD_UPSTREAM: "45066c48292e92229ada3459a83453439514c83d"
+      NEW_UPSTREAM: "bdc42775ff6d07b65929c3e9bd56efa6c64fc5dc"
+      OLD_WORKFLOW: ".github/workflows/photocraft-v0231-android5-optimized-production-release.yml"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Guard owner-approved release branch and exact tested parent
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/release/photocraft-v0242-android2-optimized-20261207"
+          test "$(git rev-parse HEAD^)" = "f26d76be8a31f1f2727d14377c5275fb0b0d2907"
+          test "$(git diff --name-only HEAD^ HEAD)" = ".github/workflows/photocraft-v0242-android2-optimized-production-release.yml"
+      - name: Reconstruct exact published Android.5 overlays and reconcile against v0.24.2
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p preservation-report
+          REPORT="$PWD/preservation-report"
+          OLD="$RUNNER_TEMP/photocraft-published"
+          test "$(git rev-list -n 1 photocraft-v0.23.1-android.5)" = "$BASELINE"
+          git merge-base --is-ancestor "$BASELINE" HEAD
+          git worktree add --detach "$OLD" "$BASELINE"
+          # Replay only the three non-signing source preparation stages from the
+          # exact published recipe. Never execute its build, signing or release stages.
+          python3 - "$OLD/$OLD_WORKFLOW" "$REPORT" <<'PY'
+          import pathlib, sys, textwrap
+          source = pathlib.Path(sys.argv[1]).read_text().splitlines()
+          out = pathlib.Path(sys.argv[2])
+          names = [
+              "Retarget exact upstream pin and Android version in disposable CI checkout only",
+              "Check out exact latest official v0.23.1 source without changing project history",
+              "Adapt upstream v0.23.1 UI while preserving owner Android features (runner only)",
+          ]
+          for i, name in enumerate(names):
+              start = source.index("      - name: " + name)
+              end = next(j for j in range(start + 1, len(source)) if source[j].startswith("      - name: "))
+              body = source[start:end]
+              run = body.index("        run: |")
+              script = textwrap.dedent("\n".join(body[run+1:])).strip() + "\n"
+              (out / f"replay-{i}.sh").write_text(script)
+          PY
+          (
+            cd "$OLD"
+            export UPSTREAM_TAG=v0.23.1 UPSTREAM_SHA="$OLD_UPSTREAM" PHOTOCRAFT_OVERRIDE_VERSION=0.23.1-android.5
+            for stage in 0 1 2; do
+              bash "$REPORT/replay-$stage.sh"
+            done
+            test "$(git -C source/photocraft rev-parse HEAD)" = "$OLD_UPSTREAM"
+            # Collect every Android delta, including newly generated Rust and
+            # resource files; do not reduce the feature set to a selected subset.
+            git add -A -- adapters/photocraft vendor templates lib
+            git diff --cached --binary HEAD -- adapters/photocraft vendor templates lib > "$REPORT/published-android.patch"
+            git diff --cached --name-status HEAD -- adapters/photocraft vendor templates lib > "$REPORT/published-android-files.txt"
+            git -C source/photocraft add -A
+            git -C source/photocraft diff --cached --binary HEAD > "$REPORT/published-upstream-overlay.patch"
+            git -C source/photocraft diff --cached --name-status HEAD > "$REPORT/published-upstream-files.txt"
+            test -s "$REPORT/published-android.patch"
+            test -s "$REPORT/published-upstream-overlay.patch"
+          ) 2>&1 | tee "$REPORT/reconstruction.log"
+          # Recover owner-approved artwork before checking the upstream merge.
+          icon=source/photocraft/assets/app-icon/hicolor/256x256/apps/ai.storyteller.photocraft.png
+          brand=source/photocraft/assets/app-icon/hicolor/128x128/apps/ai.storyteller.photocraft.png
+          git clone --depth 1 --branch v0.24.2 https://github.com/storytold/photocraft.git source/photocraft
+          test "$(git -C source/photocraft rev-parse HEAD)" = "$NEW_UPSTREAM"
+          git -C source/photocraft fetch --no-tags --depth=1 origin "$OLD_UPSTREAM"
+          test "$(git -C source/photocraft rev-parse FETCH_HEAD)" = "$OLD_UPSTREAM"
+          # Reconcile the Android files, then migrate the conflicting
+          # upstream UI surfaces onto the pinned v0.24.2 framework.
+          set +e
+          git apply --3way --index "$REPORT/published-android.patch" > "$REPORT/android-merge.log" 2>&1
+          android_result=$?
+          set -e
+          cat "$REPORT/android-merge.log"
+          test "$android_result" -eq 1
+          python3 tools/photocraft_v0242_preserve.py "$OLD" 2>&1 | tee "$REPORT/migration.log"
+          # Change only the approved production identity and the requested Pc submenu.
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("source/photocraft/crates/ui-egui/src/panels/brand.rs")
+          s=p.read_text()
+          block='''            ui.menu_button("Diagnostics", |ui| {
+                          action(ui, "Keyboard / IME Input Diagnostics…", 18);
+                          ui.weak("Records shortcut key names only");
+                      });
+          '''
+          # Match actual indentation from the recovered menu; leave adjacent separators intact.
+          import re
+          pattern=r'(?m)^[ \t]*ui\.menu_button\("Diagnostics", \|ui\| \{\n[ \t]*action\(ui, "Keyboard / IME Input Diagnostics…", 18\);\n[ \t]*ui\.weak\("Records shortcut key names only"\);\n[ \t]*\}\);\n'
+          s,n=re.subn(pattern,"",s)
+          assert n==1 and 'ui.menu_button("Diagnostics"' not in s, "Unexpected Diagnostics menu layout"
+          s=s.replace("ARM64 test build · disposable signing","ARM64 stable build")
+          p.write_text(s)
+          p=Path("adapters/photocraft/Cargo.toml")
+          s=p.read_text()
+          for a,b,n in [
+              ('package = "com.artcraft.photocraft.candidate_v0242a2"','package = "com.artcraft.photocraft"',1),
+              ('label = "PhotoCraft 0.24.2 Test"','label = "PhotoCraft"',2),
+          ]:
+              assert s.count(a)==n,(a,s.count(a))
+              s=s.replace(a,b)
+          p.write_text(s)
+          # Five cold-path crate size optimizations, following upstream's own
+          # documented size-profile choices; preserve native rendering/filter hot paths.
+          p=Path("source/photocraft/Cargo.toml")
+          s=p.read_text()
+          import tomllib
+          profile=tomllib.loads(s)["profile"]["release"]
+          assert profile["lto"]=="thin" and profile["codegen-units"]==1
+          for crate in ("craft-psd","photocraft-format","craft-affinity","serde_json","usvg"):
+              assert crate not in profile.get("package",{}),crate
+              s+=f'\n[profile.release.package."{crate}"]\nopt-level = "z"\n'
+          tomllib.loads(s)
+          p.write_text(s)
+          print("PASS Pc Diagnostics hidden; production identity restored; five cold-path size settings")
+          PY
+          base64 --decode tools/photocraft_v019_pc_launcher.png.b64 > "$icon"
+          echo "addd5c0eec37a85984e53981b811288cbc06ea238ed453e4381cb828b4c4e5a7  $icon" | sha256sum --check
+          cp -f "$icon" "$brand"
+          sha256sum "$icon" "$brand" > "$REPORT/approved-branding.txt"
+          git diff --binary HEAD -- adapters/photocraft vendor templates lib > "$REPORT/candidate-android-review.patch"
+          git -C source/photocraft diff --binary HEAD > "$REPORT/candidate-upstream-review.patch"
+          git diff --name-only --diff-filter=U > "$REPORT/android-conflicts.txt"
+          git -C source/photocraft diff --name-only --diff-filter=U > "$REPORT/upstream-conflicts.txt"
+          test ! -s "$REPORT/android-conflicts.txt" && test ! -s "$REPORT/upstream-conflicts.txt"
+      - name: Install Android toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.100.0"
+          targets: aarch64-linux-android,wasm32-unknown-unknown
+      - name: Compile optimized Android.2 with recovered device-tested overlays
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ARTCRAFT_TARGET_SDK=35 ARTCRAFT_BUILD_TOOLS_VERSION=35.0.0
+          export CARGO_BUILD_JOBS=2 CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_STRIP=symbols CARGO_PROFILE_RELEASE_LTO=thin CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+          export PHOTOCRAFT_OVERRIDE_VERSION=0.24.2-android.2
+          mkdir -p keys
+          test ! -e keys/artcraft-builder.jks
+          python3 - <<'PY' > keys/.keystore-password
+          import secrets
+          print(secrets.token_urlsafe(32))
+          PY
+          chmod 600 keys/.keystore-password
+          TEST_KEY_PASSWORD="$(<keys/.keystore-password)"
+          keytool -genkeypair -noprompt -keystore keys/artcraft-builder.jks -storetype JKS -storepass "$TEST_KEY_PASSWORD" -keypass "$TEST_KEY_PASSWORD" -alias artcraftbuilder -keyalg RSA -keysize 2048 -validity 30 -dname "CN=PhotoCraft CI Disposable Test, OU=CI, O=ArtCraft, C=US"
+          chmod 600 keys/artcraft-builder.jks
+          EXPECTED_CERT="$(keytool -exportcert -keystore keys/artcraft-builder.jks -alias artcraftbuilder -storepass "$TEST_KEY_PASSWORD" | sha256sum | awk '{print tolower($1)}')"
+          echo "EXPECTED_CERT=$EXPECTED_CERT" >> "$GITHUB_ENV"
+          bash build.sh -photocraft
+          test -s output/photocraft-0.24.2.apk
+          cp output/photocraft-0.24.2.apk output/PhotoCraft-v0.24.2-android.2-ARM64-TEMPORARY.apk
+      - name: Verify latest public stable PhotoCraft identity and original V2 signer
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p reference
+          gh release download photocraft-v0.23.1-android.5 -R "$GITHUB_REPOSITORY" \
+            --pattern '*.apk' --dir reference
+          PREVIOUS="$(find reference -maxdepth 1 -name '*.apk' -type f)"
+          test -n "$PREVIOUS" && test "$(find reference -maxdepth 1 -name '*.apk' -type f | wc -l)" -eq 1
+          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          SIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$SIGNER" verify --print-certs "$PREVIOUS" > reference/certificate.txt
+          "$AAPT" dump badging "$PREVIOUS" | grep '^package:' > reference/package.txt
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          m=re.search(r"name='([^']+)' versionCode='(\d+)' versionName='([^']+)'", Path("reference/package.txt").read_text())
+          assert m and m.groups()==("com.artcraft.photocraft","16790015","0.23.1-android.5"),"STOP: prior release version/package mismatch"
+          cert=re.search(r"Signer #1 certificate SHA-256 digest: ([0-9a-fA-F]{64})",Path("reference/certificate.txt").read_text())
+          assert cert and cert.group(1).lower()=="edda8ab30390e383e10450193b8ae5864312a6ff80e9d6c7f3437816524e6936", "STOP: prior release V2 certificate mismatch"
+          print("PASS prior public V2 signer and versionCode 16790015")
+          PY
+
+      - name: Verify stripped ARM64 binary and prepare optimized unsigned signing input
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=output/PhotoCraft-v0.24.2-android.2-ARM64-TEMPORARY.apk
+          test -s "$APK"
+          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          SIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          ZIPALIGN="$ANDROID_HOME/build-tools/35.0.0/zipalign"
+          READELF="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          SO=build/photocraft/target/aarch64-linux-android/release/libphotocraft_android.so
+          test -f "$SO"
+          "$SIGNER" verify --verbose "$APK"
+          "$AAPT" dump badging "$APK" | grep -Fq "name='com.artcraft.photocraft'"
+          "$AAPT" dump badging "$APK" | grep -Fq "versionName='0.24.2-android.2'"
+          if "$READELF" -S "$SO" | grep -Eq '\.debug_line|\.debug_info'; then
+            echo "::error::Debug symbols still embedded; refusing oversized release"
+            exit 1
+          fi
+          # The previously validated V2 unsigned converter is patched ONLY
+          # in the ephemeral CI checkout, using the exact approved test code.
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("tools/photocraft_v021_unsigned_release_input.py")
+          s=p.read_text()
+          replacements={
+            'VERSION = "0.21.0-android.5"':'VERSION = "0.24.2-android.2"',
+            'TEST_CODE = 16782592':'TEST_CODE = 16783362',
+            'STABLE_CODE = 16790012':'STABLE_CODE = 16790015',
+            'RELEASE_CODE = 16790013':'RELEASE_CODE = 16790016',
+          }
+          for a,b in replacements.items():
+              assert s.count(a)==1, "Unexpected original V2 converter contents"
+              s=s.replace(a,b)
+          a='dst.writestr(info, raw)'
+          assert s.count(a)==1
+          s=s.replace(a,'dst.writestr(info, raw, compresslevel=9 if info.compress_type == zipfile.ZIP_DEFLATED else None)')
+          p.write_text(s)
+          PY
+          python3 tools/photocraft_v021_unsigned_release_input.py --self-test
+          mkdir -p signing-input
+          python3 tools/photocraft_v021_unsigned_release_input.py \
+            --candidate "$APK" \
+            --output signing-input/PhotoCraft-v0.24.2-android.2-arm64-v8a-UNSIGNED.apk \
+            --aapt "$AAPT" --apksigner "$SIGNER" --zipalign "$ZIPALIGN" \
+            --report signing-input/RELEASE-SIGNING-INPUT-VERIFICATION.json
+          SIZE="$(stat -c %s signing-input/PhotoCraft-v0.24.2-android.2-arm64-v8a-UNSIGNED.apk)"
+          echo "Optimized unsigned production APK size: $SIZE bytes"
+          test "$SIZE" -lt 83903057 || { echo "::error::Optimized unsigned APK exceeds build #7 artifact size"; exit 1; }
+          
+          (cd signing-input && sha256sum *.apk > SHA256SUMS.txt)
+          echo "Optimized production APK prepared, unsigned until original V2 signer is available." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Delete disposable signing keys and throwaway signed APK
+        if: always()
+        shell: bash
+        run: |
+          rm -f keys/artcraft-builder.jks keys/.keystore-password output/PhotoCraft-v0.24.2-android.2-ARM64-TEMPORARY.apk
+
+      - name: Upload optimized unsigned APK for original V2 signing
+        uses: actions/upload-artifact@v4
+        with:
+          name: PhotoCraft-v0.24.2-android.2-OPTIMIZED-UNSIGNED-V2-SIGNING-INPUT
+          path: signing-input/*
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Original V2 signing and owner-approved release, only if secrets exist
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEYSTORE_BASE64: ${{ secrets.PHOTOCRAFT_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.PHOTOCRAFT_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.PHOTOCRAFT_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.PHOTOCRAFT_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$KEYSTORE_BASE64" || -z "$STORE_PASSWORD" || -z "$KEY_PASSWORD" || -z "$KEY_ALIAS" ]]; then
+            echo "::warning::Missing original V2 signing secrets. Optimized unsigned APK is ready for trusted Linux Lab signing; no release was published."
+            echo "NOT PUBLISHED: Original PhotoCraft V2 signing credentials unavailable. Use unsigned artifact and original offline keystore." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          TAG=photocraft-v0.24.2-android.2
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Target release already exists; refusing to overwrite"
+            exit 1
+          fi
+          mkdir -p release
+          KEYSTORE="$RUNNER_TEMP/pc-original-v2-keystore.p12"
+          trap 'rm -f "$KEYSTORE"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          chmod 600 "$KEYSTORE"
+          SIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          ZIPALIGN="$ANDROID_HOME/build-tools/35.0.0/zipalign"
+          UNSIGNED=signing-input/PhotoCraft-v0.24.2-android.2-arm64-v8a-UNSIGNED.apk
+          SIGNED=release/PhotoCraft-v0.24.2-android.2-arm64-v8a.apk
+          "$SIGNER" sign --ks "$KEYSTORE" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD \
+            --v2-signing-enabled true --v3-signing-enabled true \
+            --out "$SIGNED" "$UNSIGNED"
+          "$SIGNER" verify --verbose --print-certs "$SIGNED" > release/signer.txt
+          grep -Fq "Verified using v2 scheme (APK Signature Scheme v2): true" release/signer.txt
+          grep -Fq "Verified using v3 scheme (APK Signature Scheme v3): true" release/signer.txt
+          "$ZIPALIGN" -c -p 4 "$SIGNED"
+          "$AAPT" dump badging "$SIGNED" | grep '^package:' > release/package.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          import re,zipfile
+          p=Path("release/PhotoCraft-v0.24.2-android.2-arm64-v8a.apk")
+          m=re.search(r"name='([^']+)' versionCode='(\d+)' versionName='([^']+)'",Path("release/package.txt").read_text())
+          assert m and m.groups()==("com.artcraft.photocraft","16790016","0.24.2-android.2"),"STOP: release package/version mismatch"
+          cert=re.search(r"Signer #1 certificate SHA-256 digest: ([0-9a-fA-F]{64})",Path("release/signer.txt").read_text())
+          assert cert and cert.group(1).lower()=="edda8ab30390e383e10450193b8ae5864312a6ff80e9d6c7f3437816524e6936","STOP: release is NOT signed with original PhotoCraft V2 certificate"
+          with zipfile.ZipFile(p) as z:
+              assert z.testzip() is None
+              libs=[n for n in z.namelist() if n.startswith("lib/") and n.endswith(".so")]
+              assert libs and all(n.startswith("lib/arm64-v8a/") for n in libs)
+          assert p.stat().st_size < 83903057
+          print("PASS original PhotoCraft V2 certificate, package, versionCode, ARM64-only, ZIP integrity and size")
+          PY
+          rm release/package.txt release/signer.txt
+          (cd release && sha256sum PhotoCraft-v0.24.2-android.2-arm64-v8a.apk > SHA256SUMS.txt)
+          python3 - <<'PY'
+          from pathlib import Path
+          import json,hashlib
+          p=Path("release/PhotoCraft-v0.24.2-android.2-arm64-v8a.apk")
+          meta={
+            "package":"com.artcraft.photocraft",
+            "versionName":"0.24.2-android.2",
+            "versionCode":16790016,
+            "signerSHA256":"edda8ab30390e383e10450193b8ae5864312a6ff80e9d6c7f3437816524e6936",
+            "apkSHA256":hashlib.sha256(p.read_bytes()).hexdigest(),
+            "apkSizeBytes":p.stat().st_size,
+            "architecture":"arm64-v8a",
+            "notes":"Owner-tested build #7 source; Diagnostics submenu removed; optimized native release; final production runtime not separately device-tested"
+          }
+          Path("release/RELEASE-VERIFICATION.json").write_text(json.dumps(meta,indent=2)+"\n")
+          PY
+          cat > release/RELEASE-NOTES.md <<'EOF'
+          ## PhotoCraft v0.24.2-android.2 — Stable ARM64
+          - Official Storytold v0.24.2, preserving published Android.5 features and owner-approved build #7.
+          - Two-finger canvas rotation, restored dark compass with blue needle and N, D/C/S unsaved-changes shortcuts.
+          - Removed Diagnostics from the Pc menu; retained the underlying keyboard diagnostics implementation.
+          - Actual-size Stylus Wheel customization preview, opacity and size, eight slots, improved hover isolation.
+          - Shortcut Pad expanded rotary ring no longer sends hover to editor elements beneath.
+          - Retains approved Android keyboard, gestures, font library, AI, menu, updater and branding.
+          - Ten optimization settings: five cold-path crate size settings, thin LTO, one codegen unit, no debug info, symbol stripping, maximum lossless compression for deflated APK entries.
+          - Original PhotoCraft package and original V2 certificate, versionCode 16790016.
+          - Back up important projects before upgrading; update in place rather than uninstalling.
+          EOF
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "PhotoCraft v0.24.2-android.2 — Stable ARM64" \
+            --notes-file release/RELEASE-NOTES.md --latest \
+            "$SIGNED" release/SHA256SUMS.txt release/RELEASE-VERIFICATION.json
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json url,assets
+          echo "PUBLISHED $TAG with original production V2 signer and optimized ARM64 APK" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Compiler diagnostic summary
+        if: failure()
+        shell: bash
+        run: |
+          if compgen -G 'logs/photocraft*.log' > /dev/null; then
+            grep -En -A 8 'error(\[E[0-9]+\])?:|failed to|could not compile' logs/photocraft*.log | tail -n 240 || true
+          fi
+      - name: Upload preservation evidence (source only, no APK or signing keys)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PhotoCraft-v0242-android2-published-feature-reconciliation
+          path: |
+            preservation-report/
+            logs/photocraft*.log
+          if-no-files-found: warn
+          retention-days: 14

@@ -27,7 +27,7 @@ GitHub Releases, not Google Play.
 
 ## Mandatory release golden rules (7 December 2026)
 
-Before each public release, assess all ten mandatory gates: **code review, performance, memory, GPU, input, battery and thermal, security hardening, UI/UX, APK size optimization, and regression/feature verification**. Require commit-bound review, comparable workload metrics where applicable, documented limitations, and artifact-bound optimization and regression evidence. No arbitrary code changes or invented measurements; resolve release-blocking findings. See [the suite-wide standard](ARTCRAFT_RELEASE_GOLDEN_RULES.md). Apply it to all current/future apps, the launcher, hotfixes and previews. Missing evidence blocks publication; existing signing, device and authorization gates remain in force.
+Before owner-ready test APK delivery and again before each public release, assess all ten mandatory gates: **code review, performance, memory, GPU, input, battery and thermal, security hardening, UI/UX, APK size optimization, and regression/feature verification**. Require commit-bound review, comparable workload metrics where applicable, documented limitations, and artifact-bound optimization and regression evidence. No arbitrary code changes or invented measurements; resolve release-blocking findings. See [the suite-wide standard](ARTCRAFT_RELEASE_GOLDEN_RULES.md). Apply it to all current/future apps, the launcher, hotfixes and previews. Missing evidence blocks publication; existing signing, device and authorization gates remain in force.
 
 ## Implementation progress
 
@@ -70,3 +70,5 @@ and only then enable that app's individually scoped public release job.
 
 Existing releases, signing certificates and APK update chains take priority
 over build speed. An invalid or absent gate must always fail closed.
+
+Owner-ready candidates must satisfy the Golden Rules pre-test evidence gate before handoff; physical-device measurements may remain explicitly pending until device testing. Central preview publication rejects missing or mismatched pre-test evidence. All existing stable-release controls remain unchanged.

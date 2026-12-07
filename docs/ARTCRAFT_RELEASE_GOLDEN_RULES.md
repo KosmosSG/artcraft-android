@@ -1,4 +1,4 @@
-# ArtCraft release golden rules — mandatory before publication
+# ArtCraft release golden rules — mandatory before test APK delivery and publication
 
 Owner instruction adopted 7 December 2026. Applies to the ArtCraft Launcher, all current and future ArtCraft Android apps, upstream integrations, maintenance/hotfix releases, and publicly distributed previews. These gates add to—not replace—existing signing, versioning, feature preservation, release authorization and device-evidence requirements.
 
@@ -76,9 +76,28 @@ All ten gates must be assessed for every release; not all require code changes. 
 | ArtCraft Launcher | Startup, release-feed caching, update latency and background network use |
 | Future apps | Define workload-specific scenarios from the approved baseline |
 
+## Pre-test APK gate (owner instruction, 7 December 2026)
+
+Perform all ten assessments and appropriate safe optimizations **before handing the owner a normal installable test APK**, not after owner testing. Internal compilation, measurement and diagnostic artifacts may be necessary to complete preflight; keep them distinct from owner-ready candidates. No separate preliminary unoptimized owner test APK by default.
+
+1. Pin the production baseline and upstream source; review code and resolve release-blocking findings.
+2. Assess every gate, apply justified optimizations, preserve features and run available source/host/Android automated tests. No known release-blocking finding may be deferred to the owner.
+3. Build the optimized candidate and verify its actual APK identity, size, digest, ABI, ZIP and appropriate test signing. Complete the automated regression checks on that candidate. Use a separate package for disposable signers; never replace the production signing identity.
+4. Record a commit- and artifact-bound `golden-pretest-evidence.json` before handing over the test APK. For each gate record assessment, method, evidence, preflight result, and remaining physical-device checks. Runtime measurements requiring the tablet (e.g. GPU, input latency, battery, thermal, memory) can remain **device pending**, not device verified. Any applicable available preflight check must pass; unresolved blocking findings or missing evidence stop handoff.
+5. Owner tests the already optimized candidate. Verify outstanding device behavior and compare baseline metrics. Fix findings and repeat applicable gates before another handoff. If later permanent signing/repackaging changes the tested APK, verify exact payload and require the existing production acceptance/authorization rules; do not silently substitute a rebuilt binary.
+
+### Pre-test evidence format (v1)
+
+Use `tools/golden_pretest_gate.py` with the candidate APK and expected app, source commit and digest from trusted build provenance. The report is data, not executable code. Include:
+- `schema_version: 1`, `app`, `source_commit`, `apk_sha256`, `apk_size_bytes`, `baseline` (prior approved release or documented first-release baseline), `review_method`, and `blocking_findings: []`.
+- `gates`: exactly the ten canonical IDs below; each record has `preflight_status` ("pass" or, only where defensible, "not_applicable"), `method`, nonempty `evidence` list, and `device_pending` list. "not_applicable" requires `reason`; code review, security, APK size and regression may not be skipped. A pass denotes preflight only, never physical-device certification.
+- `optimization`: `reference_size_bytes` (measured comparable pre-optimization candidate), `decision` ("reduced" or "retained"), `reason`, and `owner_approval` when retained without a measurable reduction. Previous published size and any material growth must be documented and approved under Gate 9.
+
+Central automatic test preview publication verifies this report against the authenticated run commit and exact downloaded APK; it does not independently prove the truth of every measurement. App-scoped workflows must create the report from real checks and invoke the validator before upload/handoff. A release-only fix may omit owner test handoff only when already authorized under existing release policy; preflight remains mandatory.
+
 ## Release sequence
 
-Pin upstream → preserve baseline → code review and findings resolution → assess and safely optimize performance, memory, GPU, input, battery/thermal, security and UI/UX → optimize APK → regression checks → permanent signing and exact artifact verification → required device evidence and release authorization → publish unchanged verified assets.
+Pin upstream → preserve baseline → code review and findings resolution → assess and safely optimize performance, memory, GPU, input, battery/thermal, security and UI/UX → optimize APK → automated regression checks and candidate identity verification → pre-test evidence gate → deliver optimized test APK → owner device checks and fixes/revalidation → permanent signing and exact artifact verification → required final device evidence and release authorization → publish unchanged verified assets.
 
 No separate device-test APK is implied by this policy if the owner explicitly authorizes a release-only fix; that authorization never waives assessment of the ten golden rules or automated gates, and does not itself satisfy any separate exact-device-test requirement. Do not misrepresent test status. Keep prior releases, app data and permanent signing identity protected.
 

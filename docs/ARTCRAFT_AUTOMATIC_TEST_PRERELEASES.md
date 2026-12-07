@@ -9,7 +9,7 @@ When a **new** successful ArtCraft candidate workflow completes, the central
 publisher on `main` downloads the retained GitHub Actions APK artifact. It
 checks the originating workflow, repository, actor, source commit, APK package,
 versionName/versionCode, ARM64 native libraries, APK signature, SHA-256 and
-any supplied verification metadata. The candidate bytes are copied unchanged:
+any supplied verification metadata. The candidate must also carry a valid commit- and APK-bound `golden-pretest-evidence.json` covering all ten Golden Rules preflight assessments; the central publisher rejects missing, incomplete or mismatched reports. Physical-device checks remain explicitly pending. See [Golden Rules](ARTCRAFT_RELEASE_GOLDEN_RULES.md). The candidate bytes are copied unchanged:
 the publisher does **not** rebuild or re-sign the APK.
 
 For an APK with the standard `com.artcraft.<app>` package, the signer must

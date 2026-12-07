@@ -305,6 +305,12 @@
     "comparable_workload_measurements_required": true,
     "document_not_applicable_and_measurement_limits": true,
     "no_unverified_device_claims": true,
-    "all_ten_gates_assessed_each_release": true
+    "all_ten_gates_assessed_each_release": true,
+    "pretest_assessment_required": true,
+    "optimized_candidate_before_owner_handoff": true,
+    "pretest_commit_and_apk_bound_report_required": true,
+    "device_only_checks_explicitly_pending": true,
+    "revalidate_after_payload_changes": true,
+    "central_preview_requires_pretest_evidence": true
   }
 }

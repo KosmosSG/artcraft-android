@@ -229,6 +229,11 @@ jobs:
               sys.exit(f'STOP: expected exactly one APK in candidate artifacts, found {len(apks)}')
           apk = apks[0]
           digest = hashlib.sha256(apk.read_bytes()).hexdigest()
+          reports = list(pathlib.Path('stage').rglob('golden-pretest-evidence.json'))
+          if len(reports) != 1:
+              sys.exit('STOP: exactly one Golden Rules pre-test evidence report is required')
+          command(sys.executable, 'tools/golden_pretest_gate.py', str(reports[0]), str(apk),
+                  '--app', app, '--source', run['head_sha'], '--sha256', digest)
           pkg, code, version, signer = identity(apk)
           expected = f'com.artcraft.{app}'
           suffix = pkg[len(expected):].lower() if pkg.startswith(expected) else ''
@@ -304,6 +309,7 @@ jobs:
           copy = pathlib.Path('publish') / f'{app.capitalize()}-v{version}-arm64-v8a.apk'
           # Use the original signed APK bytes, not a rebuild or a re-sign.
           shutil.copyfile(apk, copy)
+          shutil.copyfile(reports[0], pathlib.Path('publish') / 'golden-pretest-evidence.json')
           (pathlib.Path('publish') / 'SHA256SUMS.txt').write_text(f'{digest}  {copy.name}\n')
           proof = dict(app=app, candidate_run_id=run['id'], source_commit=run['head_sha'],
                        source_workflow=run['path'], source_branch=run.get('head_branch'),
@@ -349,6 +355,7 @@ jobs:
             "publish/$APK_NAME" \
             publish/SHA256SUMS.txt \
             publish/test-verification.json \
+            publish/golden-pretest-evidence.json \
             --repo "$GITHUB_REPOSITORY" \
             --target "$SOURCE_SHA" \
             --title "$APP v$VERSION — Automated Testing Preview (run $RUN_ID)" \

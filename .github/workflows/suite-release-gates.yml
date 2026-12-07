@@ -5,6 +5,8 @@ on:
     paths:
       - 'configs/release-gates/**'
       - 'tools/release_gate_audit.py'
+      - 'tools/golden_pretest_gate.py'
+      - 'tools/test_golden_pretest_gate.py'
       - 'tools/artcraft_release_naming.py'
       - 'tools/test_artcraft_release_naming.py'
       - 'configs/feature-parity.json'
@@ -19,6 +21,8 @@ on:
     paths:
       - 'configs/release-gates/**'
       - 'tools/release_gate_audit.py'
+      - 'tools/golden_pretest_gate.py'
+      - 'tools/test_golden_pretest_gate.py'
       - 'tools/artcraft_release_naming.py'
       - 'tools/test_artcraft_release_naming.py'
       - 'configs/feature-parity.json'
@@ -42,6 +46,8 @@ jobs:
           persist-credentials: false
       - name: Verify independent fail-closed release settings for every app
         run: python3 tools/release_gate_audit.py
+      - name: Test Golden Rules pre-test evidence gate
+        run: python3 tools/test_golden_pretest_gate.py -v
       - name: Test upstream-plus-Android-revision naming across the suite
         run: python3 tools/test_artcraft_release_naming.py -v
       - name: Test PhotoCraft custom fonts and updater requirements for every Craft app

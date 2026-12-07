@@ -37,7 +37,10 @@ for key in ("apply_to_all_apps_and_launcher", "apply_to_public_previews_and_hotf
             "battery_thermal_optimization_assessment_required", "security_hardening_required",
             "ui_ux_optimization_assessment_required", "regression_feature_verification_required",
             "comparable_workload_measurements_required", "document_not_applicable_and_measurement_limits",
-            "no_unverified_device_claims", "all_ten_gates_assessed_each_release"):
+            "no_unverified_device_claims", "all_ten_gates_assessed_each_release",
+            "pretest_assessment_required", "optimized_candidate_before_owner_handoff",
+            "pretest_commit_and_apk_bound_report_required", "device_only_checks_explicitly_pending",
+            "revalidate_after_payload_changes", "central_preview_requires_pretest_evidence"):
     assert golden.get(key) is True, "Required golden rule missing: "+key
 assert golden.get("standard_version")==2
 assert golden.get("required_gate_ids")==["code_review","performance","memory","gpu","input","battery_thermal","security","ui_ux","apk_size","regression"], "Golden gate set or order changed"

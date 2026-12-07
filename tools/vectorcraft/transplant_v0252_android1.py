@@ -222,6 +222,63 @@ def native(root):
     ime_lifecycle(root)
     pointer_repaint(root)
 
+def back_to_background(root):
+    """Candidate-only Android Back handling; leave Ctrl+Q and native shutdown intact."""
+    activity = root / "adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java"
+    java = activity.read_text()
+    assert "void onBackPressed(" not in java, "Review existing Back handler"
+    assert "registerOnBackInvokedCallback(" not in java, "Review existing Back callback"
+    declaration = "public final class VectorCraftActivity extends NativeActivity {"
+    java = once(java, declaration, declaration + """
+    // API 33+ system Back (both edges); API 32 and below use onBackPressed.
+    private android.window.OnBackInvokedCallback vcBackCallback;
+
+    private void vcMoveTaskToBackground() {
+        // No finish, quit command, or document-close operation.
+        moveTaskToBack(true);
+    }
+
+    @Override
+    public void onBackPressed() {
+        vcMoveTaskToBackground();
+    }
+
+    private void vcRegisterBackCallback() {
+        if (android.os.Build.VERSION.SDK_INT >= 33 && vcBackCallback == null) {
+            vcBackCallback = this::vcMoveTaskToBackground;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, vcBackCallback);
+        }
+    }
+
+    private void vcUnregisterBackCallback() {
+        if (android.os.Build.VERSION.SDK_INT >= 33 && vcBackCallback != null) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(vcBackCallback);
+            vcBackCallback = null;
+        }
+    }
+""")
+    java = once(java, "        super.onCreate(savedInstanceState);",
+                "        super.onCreate(savedInstanceState);\n        vcRegisterBackCallback();")
+    java = once(java, "    protected void onDestroy() {",
+                "    protected void onDestroy() {\n        vcUnregisterBackCallback();")
+    # Android 13+ requires the opt-in on the generated Activity manifest.
+    # Limit to the candidate's Java Activity, not any other builder application.
+    generator = root / "lib/android_project.py"
+    source = generator.read_text()
+    manifest_anchor = '        for key, attr in ACTIVITY_ATTRS:'
+    source = once(source, manifest_anchor, '''        if activity.get("name") == "com.artcraft.vectorcraft.VectorCraftActivity":
+            attrs.append('android:enableOnBackInvokedCallback="true"')
+''' + manifest_anchor)
+    assert java.count("moveTaskToBack(true);") == 1
+    assert "PRIORITY_OVERLAY" not in java
+    assert java.count("vcRegisterBackCallback();") == 1
+    assert java.count("vcUnregisterBackCallback();") == 1
+    activity.write_text(java)
+    generator.write_text(source)
+    print("PASS: VectorCraft Back moves task to background; API 33 callback and legacy fallback")
+
+
 def main(root, baseline):
     host(root)
     ui(root, baseline)
@@ -230,6 +287,7 @@ def main(root, baseline):
     performance(root)
     native(root)
     bind_craft(root)
+    back_to_background(root)
     print("PASS: combined protected-baseline transplant source stage")
 
 if __name__ == "__main__":

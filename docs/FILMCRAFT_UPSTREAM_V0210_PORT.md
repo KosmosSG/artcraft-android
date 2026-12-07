@@ -1,0 +1,22 @@
+# FilmCraft v0.21.0 Android compatibility candidate
+
+## Immutable inputs
+- Official stable tag: v0.21.0, published 2026-11-28 22:33 UTC, commit `1d72183dba1a424c16404741982472f98e294253`.
+- Protected published baseline: filmcraft-v0.20.1-android.8, source `46a01ca4c593b452ce5e4fc20a4820a1371bca4e` (owner-approved test candidate; exact production-signed APK not separately device-tested).
+- Reference builder: MostafaXS1/artcraft-android@ac54d62d9d2d6f663295a4afd8972a7a3e79f9af.
+- Candidate: 0.21.0-android.1-test, `com.artcraft.filmcraft.candidate_v0210a1`, 2100001, ARM64, disposable signer, not for release.
+- Official egui pin `f5025284445ea19c35f746d96fc0b75468b3f560`; winit pin unchanged `a517b3846ee8457d84ee4975110bfda6797c44dc`. Preserve upstream craft-libs dependencies, including craft-fcproj-format's separate pin. Do not replace with desktop binary or older vendor API.
+
+## Port approach
+Reuse exact Android.8 feature overlays (SAF/media/font import and nested 4 GiB scan, Fc branding, wheel icons/settings, early hover and project-open rebind, 80 ms polling, IME and keyboard, native updater and preview gestures); stage separate version/package metadata and updated egui/winit guard, retain existing source drift guards. Upstream moved shared UI/host and codecs to craft-libs; this first compatibility attempt is not proof those overlays compile or that the app works. CI must fail on incompatible anchors or Rust/Gradle errors rather than silently dropping functionality. No production keys, release, tag, merge, or other app changes.
+
+## Required acceptance
+- [ ] Build completes and APK verification passes (ABI, package, code, Fc pixels, feature markers, checksum, disposable signer).
+- [ ] Owner installs alongside production on HONOR MagicPad 4.
+- [ ] Home, Fc menu, file picker, touch, trackpad click, keyboard shortcuts, Escape, IME and D/C/S.
+- [ ] Stylus wheel hover before first touch and after opening projects; wheel size/opacity/icons.
+- [ ] Existing project open/save/reopen; video and audio imports, timeline scrub, playback, H.264 export and audio output; new craft-libs format behavior.
+- [ ] SAF fonts and persisted shared folder; in-app updater and verified downloads; GPU/CPU fallback report.
+- [ ] Separate original-certificate production handoff, exact signed APK testing and explicit publication approval.
+
+No production update is authorized. Candidate CI may stop on upstream UI host or media API drift; inspect actual failures and port without bypassing safeguards.

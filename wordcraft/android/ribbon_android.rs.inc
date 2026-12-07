@@ -16,9 +16,18 @@ pub(crate) fn artcraft_android_menu(ui: &mut Ui) -> egui::Rect {
         });
     // No egui button frame: the original launcher artwork is the entire icon.
     // It remains an accessible clickable menu trigger without the outlined square.
-    let button = ui.add(egui::Button::image(
-        egui::Image::new((texture.id(), egui::vec2(24.0, 24.0)))
-    ).frame(false)).on_hover_text("WordCraft • ArtCraft tools");
+    // Reserve a 28-point slot and inset the original artwork 4 points from
+    // its top. Keep the click target and popup in the normal title-bar layout.
+    let button = ui.allocate_ui_with_layout(
+        egui::vec2(26.0, 28.0),
+        egui::Layout::top_down(egui::Align::Center),
+        |ui| {
+            ui.add_space(4.0);
+            ui.add(egui::Button::image(
+                egui::Image::new((texture.id(), egui::vec2(20.0, 20.0)))
+            ).frame(false)).on_hover_text("WordCraft • ArtCraft tools")
+        },
+    ).inner;
     egui::Popup::menu(&button).show(|ui| {
         // WC_COMPACT_GC_STYLE_MENU_V1: Match the approved GridCraft icon menu.
         // Keep the existing SAF import/folder/refresh actions directly accessible.

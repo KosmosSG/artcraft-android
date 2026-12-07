@@ -96,6 +96,18 @@ class WordCraftDeviceFixes(unittest.TestCase):
         self.assertNotIn('ui.menu_button("ArtCraft"', menu)
         self.assertIn('place WordCraft launcher menu in padded title bar without constraining ribbon', s)
 
+    def test_android5_title_icon_inset_and_ncy_hint(self):
+        menu = text(RIBBON)
+        self.assertIn("egui::vec2(26.0, 28.0)", menu)
+        self.assertIn("ui.add_space(4.0);", menu)
+        self.assertIn("egui::vec2(20.0, 20.0)", menu)
+        patch = text(HERE / "patch_unsaved_dcs.py")
+        self.assertIn('dialog.note("Keyboard shortcuts: N = No, C = Cancel, Y = Yes")', patch)
+        self.assertIn("if scope != CloseScope::Revert", patch)
+        rust = text(RUST)
+        self.assertIn("egui::Key::D | egui::Key::N => 1", rust)
+        self.assertIn("egui::Key::S | egui::Key::Y => 3", rust)
+
     def test_raw_key_dcs_preempts_editor_and_does_not_override_pending_choice(self):
         s = text(RUST)
         self.assertIn('pub fn capture_unsaved_keys(&self, active: bool, ctx: &egui::Context, raw: &mut egui::RawInput)', s)

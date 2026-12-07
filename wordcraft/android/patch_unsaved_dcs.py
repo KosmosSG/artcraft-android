@@ -57,6 +57,19 @@ def _apply_craft_ui_dcs(root):
         let Some((window, id)) = self.closing.as_ref().and_then(|c| c.prompt.map(|id| (c.window, id))) else { return };""",
         "consume Android shortcut before hosted dialog result",
     )
+    # The shared dialog exposes a note and a Don't Save label, but no
+    # independent Yes/Cancel labels. Keep all localized button labels intact
+    # and display the actual Android keyboard shortcuts above the buttons.
+    source = _one(
+        source,
+        "        let mut dialog = UnsavedChangesDialog::new(scope, self.prompt_name()).remaining(remaining);",
+        """        let mut dialog = UnsavedChangesDialog::new(scope, self.prompt_name()).remaining(remaining);
+        #[cfg(target_os = "android")]
+        if scope != CloseScope::Revert {
+            dialog = dialog.note("Keyboard shortcuts: N = No, C = Cancel, Y = Yes");
+        }""",
+        "show N/C/Y shortcut hints in the hosted close prompt",
+    )
     target.write_text(source, encoding="utf-8")
     print("PASS: D/C/S routes through craft hosted Save Changes dialog and native close guard")
 

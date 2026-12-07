@@ -31,7 +31,16 @@ spec = importlib.util.spec_from_file_location("variant", here/"stage_upstream_v0
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 fixture = 'def generate(app, version):\n    code = version_code(version)\n    app_attrs = []\n    lines = []\n    lines.append(f\'    <application {" ".join(app_attrs)}>\')\n'
+fixture += 'def gradle():\n    return """\n            useLegacyPackaging = false\n"""\n'
 updated = module.patch_text(fixture)
+assert updated.count("useLegacyPackaging = true") == 1
+assert "useLegacyPackaging = false" not in updated
+try:
+    module.patch_text(fixture.replace("useLegacyPackaging = false", "useLegacyPackaging = true"))
+except ValueError:
+    pass
+else:
+    raise AssertionError("Unexpected native packaging anchor must fail closed")
 assert updated.count('android:enableOnBackInvokedCallback="true"') == 1
 compile(updated, "fixture", "exec")
 print("PASS: system Back backgrounds task; API 33 lifecycle, manifest and keyboard separation")

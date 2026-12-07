@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fail-closed FilmCraft 0.21 test-version staging in an isolated Android builder.
 
-This patch changes version metadata only. Independently verify that the final
+This patch changes isolated version metadata, system Back opt-in and native packaging only. Independently verify that the final
 manifest/application IDs and provider authorities use the separately installable
 test package. Do NOT use this script to modify production-signing workflows.
 """
@@ -15,13 +15,13 @@ INSERT = """    code = version_code(version)
         import os
         if version != "0.21.0":
             raise SystemExit("STOP: FilmCraft upstream checkout is not v0.21.0")
-        if os.environ.get("FILMCRAFT_ANDROID_VERSION_NAME") != "0.21.0-android.5-test":
+        if os.environ.get("FILMCRAFT_ANDROID_VERSION_NAME") != "0.21.0-android.6-test":
             raise SystemExit("STOP: incorrect FilmCraft temporary version name")
-        if os.environ.get("FILMCRAFT_EPHEMERAL_VERSION_CODE") != "2100005":
+        if os.environ.get("FILMCRAFT_EPHEMERAL_VERSION_CODE") != "2100006":
             raise SystemExit("STOP: incorrect FilmCraft temporary version code")
-        if os.environ.get("FILMCRAFT_TEST_PACKAGE") != "com.artcraft.filmcraft.candidate_v0210a5":
+        if os.environ.get("FILMCRAFT_TEST_PACKAGE") != "com.artcraft.filmcraft.candidate_v0210a6":
             raise SystemExit("STOP: this variant requires a separate install package")
-        code = 2100005
+        code = 2100006
 """
 
 def patch_text(source: str) -> str:
@@ -34,6 +34,17 @@ def patch_text(source: str) -> str:
         raise ValueError("STOP: generated application manifest anchor drift")
     updated = updated.replace(manifest_anchor,
         '    app_attrs.append(\'android:enableOnBackInvokedCallback="true"\')\n' + manifest_anchor, 1)
+    # Packaging only: use Android's supported native library compression.
+    # Retain the actual compiled ELF payload, release opt-level and codecs.
+    packaging_anchor = "            useLegacyPackaging = false"
+    if updated.count(packaging_anchor) != 1:
+        raise ValueError("STOP: native packaging anchor drift")
+    updated = updated.replace(packaging_anchor, "            useLegacyPackaging = true", 1)
+    updated = updated.replace(
+        "            // cargo-ndk links the libraries uncompressed and page-aligned; load them\n"
+        "            // straight out of the APK instead of extracting and re-compressing.",
+        "            // Compress native libraries for this APK; Android extracts them at install.\n"
+        "            // Verify the extracted ELF bytes against cargo-ndk output before handoff.", 1)
     compile(updated, "android_project.py", "exec")
     return updated
 

@@ -11,7 +11,7 @@ theme = (here/"patch_v0210_input_theme.py").read_text()
 java = (here/"FilmCraftActivity.features.v0210.java.inc").read_text()
 for p in ("stage_v0201_wheel.py", "runtime_patch_v0210.py", "patch_v0210_input_theme.py", "stage_upstream_v0210.py"):
     ast.parse((here/p).read_text())
-assert "Java_com_artcraft_filmcraft_candidate_1v0210a5_FilmCraftActivity_fcWheelWakeNative" in rust
+assert "Java_com_artcraft_filmcraft_candidate_1v0210a6_FilmCraftActivity_fcWheelWakeNative" in rust
 assert "static HOVER_WAKE_CONTEXT: Mutex<Option<egui::Context>>" in rust
 assert "impl Drop for Wheel" in rust
 assert "filmcraft_stylus_wheel::install_hover_wake(&cc.egui_ctx)" in runtime

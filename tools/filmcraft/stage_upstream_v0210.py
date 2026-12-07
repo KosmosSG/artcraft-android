@@ -10,9 +10,9 @@ import json
 import sys
 
 OLD_VERSION = "0.10.0-android.5"
-NEW_VERSION = "0.21.0-android.5-test"
+NEW_VERSION = "0.21.0-android.6-test"
 OLD_CODE = 1000005
-NEW_CODE = 2100005
+NEW_CODE = 2100006
 PINNED_UPSTREAM_SHA = "1d72183dba1a424c16404741982472f98e294253"
 
 def stage(suite: Path) -> None:
@@ -29,7 +29,7 @@ def stage(suite: Path) -> None:
         raise ValueError("FilmCraft android.5 approved baseline changed; review before port")
     src = verifier.read_text()
     old = '("com.artcraft.filmcraft", "1000005", "0.10.0-android.5")'
-    new = '("com.artcraft.filmcraft.candidate_v0210a5", "2100005", "0.21.0-android.5-test")'
+    new = '("com.artcraft.filmcraft.candidate_v0210a6", "2100006", "0.21.0-android.6-test")'
     if src.count(old) != 1 or new in src:
         raise ValueError("Compiled feature verifier drifted; review before port")
     compiled = src.replace(old, new, 1)
@@ -42,7 +42,7 @@ def stage(suite: Path) -> None:
         "Test candidate unexpectedly requests install permission", 1)
     compile(compiled, str(verifier), "exec")
     cfg["version_name"] = NEW_VERSION
-    cfg["package"] = "com.artcraft.filmcraft.candidate_v0210a5"
+    cfg["package"] = "com.artcraft.filmcraft.candidate_v0210a6"
     cfg["version_code"] = NEW_CODE
     cfg["previous_version_code"] = 2001008
     # All approved image hashes and SAF, keyboard, menu functionality stay intact.

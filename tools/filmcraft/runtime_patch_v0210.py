@@ -38,14 +38,14 @@ def patch_text(rust: str, java: str, manifest: str, java_overlay: str) -> tuple[
         raise RuntimeError("Refusing to patch an unknown FilmCraft Android launcher")
     if 'public final class FilmCraftActivity extends GameActivity' not in java:
         raise RuntimeError("Expected FilmCraft's own SAF/IME Java activity")
-    if "package com.artcraft.filmcraft.candidate_v0210a5;" not in java:
+    if "package com.artcraft.filmcraft.candidate_v0210a6;" not in java:
         raise RuntimeError("Generated FilmCraft Java package differs from the isolated candidate")
-    if "com.artcraft.filmcraft.test" in java_overlay or "com.artcraft.filmcraft.candidate_v0210a5" not in java_overlay:
+    if "com.artcraft.filmcraft.test" in java_overlay or "com.artcraft.filmcraft.candidate_v0210a6" not in java_overlay:
         raise RuntimeError("FilmCraft updater overlay does not recognize the candidate package")
     for bridge in ('safRequestOpen(', 'safRequestSave(', 'imeShow(', 'imeHide('):
         if bridge not in java:
             raise RuntimeError(f"FilmCraft SAF/IME bridge is missing: {bridge}")
-    if 'package = "com.artcraft.filmcraft.candidate_v0210a5"' not in manifest:
+    if 'package = "com.artcraft.filmcraft.candidate_v0210a6"' not in manifest:
         raise RuntimeError("FilmCraft package identity differs; inspect before porting features")
     if 'java_sources = "java"' not in manifest:
         raise RuntimeError("FilmCraft Java SAF bridge is missing")
@@ -269,7 +269,7 @@ def main() -> None:
             assert name in rust, name
         assert 'filmcraft-v[0-9]+' in overlay
         assert "com.artcraft.filmcraft.test" not in overlay
-        assert overlay.count('"com.artcraft.filmcraft.candidate_v0210a5".equals(getPackageName())') == 6
+        assert overlay.count('"com.artcraft.filmcraft.candidate_v0210a6".equals(getPackageName())') == 6
         assert 'private static final String FC_PUBLIC_PACKAGE = "com.artcraft.filmcraft";' in overlay
         assert 'Test APK cannot install an update to the published FilmCraft package' in overlay
         # Fail before making any writes when given a wrong Java package.
@@ -309,7 +309,7 @@ def main() -> None:
     if not (project / ".artcraft-android-builder-generated").is_file():
         raise SystemExit("Not a builder-owned generated FilmCraft crate")
     src = project / "src" / "lib.rs"
-    java = project / "java" / Path(*"com.artcraft.filmcraft.candidate_v0210a5".split(".")) / "FilmCraftActivity.java"
+    java = project / "java" / Path(*"com.artcraft.filmcraft.candidate_v0210a6".split(".")) / "FilmCraftActivity.java"
     manifest = project / "Cargo.toml"
     if not all(path.is_file() for path in (src, java, manifest)):
         raise SystemExit("Incomplete FilmCraft SAF launcher; no changes made")

@@ -330,7 +330,7 @@ impl FilmcraftFeatures {
                 let source = option_env!("GITHUB_SHA").unwrap_or("unknown");
                 let source = &source[..source.len().min(12)];
                 self.update_status = format!(
-                    "FilmCraft Android 0.21.0-android.5-test | source {source}"
+                    "FilmCraft Android 0.21.0-android.6-test | source {source}"
                 );
             },
             _ => return String::new(),

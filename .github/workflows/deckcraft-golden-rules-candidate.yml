@@ -591,6 +591,104 @@ jobs:
           p.write_text(t[:a]+section+t[b:])
           print('PASS: updater presentation, persisted channel, D/C/S test labels and production checks')
           PY
+      - name: Route Android Back to background without closing DeckCraft
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path('builder')
+          shell=root/'lib/build-common.sh'
+          s=shell.read_text()
+          # Reuse the established JNI main-thread helper, but call the task
+          # background method rather than finishing the Activity.
+          a=s.index('fn finish_activity(app: &AndroidApp) {')
+          b=s.index('\n/// Ask the Activity whether the screen is dense enough',a)
+          helper=s[a:b]
+          assert helper.count('jni_str!("finish")')==1
+          helper=helper.replace('fn finish_activity','fn deck_move_task_to_background',1)
+          helper=helper.replace('jni_str!("finish")','jni_str!("deckMoveTaskToBackground")',1)
+          helper=helper.replace('Could not finish the activity','Could not background DeckCraft')
+          s=s[:b]+'\n'+helper+s[b:]
+          a=s.index('    fn map_android_back(&mut self, raw: &mut egui::RawInput) {{')
+          b=s.index('\n    /// The user asked to leave',a)
+          s=s[:a]+'''    fn map_android_back(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {{
+                  let transient = self.inner.android_back_has_transient_ui(ctx);
+                  raw.events.retain_mut(|event| {{
+                      if let egui::Event::Key {{ key, pressed, repeat, .. }} = event
+                          && *key == egui::Key::BrowserBack
+                      {{
+                          if transient {{
+                              *key = egui::Key::Escape;
+                              return true;
+                          }}
+                          if *pressed && !*repeat {{
+                              self.back_pending = true;
+                          }}
+                          return false;
+                      }}
+                      true
+                  }});
+              }}
+          '''+s[b:]
+          old='        self.map_android_back(raw);'
+          assert s.count(old)==1
+          s=s.replace(old,'        self.map_android_back(ctx, raw);',1)
+          a=s.index('        if self.back_pending {{\n            self.back_pending = false;\n            // Never close DeckCraft from Esc/Back')
+          b=s.index('\n    }}\n\n    fn raw_input_hook(',a)
+          s=s[:a]+'''        if self.back_pending {{
+                      self.back_pending = false;
+                      self.close_asked = false;
+                      deck_move_task_to_background(&self.app);
+                  }}'''+s[b:]
+          assert s.count('deck_move_task_to_background(&self.app);')==1
+          assert 'finish_activity(&self.app);' in s  # explicit Quit remains intact
+          shell.write_text(s)
+          java=root/'templates/android/SafActivity.java'
+          t=java.read_text()
+          anchor='    private static final String TAG = "__TAG__";'
+          assert t.count(anchor)==1
+          t=t.replace(anchor,'''    // Called only for an unhandled Android Back gesture/button.
+              public void deckMoveTaskToBackground() {
+                  runOnUiThread(() -> {
+                      if (!isFinishing() && !isDestroyed()) {
+                          moveTaskToBack(true);
+                      }
+                  });
+              }
+
+          '''+anchor,1)
+          java.write_text(t)
+          # Retain the established native KEYCODE_BACK route, including on
+          # Android 13+; no predictive-back callback or duplicate dispatch.
+          project=root/'lib/android_project.py'
+          t=project.read_text()
+          anchor='    lines.append(f\'    <application {" ".join(app_attrs)}>\')'
+          assert t.count(anchor)==1
+          t=t.replace(anchor,'    app_attrs.append(\'android:enableOnBackInvokedCallback="false"\')\n'+anchor,1)
+          project.write_text(t)
+          ui=root/'source/deckcraft/crates/ui-egui/src/lib.rs'
+          t=ui.read_text()
+          t+='''
+          // Back is distinct from physical Escape and explicit document Close/Quit.
+          impl SlideApp {
+              pub fn android_back_has_transient_ui(&self, ctx: &egui::Context) -> bool {
+                  self.dialog.is_some()
+                      || self.palette.is_some()
+                      || self.show.is_some()
+                      || self.anim_preview.is_some()
+                      || ctx.any_popup_open()
+                      || ctx.text_edit_focused()
+                      || self.session.active().is_some_and(|d| d.selection.text.is_some())
+                      || (self.session.active().is_some() && self.backstage_open())
+              }
+          }
+          '''
+          ui.write_text(t)
+          assert 'moveTaskToBack(true)' in java.read_text()
+          print('PASS: Back backgrounds task; dialog/text/popup Escape and explicit Quit preserved')
+          PY
+          python3 -m py_compile builder/lib/android_project.py
+          bash -n builder/lib/build-common.sh
       - name: Install headless GPU and CJK test prerequisites
         shell: bash
         run: |

@@ -293,6 +293,14 @@ def stylus_wheel(root, baseline):
 
     # Keep the approved command artwork, including separate black/white arrow fills.
     ui = root / "source/vectorcraft/crates/ui-egui/src"
+    # The upstream UI declares its SVG loader only for tests. The wheel also
+    # installs it at Android startup, using the same workspace pin and features.
+    manifest = ui.parent / "Cargo.toml"
+    android_dependencies = """[target.'cfg(target_os = "android")'.dependencies]
+egui_extras = { workspace = true }
+
+"""
+    manifest.write_text(once(manifest.read_text(), "[dev-dependencies]", android_dependencies + "[dev-dependencies]"))
     assets = ui / "android_wheel_icons"
     assets.mkdir()
     names = re.search(r'const ICONS: \[&str; 12\] = \[([^\]]+)\];', source)
@@ -306,6 +314,7 @@ def stylus_wheel(root, baseline):
         arms.append(f'        "{name}" => egui::include_image!("android_wheel_icons/{name}.svg"),')
     icons = ui / "icons.rs"
     icons.write_text(icons.read_text() + """
+#[cfg(target_os = "android")]
 pub use egui_extras::install_image_loaders as install_android_wheel_loaders;
 
 pub fn paint_android_wheel(ui: &egui::Ui, name: &str, rect: egui::Rect, tint: egui::Color32) {

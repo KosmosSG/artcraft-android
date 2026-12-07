@@ -433,7 +433,7 @@ marker = android_dir / ".artcraft-android-builder-generated"
 # Bump this whenever the generated launcher template changes so stale wrappers (which live in the
 # source checkout and would otherwise be preserved forever) are regenerated automatically instead
 # of failing against a newer app API.
-GENERATOR_VERSION = "29-pdfcraft" if app == "pdfcraft" else "24"
+GENERATOR_VERSION = "30-pdfcraft" if app == "pdfcraft" else "24"
 
 # A complete adapter supplied by the user wins over auto-detection. This folder is maintained
 # inside the builder, while its contents are copied into this source checkout.
@@ -2256,6 +2256,7 @@ name = "android.permission.INTERNET"
             marker = "public String safPoll() { return results.poll(); }"
             if java_src.count(marker) != 1:
                 raise SystemExit("Cannot safely extend PDFCraft Activity: SAF poll anchor changed")
+            extension += "\n// PDFCRAFT_ANDROID_BACK_MINIMIZE: system Back backgrounds only this Activity.\n// Keep the NativeActivity and open editor session alive; never finish or exit.\nprivate void pdfMoveTaskToBackground() {\n    pdfPenHover = \"\";\n    moveTaskToBack(true);\n}\n@Override public void onBackPressed() {\n    pdfMoveTaskToBackground();\n}\n@android.annotation.TargetApi(33)\nprivate void pdfRegisterBackCallback() {\n    if (android.os.Build.VERSION.SDK_INT >= 33) {\n        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(\n            android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,\n            this::pdfMoveTaskToBackground);\n    }\n}\n"
             java_src = java_src.replace(marker, marker + "\n" + extension, 1)
             for signature in ('public boolean onKeyDown(int keyCode, KeyEvent event) {', 'public boolean onKeyUp(int keyCode, KeyEvent event) {', 'public boolean sendKeyEvent(KeyEvent event) {'):
                 if java_src.count(signature) != 1: raise SystemExit("PDFCraft pen key bridge changed")
@@ -2273,6 +2274,7 @@ name = "android.permission.INTERNET"
                 '        super.onCreate(savedInstanceState);\n'
                 '        pdfLifecycleTrace("onCreate:afterSuper");\n'
                 '        applyImmersiveFullscreen();\n'
+                '        pdfRegisterBackCallback();\n'
                 '        pdfWheelEnabled = getSharedPreferences("pdf_stylus_wheel", MODE_PRIVATE).getBoolean("enabled", false);\n'
                 '        pdfHandleInstallResult(getIntent());', 1)
             new_intent_hook = "        super.onNewIntent(intent);"

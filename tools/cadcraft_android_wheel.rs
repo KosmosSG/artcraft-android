@@ -150,7 +150,10 @@ pub fn cc_menu(app: &mut CadApp, ui: &mut egui::Ui, clicked: &mut Option<String>
         // the Android reference builder's unrelated global release feed.
         ui.menu_button("App Updates", |ui| {
             if ui.button("Check for Updates...").clicked() {
-                crate::cadcraft_android_wheel::check_cadcraft_updates();
+                if !crate::cadcraft_android_wheel::check_cadcraft_updates() {
+                    notify(ui.ctx(), "Could not open Android updater. Reopen CADCraft and try again.");
+                    ui.ctx().request_repaint();
+                }
                 ui.close();
             }
             ui.label("Download & install within CADCraft");
@@ -301,8 +304,8 @@ fn preview_actual_size(app: &CadApp, ctx: &egui::Context, dialog: Rect) {
 }
 
 #[cfg(target_os = "android")]
-pub fn check_cadcraft_updates() {
-    cadcraft_android_updater_bridge::check_updates();
+pub fn check_cadcraft_updates() -> bool {
+    cadcraft_android_updater_bridge::check_updates()
 }
 
 /// Visual pointer for hover-only Magic-Pencil motion. Painting is not a touch,

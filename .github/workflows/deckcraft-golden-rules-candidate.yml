@@ -527,6 +527,84 @@ jobs:
           test -x "$SDKMANAGER"
           "$SDKMANAGER" --install 'ndk;27.2.12479018' 'platforms;android-35' 'build-tools;35.0.0'
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - name: Apply PhotoCraft-style update presentation and channel preference
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path('builder')
+          java=root/'templates/android/SafActivity.java'
+          s=java.read_text()
+          def edit(old,new):
+              global s
+              assert s.count(old)==1,(old,s.count(old))
+              s=s.replace(old,new,1)
+          # Preserve explicit prior choices; fresh installations default to stable + preview.
+          assert s.count('getBoolean("preview", false)')>=3
+          s=s.replace('getBoolean("preview", false)','getBoolean("preview", true)')
+          edit('runOnUiThread(() -> new android.app.AlertDialog.Builder(this)\n            .setTitle("DeckCraft Updates").setMessage(message).setPositiveButton("OK", null).show());',
+               'runOnUiThread(() -> android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show());')
+          edit('String bestName = null; boolean bestPreview = false;', 'String bestName = null; boolean bestPreview = false; String bestNotes = "";')
+          edit('bestName = tag; bestPreview = r.optBoolean("prerelease"); break;',
+               'bestName = tag; bestPreview = r.optBoolean("prerelease"); bestNotes = r.optString("body", ""); break;')
+          edit('final String label = bestName; final boolean preview = bestPreview;',
+               'final String label = bestName; final boolean preview = bestPreview; final String notes = bestNotes.length() > 1200 ? bestNotes.substring(0, 1200) + "…" : bestNotes;')
+          edit('new android.app.AlertDialog.Builder(this).setTitle(preview ? "DeckCraft preview update" : "DeckCraft stable update")',
+               'new android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK).setTitle("DeckCraft " + label.substring("deckcraft-v".length()) + " is available")')
+          edit('.setMessage((preview ? "Preview release\\n" : "Stable release\\n") + label + "\\nInstalled: " + installed.versionName + "\\nDownload to verify package, version, ARM64 and original signing certificate.")',
+               '.setMessage("You have " + installed.versionName + ".\\n\\n" + (preview ? "Preview release" : "Stable release") + "\\n" + notes + "\\n\\nDownload and verify the update? Save your work first.")')
+          edit('.setNegativeButton("Cancel", null).setPositiveButton("Download and verify",',
+               '.setNegativeButton("Later", null).setPositiveButton("Download and verify",')
+          # Candidate cannot install a production update. Preserve the real production checks.
+          edit('private void deckCheckUpdates(boolean startup) {',
+               'private void deckCheckUpdates(boolean startup) {\n        if (!"com.artcraft.deckcraft".equals(getPackageName())) { if (!startup) deckMessage("Updates are disabled in this isolated test build."); return; }')
+          # Show the persisted selected channel in the existing checkmark menu.
+          edit('"Dk Preview releases: " + (enabled ? "ON" : "OFF")',
+               '"Update channel: " + (enabled ? "Stable + Preview Releases" : "Stable Releases Only")')
+          assert 'deckCertificates(installed).equals(deckCertificates(next))' in s
+          assert 'next.getLongVersionCode() <= installed.getLongVersionCode()' in s
+          assert 'APK hash mismatch' in s and 'getBoolean("startup", false)' in s
+          java.write_text(s)
+          ui=root/'source/deckcraft/crates/ui-egui/src/lib.rs'
+          t=ui.read_text()
+          old='.unwrap_or((false, false));'
+          assert t.count(old)==1
+          t=t.replace(old,'.unwrap_or((false, true));',1)
+          t=t.replace('✓  Toggle Update Check at Startup','✓  Check for Updates at Startup').replace('    Toggle Update Check at Startup','    Check for Updates at Startup')
+          t=t.replace('✓  Toggle Preview Releases','✓  Stable + Preview Releases').replace('    Toggle Preview Releases','✓  Stable Releases Only')
+          ui.write_text(t)
+          menu=root/'source/deckcraft/crates/ui-egui/src/menus.rs'
+          t=menu.read_text()
+          t=t.replace('("Toggle Update Check at Startup", "app.updateSettings")','("Startup Update Settings", "app.updateSettings")')
+          t=t.replace('("Toggle Preview Releases", "app.previewSettings")','("Toggle Update Channel (Stable / Preview)", "app.previewSettings")')
+          menu.write_text(t)
+          # D/C/S labels were intentionally changed by the Android port: test the actual
+          # visible labels while retaining both original document-state assertions.
+          p=root/'source/deckcraft/crates/ui-egui/src/backstage/tests.rs'
+          t=p.read_text()
+          a=t.index('fn close_closes_and_asks_about_unsaved_changes()')
+          b=t.index('\n/// Ctrl+W asks too',a)
+          section=t[a:b]
+          assert section.count('get_by_label("Cancel")')==1
+          assert section.count('get_by_label("Don\'t Save")')==1
+          section=section.replace('get_by_label("Cancel")','get_by_label("Cancel (C)")').replace('get_by_label("Don\'t Save")','get_by_label("Don\'t Save (D)")')
+          p.write_text(t[:a]+section+t[b:])
+          print('PASS: updater presentation, persisted channel, D/C/S test labels and production checks')
+          PY
+      - name: Install headless GPU and CJK test prerequisites
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -o Acquire::Retries=3
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 vulkan-tools fonts-noto-cjk fontconfig
+          fc-cache -f
+          fc-match :lang=ko
+          mkdir -p "$RUNNER_TEMP/deckcraft-xdg-runtime"
+          chmod 700 "$RUNNER_TEMP/deckcraft-xdg-runtime"
+          echo "XDG_RUNTIME_DIR=$RUNNER_TEMP/deckcraft-xdg-runtime" >> "$GITHUB_ENV"
+          echo "WGPU_BACKEND=vulkan" >> "$GITHUB_ENV"
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/deckcraft-xdg-runtime"
+          vulkaninfo --summary
       - name: Run complete DeckCraft UI library regression suite
         working-directory: builder/source/deckcraft
         run: cargo test -p deckcraft-ui-egui --lib

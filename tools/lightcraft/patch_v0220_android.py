@@ -100,10 +100,12 @@ def source_changes(source: Path) -> dict[Path, str]:
         "Help menu layout")
     # The upstream UI crate does not register an image loader. Without this,
     # the embedded LC PNG renders as egui's red warning triangle.
-    # Upstream v0.22.0 already declares egui_extras: add only the image loader feature.
+    # v0.22.0 has no workspace.dependencies.image. Pin the image crate to
+    # its upstream Cargo.lock version and enable only PNG for the Lc icon.
+    # This also enables PNG decoding in egui_extras via Cargo feature unification.
     cargo_ui = once(originals["cargo_ui"],
         'egui_extras = { workspace = true }',
-        'egui_extras = { workspace = true, features = ["image"] }\nimage = { workspace = true, features = ["png"] }',
+        'egui_extras = { workspace = true, features = ["image"] }\nimage = { version = "=0.25.10", default-features = false, features = ["png"] }',
         "LC PNG image loader dependencies")
     # Android-only compact Lc menu: reuse existing appearance/update commands.
     # Keep the desktop menu unchanged and do not add font controls.

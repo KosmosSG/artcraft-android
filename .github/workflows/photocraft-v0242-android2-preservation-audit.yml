@@ -1,0 +1,107 @@
+name: PhotoCraft v0.24.2 Android.2 - full published feature preservation audit
+on:
+  push:
+    branches:
+      - integration/photocraft-v0242-android2-preserve-20261207
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reconcile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      BASELINE: "36cace94c2fb589cae68a614eef6d8e98a4230c4"
+      OLD_UPSTREAM: "45066c48292e92229ada3459a83453439514c83d"
+      NEW_UPSTREAM: "bdc42775ff6d07b65929c3e9bd56efa6c64fc5dc"
+      OLD_WORKFLOW: ".github/workflows/photocraft-v0231-android5-optimized-production-release.yml"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Reconstruct exact published Android.5 overlays and reconcile against v0.24.2
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p preservation-report
+          REPORT="$PWD/preservation-report"
+          OLD="$RUNNER_TEMP/photocraft-published"
+          test "$(git rev-list -n 1 photocraft-v0.23.1-android.5)" = "$BASELINE"
+          git merge-base --is-ancestor "$BASELINE" HEAD
+          git worktree add --detach "$OLD" "$BASELINE"
+          # Replay only the three non-signing source preparation stages from the
+          # exact published recipe. Never execute its build, signing or release stages.
+          python3 - "$OLD/$OLD_WORKFLOW" "$REPORT" <<'PY'
+          import pathlib, sys, textwrap
+          source = pathlib.Path(sys.argv[1]).read_text().splitlines()
+          out = pathlib.Path(sys.argv[2])
+          names = [
+              "Retarget exact upstream pin and Android version in disposable CI checkout only",
+              "Check out exact latest official v0.23.1 source without changing project history",
+              "Adapt upstream v0.23.1 UI while preserving owner Android features (runner only)",
+          ]
+          for i, name in enumerate(names):
+              start = source.index("      - name: " + name)
+              end = next(j for j in range(start + 1, len(source)) if source[j].startswith("      - name: "))
+              body = source[start:end]
+              run = body.index("        run: |")
+              script = textwrap.dedent("\n".join(body[run+1:])).strip() + "\n"
+              (out / f"replay-{i}.sh").write_text(script)
+          PY
+          (
+            cd "$OLD"
+            export UPSTREAM_TAG=v0.23.1 UPSTREAM_SHA="$OLD_UPSTREAM" PHOTOCRAFT_OVERRIDE_VERSION=0.23.1-android.5
+            for stage in 0 1 2; do
+              bash "$REPORT/replay-$stage.sh"
+            done
+            test "$(git -C source/photocraft rev-parse HEAD)" = "$OLD_UPSTREAM"
+            # Collect every Android delta, including newly generated Rust and
+            # resource files; do not reduce the feature set to a selected subset.
+            git add -A -- adapters/photocraft vendor templates lib
+            git diff --cached --binary HEAD -- adapters/photocraft vendor templates lib > "$REPORT/published-android.patch"
+            git diff --cached --name-status HEAD -- adapters/photocraft vendor templates lib > "$REPORT/published-android-files.txt"
+            git -C source/photocraft add -A
+            git -C source/photocraft diff --cached --binary HEAD > "$REPORT/published-upstream-overlay.patch"
+            git -C source/photocraft diff --cached --name-status HEAD > "$REPORT/published-upstream-files.txt"
+            test -s "$REPORT/published-android.patch"
+            test -s "$REPORT/published-upstream-overlay.patch"
+          ) 2>&1 | tee "$REPORT/reconstruction.log"
+          # Recover owner-approved artwork before checking the upstream merge.
+          icon=source/photocraft/assets/app-icon/hicolor/256x256/apps/ai.storyteller.photocraft.png
+          brand=source/photocraft/assets/app-icon/hicolor/128x128/apps/ai.storyteller.photocraft.png
+          git clone --depth 1 --branch v0.24.2 https://github.com/storytold/photocraft.git source/photocraft
+          test "$(git -C source/photocraft rev-parse HEAD)" = "$NEW_UPSTREAM"
+          git -C source/photocraft fetch --no-tags --depth=1 origin "$OLD_UPSTREAM"
+          test "$(git -C source/photocraft rev-parse FETCH_HEAD)" = "$OLD_UPSTREAM"
+          # Three-way reconciliation preserves new upstream code where possible.
+          # Any conflict is a blocker, not permission to delete an Android feature.
+          set +e
+          git apply --3way --index "$REPORT/published-android.patch" > "$REPORT/android-merge.log" 2>&1
+          android_result=$?
+          git -C source/photocraft apply --3way --index "$REPORT/published-upstream-overlay.patch" > "$REPORT/upstream-merge.log" 2>&1
+          upstream_result=$?
+          set -e
+          git diff --name-only --diff-filter=U > "$REPORT/android-conflicts.txt"
+          git -C source/photocraft diff --name-only --diff-filter=U > "$REPORT/upstream-conflicts.txt"
+          git diff --binary HEAD -- adapters/photocraft vendor templates lib > "$REPORT/candidate-android-review.patch"
+          git -C source/photocraft diff --binary HEAD > "$REPORT/candidate-upstream-review.patch"
+          base64 --decode tools/photocraft_v019_pc_launcher.png.b64 > "$icon"
+          echo "addd5c0eec37a85984e53981b811288cbc06ea238ed453e4381cb828b4c4e5a7  $icon" | sha256sum --check
+          cp -f "$icon" "$brand"
+          sha256sum "$icon" "$brand" > "$REPORT/approved-branding.txt"
+          printf 'baseline=%s\nold_upstream=%s\nnew_upstream=%s\nandroid_merge_exit=%s\nupstream_merge_exit=%s\n' "$BASELINE" "$OLD_UPSTREAM" "$NEW_UPSTREAM" "$android_result" "$upstream_result" > "$REPORT/status.txt"
+          cat "$REPORT/status.txt"
+          cat "$REPORT/android-conflicts.txt" "$REPORT/upstream-conflicts.txt"
+          # No build/publish here: even a clean merge needs explicit review of
+          # the new craft host, menu dispatch, icons, view transforms and input.
+          test "$android_result" -eq 0 && test "$upstream_result" -eq 0
+          test ! -s "$REPORT/android-conflicts.txt" && test ! -s "$REPORT/upstream-conflicts.txt"
+      - name: Upload preservation evidence (source only, no APK or signing keys)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PhotoCraft-v0242-android2-published-feature-reconciliation
+          path: preservation-report/
+          if-no-files-found: warn
+          retention-days: 14

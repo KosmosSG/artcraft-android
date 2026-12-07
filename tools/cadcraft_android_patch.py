@@ -343,6 +343,15 @@ def install_pen_button(reference: Path) -> None:
 """ + back_anchor, 1)
     if source.count("CADCRAFT_ANDROID_BACK_MINIMIZE") != 1:
         raise SystemExit("CADCraft Back override not installed")
+    # Opt in explicitly on target SDK 35; older Android ignores the attribute.
+    generator = reference / "lib/android_project.py"
+    manifest_source = generator.read_text(encoding="utf-8")
+    manifest_anchor = '    lines.append(f\'    <application {" ".join(app_attrs)}>\')'
+    if manifest_source.count(manifest_anchor) != 1:
+        raise SystemExit("CADCraft Back manifest anchor changed")
+    generator.write_text(manifest_source.replace(manifest_anchor,
+        '    app_attrs.append(\'android:enableOnBackInvokedCallback="true"\')\\n'
+        + manifest_anchor, 1), encoding="utf-8")
     java.write_text(source, encoding="utf-8")
 
     # Vendor crate is copied into the CADCraft source during the builder step.

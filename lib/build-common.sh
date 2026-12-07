@@ -308,6 +308,9 @@ if app == "photocraft":
         fixed.append("crates/engine/src/presets/mod.rs")
 
 if app == "pdfcraft":
+    # v0.23.2 requires the framework runtime before the first Android UI pass.
+    if __import__("tomllib").loads((src / "Cargo.toml").read_text())["workspace"]["package"]["version"] == "0.23.2":
+        __import__("subprocess").run([sys.executable, str(Path.cwd() / "tools/pdfcraft/fresh_runtime_patch.py"), str(src)], check=True)
     # Android's document-font cache is app-private; this guarded, exact-source patch lets
     # PDFCraft's *own embeddability validator* discover imported/shared TTF/OTF faces.
     # It does not alter how PDF fonts are embedded or how existing documents render.

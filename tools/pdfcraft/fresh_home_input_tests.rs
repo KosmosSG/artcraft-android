@@ -74,3 +74,50 @@ fn fresh_pdfcraft_open_host_cancel_does_not_open_document() {
     h.steps(4);
     assert!(h.state().views.is_empty(), "cancel must not open a document");
 }
+
+
+// Same egui input, with and without the framework runtime. This isolates the
+// missing launcher initialization from Android hardware delivery.
+#[test]
+fn fresh_pdfcraft_runtime_bootstrap_pointer_feed() {
+    for installed in [false, true] {
+        let ctx = egui::Context::default();
+        if installed {
+            PdfCraftApp::install_android_runtime(&ctx).unwrap();
+        }
+        let p = egui::pos2(100.0, 100.0);
+        let mut saw_egui_press = false;
+        let mut saw_framework_press = false;
+        let mut saw_framework_release = false;
+        for pressed in [true, false] {
+            let mut input = egui::RawInput::default();
+            input.events = vec![egui::Event::PointerMoved(p), fresh_primary(p, pressed)];
+            let _ = ctx.run_ui(input, |ui| {
+                saw_egui_press |= ui.ctx().input(|i| i.pointer.primary_pressed());
+                let frame = craft::ui::runtime::pointer::frame(ui.ctx());
+                saw_framework_press |= frame.press.is_some();
+                saw_framework_release |= frame.release.is_some();
+            });
+        }
+        assert!(saw_egui_press, "egui received primary press regardless of runtime install");
+        assert_eq!(saw_framework_press, installed, "framework press depends on bootstrap");
+        assert_eq!(saw_framework_release, installed, "framework release depends on bootstrap");
+    }
+}
+
+#[test]
+fn fresh_pdfcraft_batched_native_touch_tap() {
+    let mut h = harness(&[]);
+    h.steps(4);
+    let p = fresh_open_tile_pos(&h);
+    let touch = |phase| egui::Event::Touch {
+        device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), phase, pos: p, force: None,
+    };
+    // Published adapter defers DOWN until UP identifies the tap.
+    support::input::one_frame(&mut h.h, [
+        touch(egui::TouchPhase::Start), egui::Event::PointerMoved(p), fresh_primary(p, true),
+        touch(egui::TouchPhase::End), fresh_primary(p, false), egui::Event::PointerGone,
+    ]);
+    h.steps(4);
+    fresh_assert_one_open(&h);
+}

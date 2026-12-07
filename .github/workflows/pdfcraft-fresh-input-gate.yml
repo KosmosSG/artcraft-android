@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/pdfcraft-fresh-input-gate.yml'
       - 'tools/pdfcraft/fresh_home_input_tests.rs'
+      - 'tools/pdfcraft/fresh_runtime_patch.py'
+      - 'lib/build-common.sh'
   workflow_dispatch:
 permissions:
   contents: read
@@ -29,7 +31,7 @@ jobs:
           set -euo pipefail
           git merge-base --is-ancestor 0c6c55a14ed304c7465d953b5602539499c9b529 HEAD
           git diff --name-only 0c6c55a14ed304c7465d953b5602539499c9b529 HEAD | tee /tmp/pdfcraft-changed
-          if grep -Ev '^([.]github/workflows/pdfcraft-fresh-input-gate[.]yml|tools/pdfcraft/fresh_home_input_tests[.]rs|docs/pdfcraft-v0232-fresh[.]md)$' /tmp/pdfcraft-changed; then exit 1; fi
+          if grep -Ev '^([.]github/workflows/pdfcraft-fresh-input-gate[.]yml|tools/pdfcraft/fresh_home_input_tests[.]rs|tools/pdfcraft/fresh_runtime_patch[.]py|lib/build-common[.]sh|docs/pdfcraft-v0232-fresh[.]md)$' /tmp/pdfcraft-changed; then exit 1; fi
       - uses: dtolnay/rust-toolchain@stable
       - name: Install upstream Linux test dependencies
         run: |
@@ -41,6 +43,8 @@ jobs:
           git clone --depth 1 --branch v0.23.2 https://github.com/storytold/pdfcraft.git upstream
           test "$(git -C upstream rev-parse HEAD)" = 1955e5635f37405e001a086eb00f06762d3296a7
           printf '\n' >> upstream/crates/ui-egui/tests/it/pickers.rs
+          python3 tools/pdfcraft/fresh_runtime_patch.py upstream --test-harness
+          python3 tools/pdfcraft/fresh_runtime_patch.py upstream --test-harness
           cat tools/pdfcraft/fresh_home_input_tests.rs >> upstream/crates/ui-egui/tests/it/pickers.rs
       - name: Exercise upstream real Home hit targets and file dispatch
         working-directory: upstream

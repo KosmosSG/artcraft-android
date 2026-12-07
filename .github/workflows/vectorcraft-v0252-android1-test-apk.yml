@@ -310,7 +310,8 @@ jobs:
           '''
           p.write_text(s.replace(anchor,gate+anchor,1))
           PY
-          bash builder/build.sh -vectorcraft --noupdate "-appicon=$RUNNER_TEMP/vectorcraft-test-icon.png"
+          mkdir -p candidate-build-diagnostics
+          bash builder/build.sh -vectorcraft --noupdate "-appicon=$RUNNER_TEMP/vectorcraft-test-icon.png" 2>&1 | tee candidate-build-diagnostics/build.log
           grep -Fq 'VcPanOrigin::Glass' builder/source/vectorcraft/vendor/winit/src/platform_impl/android/mod.rs
           grep -Fq 'vc_pan_gain' builder/source/vectorcraft/vendor/egui-winit/src/lib.rs
           grep -Fq 'self.vc_ime_reset.retire(retired_ime_resets);' builder/source/vectorcraft/vendor/egui-winit/src/lib.rs
@@ -353,6 +354,7 @@ jobs:
               assert z.getinfo("lib/arm64-v8a/libvectorcraft_android.so").compress_type == zipfile.ZIP_DEFLATED, "Native library not compressed"
               dex=[z.read(x) for x in files if x.endswith(".dex")]
               assert dex and any(b"VectorCraftActivity" in x for x in dex)
+              assert any(b"vcMoveTaskToBackground" in x and b"moveTaskToBack" in x for x in dex), "Back minimization missing from packaged DEX"
               # aapt2/Gradle compiles launcher mipmap entries into resources.arsc;
               # individual ic_launcher files do NOT necessarily appear as ZIP names.
               assert "resources.arsc" in files, "Android compiled resources missing"
@@ -403,6 +405,11 @@ jobs:
           6. From Vc > Check for Updates and About VectorCraft > Updates, confirm Android's bottom app-icon notification "Checking for updates…" and final result toast; startup update checks remain quiet.
           7. In-app Download & Install must retain verified GitHub APK download progress, Android's install approval, and signature/package security gates. Disposable test package must never replace production VectorCraft.
           8. Confirm 2-finger canvas pan directions, trackpad pan, dialogs and imported .ai typing remain usable.
+          ## Back gesture device checks
+          1. Edit a document without saving; swipe Back from each screen edge separately.
+          2. Confirm task remains in Recents and reopening preserves the live document and undo history.
+          3. With soft keyboard visible, confirm Back dismisses the keyboard first; repeat to minimize.
+          4. Confirm Ctrl+Q still follows the existing unsaved-changes confirmation flow.
           Device testing is pending; automated build success alone is not a PASS for hover or typing.
           EOF
       - name: Upload test artifact only — never publish a GitHub Release
@@ -411,6 +418,14 @@ jobs:
           name: VectorCraft-v0.25.2-android.1-UPSTREAM-INTEGRATION-ARM64-TEST-ONLY
           path: private-test/
           if-no-files-found: error
+          retention-days: 7
+      - name: Upload failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: VectorCraft-candidate-build-failure-log
+          path: candidate-build-diagnostics/build.log
+          if-no-files-found: ignore
           retention-days: 7
       - name: Delete disposable builder signing materials
         if: always()

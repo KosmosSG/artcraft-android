@@ -14,6 +14,7 @@ on:
       - tools/vectorcraft/patch_v0252_android1_host_runtime.py
       - tools/vectorcraft/android_host_v0252.rs
       - tools/vectorcraft/test_android_host_v0252.rs
+      - tools/vectorcraft/patch_v0252_android1_performance.py
 
 permissions:
   contents: read
@@ -83,6 +84,23 @@ jobs:
             rustfmt --edition 2024 --config skip_children=true --emit stdout "$file" >/dev/null
             echo "PASS Rust syntax: $file"
           done
+          python3 android-port/tools/vectorcraft/patch_v0252_android1_performance.py builder
+          for file in selection outline raster; do
+            rustfmt --edition 2024 --config skip_children=true --emit stdout "builder/source/vectorcraft/crates/ui-egui/src/canvas/$file.rs" >/dev/null
+          done
+          rustfmt --edition 2024 --config skip_children=true --emit stdout builder/source/vectorcraft/crates/ui-egui/src/app.rs >/dev/null
+          # Compile the actual pixel helpers and byte-for-byte regression test,
+          # not a separately maintained copy of the algorithm.
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          s = Path("builder/source/vectorcraft/crates/ui-egui/src/canvas/raster.rs").read_text()
+          start = s.index("fn moved_pixels(")
+          stop = s.index("/// The frame of `job` from `pixels`", start)
+          Path(os.environ["RUNNER_TEMP"], "vc-pan-pixels.rs").write_text(s[start:stop])
+          PY
+          rustc --edition=2024 --test "$RUNNER_TEMP/vc-pan-pixels.rs" -o "$RUNNER_TEMP/vc-pan-pixels"
+          "$RUNNER_TEMP/vc-pan-pixels"
           python3 android-port/tools/vectorcraft/bind_v0252_android1_craft_libs.py builder
           echo "Source audit only; no Cargo build, Android SDK, signing or APK."
       - name: Compile and exercise Android SAF queue against a mock transport

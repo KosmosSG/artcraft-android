@@ -22,3 +22,9 @@ Scope: every ArtCraft Android app maintained in this repository, including futur
 5. Follow the independent signing and publication gates for each app. The suite's central audit validates the contract but does **not**, by itself, prove runtime behavior or authorize production publication. Separately authorized untested preview releases must be labeled clearly.
 
 These are **future development/release requirements**, not assertions that every existing Android APK currently implements the updater.
+
+## Release golden rules (REQUIRED before every public release)
+
+- Follow [the ArtCraft release golden rules](docs/ARTCRAFT_RELEASE_GOLDEN_RULES.md) for every app and the launcher, including future apps, hotfixes and previews. **Code review and APK size optimization are separate mandatory gates.** Record commit-bound review findings and resolution, automated checks, measured APK sizes and optimization decisions, and exact final signed APK identity.
+- Resolve all release-blocking review findings; re-review changed source and rerun affected checks after optimization. Do not remove approved functionality or compromise performance or security to reduce size. Require documented justification and owner approval for material growth or optimization exceptions.
+- Every publication workflow (including private signing repositories) must enforce both gates before publishing. Missing or stale evidence blocks publication. Existing signing, device-evidence, and authorization rules remain in force; never claim unperformed review or testing.

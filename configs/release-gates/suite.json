@@ -265,5 +265,21 @@
     "feature_regression_tests_required": true,
     "device_test_before_claiming_compatibility": true,
     "automatically_consider_for_future_apps": true
+  },
+  "release_golden_rules": {
+    "policy_doc": "docs/ARTCRAFT_RELEASE_GOLDEN_RULES.md",
+    "apply_to_all_apps_and_launcher": true,
+    "apply_to_public_previews_and_hotfixes": true,
+    "code_review_required": true,
+    "resolve_release_blocking_findings": true,
+    "commit_bound_review_evidence": true,
+    "apk_size_optimization_required": true,
+    "measured_candidate_and_final_sizes": true,
+    "compare_previous_public_apk_when_available": true,
+    "preserve_features_and_performance": true,
+    "owner_approval_for_material_growth_or_exceptions": true,
+    "artifact_bound_optimization_evidence": true,
+    "fail_closed_on_missing_or_stale_evidence": true,
+    "existing_release_protections_unchanged": true
   }
 }

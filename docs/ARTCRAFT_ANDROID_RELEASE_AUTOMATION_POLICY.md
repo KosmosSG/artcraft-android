@@ -25,6 +25,10 @@ GitHub Releases, not Google Play.
    latest repository release belongs to every app. In-app updater logic must
    filter by the app and understand the published version format.
 
+## Mandatory release golden rules (7 December 2026)
+
+Before each public release, require both **code review** and **APK size optimization**, with commit-bound review and artifact-bound optimization evidence. See [the suite-wide standard](ARTCRAFT_RELEASE_GOLDEN_RULES.md). Apply it to all current/future apps, the launcher, hotfixes and previews. Missing evidence blocks publication; existing signing, device and authorization gates remain in force.
+
 ## Implementation progress
 
 - **PhotoCraft:** guarded automatic promotion workflow installed in the

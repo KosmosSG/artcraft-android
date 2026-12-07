@@ -23,6 +23,17 @@ for key in ("apply_to_all_apps", "photocraft_reference", "ttf_otf_import_via_saf
             "device_test_before_claiming_compatibility",
             "automatically_consider_for_future_apps"):
     assert features.get(key) is True, "Required suite feature missing: "+key
+golden=d.get("release_golden_rules",{})
+assert golden.get("policy_doc")=="docs/ARTCRAFT_RELEASE_GOLDEN_RULES.md"
+assert Path(golden["policy_doc"]).is_file(), "Golden rules document missing"
+for key in ("apply_to_all_apps_and_launcher", "apply_to_public_previews_and_hotfixes",
+            "code_review_required", "resolve_release_blocking_findings", "commit_bound_review_evidence",
+            "apk_size_optimization_required", "measured_candidate_and_final_sizes",
+            "compare_previous_public_apk_when_available", "preserve_features_and_performance",
+            "owner_approval_for_material_growth_or_exceptions", "artifact_bound_optimization_evidence",
+            "fail_closed_on_missing_or_stale_evidence", "existing_release_protections_unchanged"):
+    assert golden.get(key) is True, "Required golden rule missing: "+key
+print("PASS: Mandatory code-review and APK-optimization policy configured; per-release evidence still required.")
 naming=d.get("version_naming",{})
 assert naming.get("scheme")=="upstream-semver-plus-android-revision-v1", "Unsupported suite naming scheme"
 assert naming.get("version_name")=="MAJOR.MINOR.PATCH-android.REVISION"

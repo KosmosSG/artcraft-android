@@ -1,0 +1,170 @@
+name: PhotoCraft v0.24.2 Android.2 - published feature migration and ARM64 TEST
+on:
+  push:
+    branches:
+      - integration/photocraft-v0242-android2-preserve-20261207
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reconcile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    env:
+      BASELINE: "36cace94c2fb589cae68a614eef6d8e98a4230c4"
+      OLD_UPSTREAM: "45066c48292e92229ada3459a83453439514c83d"
+      NEW_UPSTREAM: "bdc42775ff6d07b65929c3e9bd56efa6c64fc5dc"
+      OLD_WORKFLOW: ".github/workflows/photocraft-v0231-android5-optimized-production-release.yml"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Reconstruct exact published Android.5 overlays and reconcile against v0.24.2
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p preservation-report
+          REPORT="$PWD/preservation-report"
+          OLD="$RUNNER_TEMP/photocraft-published"
+          test "$(git rev-list -n 1 photocraft-v0.23.1-android.5)" = "$BASELINE"
+          git merge-base --is-ancestor "$BASELINE" HEAD
+          git worktree add --detach "$OLD" "$BASELINE"
+          # Replay only the three non-signing source preparation stages from the
+          # exact published recipe. Never execute its build, signing or release stages.
+          python3 - "$OLD/$OLD_WORKFLOW" "$REPORT" <<'PY'
+          import pathlib, sys, textwrap
+          source = pathlib.Path(sys.argv[1]).read_text().splitlines()
+          out = pathlib.Path(sys.argv[2])
+          names = [
+              "Retarget exact upstream pin and Android version in disposable CI checkout only",
+              "Check out exact latest official v0.23.1 source without changing project history",
+              "Adapt upstream v0.23.1 UI while preserving owner Android features (runner only)",
+          ]
+          for i, name in enumerate(names):
+              start = source.index("      - name: " + name)
+              end = next(j for j in range(start + 1, len(source)) if source[j].startswith("      - name: "))
+              body = source[start:end]
+              run = body.index("        run: |")
+              script = textwrap.dedent("\n".join(body[run+1:])).strip() + "\n"
+              (out / f"replay-{i}.sh").write_text(script)
+          PY
+          (
+            cd "$OLD"
+            export UPSTREAM_TAG=v0.23.1 UPSTREAM_SHA="$OLD_UPSTREAM" PHOTOCRAFT_OVERRIDE_VERSION=0.23.1-android.5
+            for stage in 0 1 2; do
+              bash "$REPORT/replay-$stage.sh"
+            done
+            test "$(git -C source/photocraft rev-parse HEAD)" = "$OLD_UPSTREAM"
+            # Collect every Android delta, including newly generated Rust and
+            # resource files; do not reduce the feature set to a selected subset.
+            git add -A -- adapters/photocraft vendor templates lib
+            git diff --cached --binary HEAD -- adapters/photocraft vendor templates lib > "$REPORT/published-android.patch"
+            git diff --cached --name-status HEAD -- adapters/photocraft vendor templates lib > "$REPORT/published-android-files.txt"
+            git -C source/photocraft add -A
+            git -C source/photocraft diff --cached --binary HEAD > "$REPORT/published-upstream-overlay.patch"
+            git -C source/photocraft diff --cached --name-status HEAD > "$REPORT/published-upstream-files.txt"
+            test -s "$REPORT/published-android.patch"
+            test -s "$REPORT/published-upstream-overlay.patch"
+          ) 2>&1 | tee "$REPORT/reconstruction.log"
+          # Recover owner-approved artwork before checking the upstream merge.
+          icon=source/photocraft/assets/app-icon/hicolor/256x256/apps/ai.storyteller.photocraft.png
+          brand=source/photocraft/assets/app-icon/hicolor/128x128/apps/ai.storyteller.photocraft.png
+          git clone --depth 1 --branch v0.24.2 https://github.com/storytold/photocraft.git source/photocraft
+          test "$(git -C source/photocraft rev-parse HEAD)" = "$NEW_UPSTREAM"
+          git -C source/photocraft fetch --no-tags --depth=1 origin "$OLD_UPSTREAM"
+          test "$(git -C source/photocraft rev-parse FETCH_HEAD)" = "$OLD_UPSTREAM"
+          # Reconcile the Android files, then migrate the conflicting
+          # upstream UI surfaces onto the pinned v0.24.2 framework.
+          set +e
+          git apply --3way --index "$REPORT/published-android.patch" > "$REPORT/android-merge.log" 2>&1
+          android_result=$?
+          set -e
+          cat "$REPORT/android-merge.log"
+          test "$android_result" -eq 1
+          python3 tools/photocraft_v0242_preserve.py "$OLD" 2>&1 | tee "$REPORT/migration.log"
+          base64 --decode tools/photocraft_v019_pc_launcher.png.b64 > "$icon"
+          echo "addd5c0eec37a85984e53981b811288cbc06ea238ed453e4381cb828b4c4e5a7  $icon" | sha256sum --check
+          cp -f "$icon" "$brand"
+          sha256sum "$icon" "$brand" > "$REPORT/approved-branding.txt"
+          git diff --binary HEAD -- adapters/photocraft vendor templates lib > "$REPORT/candidate-android-review.patch"
+          git -C source/photocraft diff --binary HEAD > "$REPORT/candidate-upstream-review.patch"
+          git diff --name-only --diff-filter=U > "$REPORT/android-conflicts.txt"
+          git -C source/photocraft diff --name-only --diff-filter=U > "$REPORT/upstream-conflicts.txt"
+          test ! -s "$REPORT/android-conflicts.txt" && test ! -s "$REPORT/upstream-conflicts.txt"
+      - name: Install Android toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.100.0"
+          targets: aarch64-linux-android,wasm32-unknown-unknown
+      - name: Compile Android.2 with recovered published overlays (TEST ONLY)
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ARTCRAFT_TARGET_SDK=35 ARTCRAFT_BUILD_TOOLS_VERSION=35.0.0
+          export CARGO_BUILD_JOBS=2 CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_STRIP=symbols
+          export PHOTOCRAFT_OVERRIDE_VERSION=0.24.2-android.2
+          mkdir -p keys
+          test ! -e keys/artcraft-builder.jks
+          python3 - <<'PY' > keys/.keystore-password
+          import secrets
+          print(secrets.token_urlsafe(32))
+          PY
+          chmod 600 keys/.keystore-password
+          TEST_KEY_PASSWORD="$(<keys/.keystore-password)"
+          keytool -genkeypair -noprompt -keystore keys/artcraft-builder.jks -storetype JKS -storepass "$TEST_KEY_PASSWORD" -keypass "$TEST_KEY_PASSWORD" -alias artcraftbuilder -keyalg RSA -keysize 2048 -validity 30 -dname "CN=PhotoCraft CI Disposable Test, OU=CI, O=ArtCraft, C=US"
+          chmod 600 keys/artcraft-builder.jks
+          EXPECTED_CERT="$(keytool -exportcert -keystore keys/artcraft-builder.jks -alias artcraftbuilder -storepass "$TEST_KEY_PASSWORD" | sha256sum | awk '{print tolower($1)}')"
+          echo "EXPECTED_CERT=$EXPECTED_CERT" >> "$GITHUB_ENV"
+          bash build.sh -photocraft
+          test -s output/photocraft-0.24.2.apk
+          mkdir -p verified
+          cp output/photocraft-0.24.2.apk verified/PhotoCraft-v0.24.2-android.2-ARM64-TEMP-SIGNED.apk
+      - name: Verify test APK package, version, ABI and disposable signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=verified/PhotoCraft-v0.24.2-android.2-ARM64-TEMP-SIGNED.apk
+          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$AAPT" dump badging "$APK" | tee verified/package.txt
+          grep -Fq "name='com.artcraft.photocraft.candidate_v0242a2'" verified/package.txt
+          grep -Fq "versionName='0.24.2-android.2'" verified/package.txt
+          "$APKSIGNER" verify --verbose --print-certs "$APK" > verified/signer.txt
+          ACTUAL_CERT="$(awk -F': ' '/Signer #1 certificate SHA-256 digest/ {print tolower($2)}' verified/signer.txt | tr -d ':')"
+          test "$ACTUAL_CERT" = "$EXPECTED_CERT"
+          test "$ACTUAL_CERT" != "edda8ab30390e383e10450193b8ae5864312a6ff80e9d6c7f3437816524e6936"
+          unzip -tq "$APK"
+          python3 - "$APK" <<'PY'
+          import sys,zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              libs=[n for n in z.namelist() if n.startswith("lib/") and n.endswith(".so")]
+              assert libs and all(n.startswith("lib/arm64-v8a/") for n in libs),libs
+              assert any("ic_launcher" in n for n in z.namelist())
+          PY
+          sha256sum "$APK" > verified/SHA256SUMS.txt
+          printf 'upstream=%s\nbaseline=%s\ncommit=%s\n' "$NEW_UPSTREAM" "$BASELINE" "$GITHUB_SHA" > verified/SOURCE.txt
+      - name: Upload verified test APK (not production or device verified)
+        uses: actions/upload-artifact@v4
+        with:
+          name: PhotoCraft-v0.24.2-android.2-ARM64-TEMP-SIGNED
+          path: verified/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Compiler diagnostic summary
+        if: failure()
+        shell: bash
+        run: |
+          if compgen -G 'logs/photocraft*.log' > /dev/null; then
+            grep -En -A 8 'error(\[E[0-9]+\])?:|failed to|could not compile' logs/photocraft*.log | tail -n 240 || true
+          fi
+      - name: Upload preservation evidence (source only, no APK or signing keys)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PhotoCraft-v0242-android2-published-feature-reconciliation
+          path: |
+            preservation-report/
+            logs/photocraft*.log
+          if-no-files-found: warn
+          retention-days: 14

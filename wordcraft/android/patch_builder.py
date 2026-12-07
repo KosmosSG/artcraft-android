@@ -159,7 +159,7 @@ def main() -> None:
         "    wc_fields = '\\n    wc: wordcraft_android::Tools,' if app == 'wordcraft' else ''\n"
         "    wc_new_setup = '        let wc_tools = wordcraft_android::Tools::new(&app);\\n' if app == 'wordcraft' else ''\n"
         "    wc_new_init = ', wc: wc_tools' if app == 'wordcraft' else ''\n"
-        "    wc_logic = '        self.inner.android_capture_unsaved_dcs(ctx);\\n        self.wc.unsaved_dialog(self.inner.android_unsaved_dcs_active(), ctx);\\n        self.wc.poll(&mut self.inner, ctx);\\n' if app == 'wordcraft' else ''\n"
+        "    wc_logic = '        self.wc.unsaved_dialog(self.inner.android_unsaved_dcs_active(), ctx);\\n        self.wc.poll(&mut self.inner, ctx);\\n' if app == 'wordcraft' else ''\n"
         "    wc_raw_dcs = '        self.wc.capture_unsaved_keys(self.inner.android_unsaved_dcs_active(), ctx, raw);\\n' if app == 'wordcraft' else ''\n"
         "    wc_trackpad_scroll = '        self.wc.inject_trackpad_scroll(ctx, raw, self.modifiers);\\n' if app == 'wordcraft' else ''\n"
         "    wc_touch_pan = '        self.wc.inject_touch_pan(ctx, raw, self.modifiers, self.inner.canvas.canvas_rect);\\n' if app == 'wordcraft' else ''\n"
@@ -249,26 +249,25 @@ def main() -> None:
         rgba = approved.convert("RGBA").resize((40, 40), Image.Resampling.LANCZOS)
         (root / "source" / "wordcraft" / "crates" / "ui-egui" / "src" /
          "wordcraft-android-menu-icon.rgba").write_bytes(rgba.tobytes())
-    # Add ArtCraft as a real ribbon dropdown, with room reserved by the tab
-    # planner. Other app checkouts and the upstream repository are untouched.
+    # WordCraft v0.20 moved the tab strip into craft::menu::Ribbon. Put the
+    # ArtCraft menu immediately before it in the same horizontal row.
     ribbon = root / "source" / "wordcraft" / "crates" / "ui-egui" / "src" / "ribbon.rs"
     ribbon_text = ribbon.read_text(encoding="utf-8")
     ribbon_text = exactly_once(
         ribbon_text,
-        "let button_levels = [button_widths(0), button_widths(1), button_widths(2)];",
-        "let android_tools_width = if cfg!(target_os = \"android\") { 42.0 } else { 0.0 };\n"
-        "                let button_levels = [button_widths(0), button_widths(1), button_widths(2)].map(|width| width + android_tools_width);",
-        "reserve native ArtCraft menu space",
+        '    let out = Ribbon::new(tl!("Ribbon").to_string(), &tabs, Bind::given(app.ui.tab.clone()))',
+        '    let mut out = no_ribbon();\n'
+        '    ui.horizontal(|ui| {\n'
+        '        #[cfg(target_os = "android")]\n'
+        '        artcraft_android_menu(ui);\n'
+        '        out = Ribbon::new(tl!("Ribbon").to_string(), &tabs, Bind::given(app.ui.tab.clone()))',
+        "place WordCraft launcher menu before the craft ribbon in the same row",
     )
     ribbon_text = exactly_once(
         ribbon_text,
-        "                    ui.with_layout(crate::rtl::far_side(ui, egui::Align::Center), |ui| {\n"
-        "                        // No document open (#1129): nothing to share, edit or comment on — but only",
-        "                #[cfg(target_os = \"android\")]\n"
-        "                artcraft_android_menu(ui);\n"
-        "                    ui.with_layout(crate::rtl::far_side(ui, egui::Align::Center), |ui| {\n"
-        "                        // No document open (#1129): nothing to share, edit or comment on — but only",
-        "place WordCraft launcher icon menu at top left of tab strip",
+        "        });\n    if collapsed != app.ui.ribbon_collapsed {",
+        "        });\n    });\n    if collapsed != app.ui.ribbon_collapsed {",
+        "close the combined Android menu and craft ribbon row",
     )
     ribbon.write_text(ribbon_text + Path(__file__).with_name("ribbon_android.rs.inc").read_text(), encoding="utf-8")
     from patch_stylus_ink import apply_stylus_ink

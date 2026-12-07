@@ -32,6 +32,36 @@ const HUB: f32 = 0.36;
 const DEFAULT_RADIUS: f32 = 128.0;
 const PLATE_SIZE: f32 = 312.0;
 
+// None retains the existing 80 ms idle fallback in capture().
+fn hover_poll_interval(open: bool, in_range: bool, moving: bool) -> Option<Duration> {
+    if open || (in_range && moving) {
+        Some(Duration::from_millis(16))
+    } else if in_range {
+        Some(Duration::from_millis(32))
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod hover_cadence_tests {
+    use super::*;
+    #[test]
+    fn idle_stays_at_existing_fallback() {
+        assert_eq!(hover_poll_interval(false, false, false), None);
+        assert_eq!(hover_poll_interval(false, false, true), None);
+    }
+    #[test]
+    fn real_motion_and_wheel_have_fast_cadence() {
+        assert_eq!(hover_poll_interval(false, true, true), Some(Duration::from_millis(16)));
+        assert_eq!(hover_poll_interval(true, false, false), Some(Duration::from_millis(16)));
+    }
+    #[test]
+    fn stationary_hover_reduces_work() {
+        assert_eq!(hover_poll_interval(false, true, false), Some(Duration::from_millis(32)));
+    }
+}
+
 pub struct Wheel {
     app: AndroidApp,
     path: Option<PathBuf>,
@@ -44,6 +74,7 @@ pub struct Wheel {
     open: bool,
     center: Option<Pos2>,
     pen_hover: Option<Pos2>,
+    last_hover_motion: Option<Instant>,
     hovered_segment: Option<usize>,
     just_isolated: bool,
     pending: Option<&'static str>,
@@ -57,6 +88,7 @@ impl Wheel {
             app: app.clone(), path, enabled: true, size: DEFAULT_SIZE, opacity: DEFAULT_OPACITY,
             slots: DEFAULT_SLOTS, last_slot: 1, settings_open: false,
             open: false, center: None, pen_hover: None,
+            last_hover_motion: None,
             hovered_segment: None, just_isolated: false, pending: None,
             feedback_message: "Hover + press stylus button to open wheel",
             feedback_at: Instant::now(),
@@ -162,11 +194,15 @@ impl Wheel {
         // native SurfaceView ACTION_HOVER_ENTER/MOVE reaches the Java bridge
         // but does not reliably wake a Rust frame. Poll the real JNI queue
         // from the very first frame, regardless of pointer, wheel visibility,
-        // settings or enable-state. 80 ms is the validated DeckCraft cadence;
-        // no synthetic hover locations or touch events are generated.
+        // settings or enable-state. Keep the validated 80 ms idle wakeup;
+        // real in-range hover gets a faster adaptive cadence below.
+        // No invented hover locations or touch events are generated.
         ctx.request_repaint_after(Duration::from_millis(80));
         if let Some((button, hover)) = self.poll_java(document_epoch) {
-            if hover == -1 { self.pen_hover = None; }
+            if hover == -1 {
+                self.pen_hover = None;
+                self.last_hover_motion = None;
+            }
             else if hover != 0 {
                 let bits = hover as u64;
                 let x = f32::from_bits((bits >> 32) as u32);
@@ -174,6 +210,9 @@ impl Wheel {
                 let ppp = ctx.pixels_per_point();
                 let pos = pos2(x / ppp, y / ppp);
                 if pos.is_finite() && ctx.content_rect().contains(pos) {
+                    if self.pen_hover != Some(pos) {
+                        self.last_hover_motion = Some(Instant::now());
+                    }
                     self.pen_hover = Some(pos);
                     // Show real pen hover when wheel is closed (do not invent
                     // touch or trackpad movement).
@@ -203,6 +242,13 @@ impl Wheel {
         if !self.enabled || self.settings_open {
             self.open = false;
             self.center = None;
+        }
+        // The first real hover sample accelerates subsequent frames. A stationary
+        // pen stays responsive without running the full editor at 60 Hz forever.
+        // HOVER_EXIT restores idle cadence; the independent cold-start poll remains.
+        let moving = self.last_hover_motion.is_some_and(|at| at.elapsed() < Duration::from_millis(200));
+        if let Some(interval) = hover_poll_interval(self.open, self.pen_hover.is_some(), moving) {
+            ctx.request_repaint_after(interval);
         }
         if !self.open { self.just_isolated = false; return; }
         let center = match self.center { Some(c) => c, None => return };
@@ -240,7 +286,6 @@ impl Wheel {
         if let Some(p) = self.pen_hover {
             self.hovered_segment = Self::radial_index(center,p,r);
         }
-        if self.open { ctx.request_repaint_after(std::time::Duration::from_millis(60)); }
     }
     // Crop-only approved original Fc launcher letterforms. The transparent
     // raster is generated from the user's approved icon by stage_v0201_wheel.py,

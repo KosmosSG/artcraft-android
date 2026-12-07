@@ -1,4 +1,4 @@
-name: FilmCraft v0.21.0 Android.2 input and theme recovery TEST (DISPOSABLE)
+name: FilmCraft v0.21.0 Android.3 adaptive stylus hover TEST (DISPOSABLE)
 'on':
   push:
     branches:
@@ -105,6 +105,8 @@ jobs:
       with:
         toolchain: 1.95.0
         targets: aarch64-linux-android
+    - name: Compile and run adaptive stylus hover cadence regression
+      run: python3 suite/tools/filmcraft/test_v0210_hover_cadence.py
     - name: Select Android SDK
       shell: bash
       run: 'set -euo pipefail
@@ -214,9 +216,9 @@ jobs:
     - name: Build separate-install FilmCraft ARM64 TEST APK with disposable signer
       shell: bash
       env:
-        FILMCRAFT_ANDROID_VERSION_NAME: 0.21.0-android.2-test
-        FILMCRAFT_TEST_PACKAGE: com.artcraft.filmcraft.candidate_v0210a2
-        FILMCRAFT_EPHEMERAL_VERSION_CODE: '2100002'
+        FILMCRAFT_ANDROID_VERSION_NAME: 0.21.0-android.3-test
+        FILMCRAFT_TEST_PACKAGE: com.artcraft.filmcraft.candidate_v0210a3
+        FILMCRAFT_EPHEMERAL_VERSION_CODE: '2100003'
         ARTCRAFT_TARGET_SDK: '35'
       run: |
         set -euo pipefail
@@ -227,19 +229,19 @@ jobs:
         python3 suite/tools/filmcraft/stage_v0210_gradle_retry.py filmcraft-builder/lib/build-common.sh
         bash -n filmcraft-builder/lib/build-common.sh
         cd filmcraft-builder
-        bash build.sh -filmcraft -packagename=com.artcraft.filmcraft.candidate_v0210a2 -appicon="$GITHUB_WORKSPACE/suite/assets/filmcraft/fc-user-approved.png"
+        bash build.sh -filmcraft -packagename=com.artcraft.filmcraft.candidate_v0210a3 -appicon="$GITHUB_WORKSPACE/suite/assets/filmcraft/fc-user-approved.png"
         test -s output/filmcraft-0.21.0.apk
-        mv -- output/filmcraft-0.21.0.apk output/filmcraft-0.21.0-android.2-test.apk
-        test -s output/filmcraft-0.21.0-android.2-test.apk
-        printf 'FilmCraft Android.2 APK bytes: '
-        stat -c %s output/filmcraft-0.21.0-android.2-test.apk
-        echo "FilmCraft Android.2 APK size: $(stat -c %s output/filmcraft-0.21.0-android.2-test.apk) bytes (strip=symbols, thin LTO)" >> "$GITHUB_STEP_SUMMARY"
+        mv -- output/filmcraft-0.21.0.apk output/filmcraft-0.21.0-android.3-test.apk
+        test -s output/filmcraft-0.21.0-android.3-test.apk
+        printf 'FilmCraft Android.3 APK bytes: '
+        stat -c %s output/filmcraft-0.21.0-android.3-test.apk
+        echo "FilmCraft Android.3 APK size: $(stat -c %s output/filmcraft-0.21.0-android.3-test.apk) bytes (strip=symbols, thin LTO)" >> "$GITHUB_STEP_SUMMARY"
     - name: Verify compiled APK artwork and retain candidate evidence
       shell: bash
       run: |
         set -euo pipefail
         python3 suite/tools/approved-branding/verify_apk.py filmcraft-builder integrated-candidate
-        python3 suite/tools/filmcraft/verify_android_features_apk_v019.py filmcraft-builder/output/filmcraft-0.21.0-android.2-test.apk integrated-candidate
+        python3 suite/tools/filmcraft/verify_android_features_apk_v019.py filmcraft-builder/output/filmcraft-0.21.0-android.3-test.apk integrated-candidate
         # The approved-branding verifier already retains a uniquely named
         # ephemeral APK with SHA256SUMS.txt and compiled package metadata.
         test -s integrated-candidate/SHA256SUMS.txt
@@ -254,7 +256,7 @@ jobs:
     - name: Retain APK and verification evidence (no release)
       uses: actions/upload-artifact@v5
       with:
-        name: FilmCraft-v0210-android2-ARM64-TEST-ONLY
+        name: FilmCraft-v0210-android3-ARM64-TEST-ONLY
         path: integrated-candidate/
         retention-days: 30
         if-no-files-found: error
@@ -266,7 +268,7 @@ jobs:
       if: failure()
       uses: actions/upload-artifact@v5
       with:
-        name: FilmCraft-v0210-android2-diagnostics
+        name: FilmCraft-v0210-android3-diagnostics
         path: filmcraft-builder/logs/
         retention-days: 7
         if-no-files-found: warn

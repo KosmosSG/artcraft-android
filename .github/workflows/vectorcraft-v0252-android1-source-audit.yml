@@ -13,6 +13,7 @@ on:
       - tools/vectorcraft/bind_v0252_android1_craft_libs.py
       - tools/vectorcraft/patch_v0252_android1_host_runtime.py
       - tools/vectorcraft/android_host_v0252.rs
+      - tools/vectorcraft/test_android_host_v0252.rs
 
 permissions:
   contents: read
@@ -84,6 +85,12 @@ jobs:
           done
           python3 android-port/tools/vectorcraft/bind_v0252_android1_craft_libs.py builder
           echo "Source audit only; no Cargo build, Android SDK, signing or APK."
+      - name: Compile and exercise Android SAF queue against a mock transport
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustc --edition=2024 --test android-port/tools/vectorcraft/test_android_host_v0252.rs -o "$RUNNER_TEMP/vc-saf-host-tests"
+          "$RUNNER_TEMP/vc-saf-host-tests"
       - name: Stage owner Android host and parse new lifecycle and SAF transport
         shell: bash
         run: |

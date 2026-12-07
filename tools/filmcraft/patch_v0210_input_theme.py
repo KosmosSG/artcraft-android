@@ -14,8 +14,34 @@ def patch_ime(source):
 
 def patch_framework(source):
     # An unregistered non-text dock/button stop must not suppress all shortcuts.
-    return once(source, "        None => true,\n    }\n}",
+    source = once(source, "        None => true,\n    }\n}",
         '        None => if cfg!(target_os = "android") { ctx.text_edit_focused() } else { true },\n    }\n}')
+    return once(source, "    let root = RootEnv::new().mode(mode).scale(Scale::new(ctx.zoom_factor()));", '''    let root = RootEnv::new().mode(mode).scale(Scale::new(ctx.zoom_factor()));
+    #[cfg(target_os = "android")]
+    let root = {
+        // FilmCraft uses the suite dock runtime, not egui panel visuals, for
+        // these surfaces. Override only its dark-mode pins, not light mode.
+        static THEME: LazyLock<Arc<craft_theme::ThemeDef>> = LazyLock::new(|| {
+            use craft_theme::{ColorToken as C, Rgba};
+            let mut theme = craft_theme::builtins().iter()
+                .find(|theme| theme.id.as_str() == craft_theme::SUITE_DEFAULT)
+                .expect("suite theme").clone();
+            theme.id = craft_theme::ThemeId::parse("filmcraft.android.chrome").expect("theme id");
+            for (token, gray) in [
+                (C::SurfaceBackground, 29), (C::SurfaceCanvas, 23),
+                (C::SurfacePanel, 29), (C::SurfaceChrome, 25),
+                (C::SurfaceRaised, 37), (C::SurfaceSunken, 19),
+                (C::SurfaceControl, 31), (C::LineDivider, 48),
+                (C::LineBorder, 54), (C::LineFrame, 35),
+                (C::StateHover, 47), (C::StatePressed, 55),
+                (C::StateSelected, 49),
+            ] {
+                theme.pins.dark.colors.insert(token, Rgba::rgb(gray, gray, gray));
+            }
+            Arc::new(theme)
+        });
+        root.library_theme(Arc::clone(&THEME))
+    };''')
 
 def patch_keys(source):
     old = '        if crate::framework::keyboard_taken(ctx) || self.dialog == Some(Dialog::Shortcuts) || self.ui.clip_dialog.is_some() {'

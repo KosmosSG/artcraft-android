@@ -18,7 +18,7 @@
     public String fcFeatureFilesDir() { return appStorageDir().getAbsolutePath(); }
     public String fcFeaturePoll() { return fcResults.poll(); }
     public boolean fcStartupUpdatesEnabled() {
-        return getSharedPreferences(FC_PREFS, MODE_PRIVATE).getBoolean("check_updates_startup", !"com.artcraft.filmcraft.candidate_v0210a3".equals(getPackageName()));
+        return getSharedPreferences(FC_PREFS, MODE_PRIVATE).getBoolean("check_updates_startup", !"com.artcraft.filmcraft.candidate_v0210a4".equals(getPackageName()));
     }
     public void fcSetStartupUpdatesEnabled(boolean enabled) {
         getSharedPreferences(FC_PREFS, MODE_PRIVATE).edit()
@@ -346,7 +346,7 @@
             fcProgressLabel = null;
             if (dialog != null && dialog.isShowing()) dialog.dismiss();
             if (!verified || fcDownloadCancelled.get() || isFinishing() || isDestroyed()) return;
-            boolean test = "com.artcraft.filmcraft.candidate_v0210a3".equals(getPackageName());
+            boolean test = "com.artcraft.filmcraft.candidate_v0210a4".equals(getPackageName());
             android.app.AlertDialog.Builder next = new android.app.AlertDialog.Builder(
                     this, android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK)
                     .setTitle("FilmCraft download verified")
@@ -422,7 +422,110 @@
         }
     }
 
+    // Serialize checks and cache only bounded public metadata. Never retry a
+    // forbidden request in a loop, and never use stale metadata to claim
+    // that the app is up to date or automatically offer an APK.
+    private final java.util.concurrent.atomic.AtomicBoolean fcCheckingUpdates =
+            new java.util.concurrent.atomic.AtomicBoolean();
+    private String fcReleaseMetadata, fcReleaseEtag;
+    private long fcReleaseCheckedAt;
+    private static final long FC_RELEASE_CACHE_MS = 300000L;
+    private static final String FC_RETRY_PREF = "filmcraft_release_retry_after";
+    private static final class FcReleaseUnavailable extends java.io.IOException {
+        FcReleaseUnavailable(String detail) { super(detail); }
+    }
+    private String fcReadReleaseMetadata() throws java.io.IOException, org.json.JSONException {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (fcReleaseMetadata != null && now - fcReleaseCheckedAt < FC_RELEASE_CACHE_MS)
+            return fcReleaseMetadata;
+        long wall = java.lang.System.currentTimeMillis();
+        android.content.SharedPreferences prefs = getSharedPreferences(FC_PREFS, MODE_PRIVATE);
+        if (wall < prefs.getLong(FC_RETRY_PREF, 0L))
+            throw new FcReleaseUnavailable("GitHub has temporarily limited update checks. Please try again later.");
+        java.net.HttpURLConnection connection = null;
+        try {
+            connection = (java.net.HttpURLConnection) new java.net.URL(FC_RELEASES_API).openConnection();
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(12000);
+            connection.setReadTimeout(20000);
+            connection.setRequestProperty("User-Agent", "FilmCraft-Android-Updater");
+            connection.setRequestProperty("Accept", "application/vnd.github+json");
+            connection.setRequestProperty("X-GitHub-Api-Version", "2022-11-28");
+            if (fcReleaseEtag != null && fcReleaseMetadata != null)
+                connection.setRequestProperty("If-None-Match", fcReleaseEtag);
+            int code = connection.getResponseCode();
+            if (code == 403 || code == 429) {
+                long retryAt = wall + FC_RELEASE_CACHE_MS;
+                String retry = connection.getHeaderField("Retry-After");
+                if (retry != null) {
+                    try {
+                        long seconds = Long.parseLong(retry.trim());
+                        if (seconds > 0 && seconds <= (Long.MAX_VALUE - wall) / 1000L)
+                            retryAt = Math.max(retryAt, wall + seconds * 1000L);
+                    } catch (NumberFormatException ignored) {
+                        retryAt = Math.max(retryAt, connection.getHeaderFieldDate("Retry-After", 0L));
+                    }
+                }
+                if ("0".equals(connection.getHeaderField("X-RateLimit-Remaining"))) {
+                    try {
+                        long reset = Long.parseLong(connection.getHeaderField("X-RateLimit-Reset"));
+                        if (reset > 0 && reset <= Long.MAX_VALUE / 1000L)
+                            retryAt = Math.max(retryAt, reset * 1000L);
+                    } catch (NumberFormatException ignored) {}
+                }
+                prefs.edit().putLong(FC_RETRY_PREF, retryAt).apply();
+                throw new FcReleaseUnavailable("GitHub refused the update check (HTTP " + code
+                        + "). Try again later or open the official releases page.");
+            }
+            if (code == 304 && fcReleaseMetadata != null) {
+                fcReleaseCheckedAt = now;
+                return fcReleaseMetadata;
+            }
+            if (code != 200)
+                throw new java.io.IOException("Update server returned HTTP " + code);
+            java.io.ByteArrayOutputStream buffer = new java.io.ByteArrayOutputStream();
+            try (java.io.InputStream in = connection.getInputStream()) {
+                byte[] chunk = new byte[8192];
+                int n;
+                while ((n = in.read(chunk)) != -1) {
+                    if (buffer.size() + n > 2 * 1024 * 1024)
+                        throw new java.io.IOException("Update metadata exceeds size limit");
+                    buffer.write(chunk, 0, n);
+                }
+            }
+            String body = new String(buffer.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
+            // Do not cache malformed API replies.
+            new org.json.JSONArray(body);
+            fcReleaseMetadata = body;
+            fcReleaseEtag = connection.getHeaderField("ETag");
+            fcReleaseCheckedAt = now;
+            prefs.edit().remove(FC_RETRY_PREF).apply();
+            return body;
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+    private void fcShowReleaseCheckUnavailable(String message) {
+        fcAnswer("updates", "error", message, null);
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            new android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+                    .setTitle("Update check unavailable")
+                    .setMessage(message)
+                    .setPositiveButton("Official Releases", (d, which) -> {
+                        try {
+                            startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(
+                                "https://github.com/KosmosSG/artcraft-android/releases")));
+                        } catch (Exception error) {
+                            fcAnswer("updates", "error", "Could not open official releases page", null);
+                        }
+                    })
+                    .setNegativeButton("Later", null).show();
+        });
+    }
+
     public void fcCheckForUpdates() {
+        if (!fcCheckingUpdates.compareAndSet(false, true)) return;
         fcUpdates.execute(() -> {
             try {
                 fcSelectedVersion = null;
@@ -431,11 +534,11 @@
                 fcSelectedChecksumsUrl = null;
                 fcSelectedApkBytes = 0;
                 org.json.JSONArray releases = new org.json.JSONArray(
-                        fcReadBoundedHttps(FC_RELEASES_API, 2 * 1024 * 1024));
+                        fcReadReleaseMetadata());
                 String installed = getPackageManager().getPackageInfo(
                         getPackageName(), 0).versionName;
                 if (installed == null) throw new java.io.IOException("Installed version missing");
-                boolean testPackage = "com.artcraft.filmcraft.candidate_v0210a3".equals(getPackageName());
+                boolean testPackage = "com.artcraft.filmcraft.candidate_v0210a4".equals(getPackageName());
                 if (!testPackage && !FC_PUBLIC_PACKAGE.equals(getPackageName()))
                     throw new java.io.IOException("Unknown package identity: refusing updater");
                 if (!testPackage && !fcIsOfficialVersion(installed))
@@ -524,9 +627,13 @@
                         .setNegativeButton("Later", null)
                         .show());
                 }
+            } catch (FcReleaseUnavailable error) {
+                fcShowReleaseCheckUnavailable(error.getMessage());
             } catch (Exception error) {
                 fcAnswer("updates", "error",
                         "Could not check FilmCraft releases: " + error.getMessage(), null);
+            } finally {
+                fcCheckingUpdates.set(false);
             }
         });
     }
@@ -565,7 +672,7 @@
                 getPackageManager().getPackageArchiveInfo(apk.getAbsolutePath(), flags);
         if (candidate == null || !FC_PUBLIC_PACKAGE.equals(candidate.packageName))
             throw new java.io.IOException("Downloaded APK is not the official FilmCraft application");
-        if ("com.artcraft.filmcraft.candidate_v0210a3".equals(getPackageName())) return;
+        if ("com.artcraft.filmcraft.candidate_v0210a4".equals(getPackageName())) return;
         android.content.pm.PackageInfo installed =
                 getPackageManager().getPackageInfo(getPackageName(), flags);
         if (candidate.getLongVersionCode() <= installed.getLongVersionCode())
@@ -690,7 +797,7 @@
                 fcRejectCancelledDownload();
                 fcVerifiedApkSha = expectedSha;
                 verified = true;
-                if ("com.artcraft.filmcraft.candidate_v0210a3".equals(getPackageName())) {
+                if ("com.artcraft.filmcraft.candidate_v0210a4".equals(getPackageName())) {
                     completedMessage = "APK downloaded and verified. This is a separate test app, so installing over published FilmCraft is disabled.";
                     fcAnswer("download", "test_ready", completedMessage, null);
                 } else {
@@ -720,7 +827,7 @@
     }
 
     public void fcInstallVerifiedDownload() {
-        if ("com.artcraft.filmcraft.candidate_v0210a3".equals(getPackageName())) {
+        if ("com.artcraft.filmcraft.candidate_v0210a4".equals(getPackageName())) {
             fcAnswer("download", "test_ready",
                     "Test APK cannot install an update to the published FilmCraft package", null);
             return;

@@ -10,9 +10,9 @@ import json
 import sys
 
 OLD_VERSION = "0.10.0-android.5"
-NEW_VERSION = "0.21.0-android.3-test"
+NEW_VERSION = "0.21.0-android.4-test"
 OLD_CODE = 1000005
-NEW_CODE = 2100003
+NEW_CODE = 2100004
 PINNED_UPSTREAM_SHA = "1d72183dba1a424c16404741982472f98e294253"
 
 def stage(suite: Path) -> None:
@@ -29,13 +29,20 @@ def stage(suite: Path) -> None:
         raise ValueError("FilmCraft android.5 approved baseline changed; review before port")
     src = verifier.read_text()
     old = '("com.artcraft.filmcraft", "1000005", "0.10.0-android.5")'
-    new = '("com.artcraft.filmcraft.candidate_v0210a3", "2100003", "0.21.0-android.3-test")'
+    new = '("com.artcraft.filmcraft.candidate_v0210a4", "2100004", "0.21.0-android.4-test")'
     if src.count(old) != 1 or new in src:
         raise ValueError("Compiled feature verifier drifted; review before port")
     compiled = src.replace(old, new, 1)
+    permission_guard = 'if "android.permission.REQUEST_INSTALL_PACKAGES" not in badging:'
+    if compiled.count(permission_guard) != 1:
+        raise ValueError("Compiled permission verifier drifted")
+    compiled = compiled.replace(permission_guard,
+        'if "android.permission.REQUEST_INSTALL_PACKAGES" in badging:', 1)
+    compiled = compiled.replace("In-app update installation permission missing",
+        "Test candidate unexpectedly requests install permission", 1)
     compile(compiled, str(verifier), "exec")
     cfg["version_name"] = NEW_VERSION
-    cfg["package"] = "com.artcraft.filmcraft.candidate_v0210a3"
+    cfg["package"] = "com.artcraft.filmcraft.candidate_v0210a4"
     cfg["version_code"] = NEW_CODE
     cfg["previous_version_code"] = 2001008
     # All approved image hashes and SAF, keyboard, menu functionality stay intact.

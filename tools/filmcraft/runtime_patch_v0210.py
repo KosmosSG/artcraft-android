@@ -38,14 +38,14 @@ def patch_text(rust: str, java: str, manifest: str, java_overlay: str) -> tuple[
         raise RuntimeError("Refusing to patch an unknown FilmCraft Android launcher")
     if 'public final class FilmCraftActivity extends GameActivity' not in java:
         raise RuntimeError("Expected FilmCraft's own SAF/IME Java activity")
-    if "package com.artcraft.filmcraft.candidate_v0210a3;" not in java:
+    if "package com.artcraft.filmcraft.candidate_v0210a4;" not in java:
         raise RuntimeError("Generated FilmCraft Java package differs from the isolated candidate")
-    if "com.artcraft.filmcraft.test" in java_overlay or "com.artcraft.filmcraft.candidate_v0210a3" not in java_overlay:
+    if "com.artcraft.filmcraft.test" in java_overlay or "com.artcraft.filmcraft.candidate_v0210a4" not in java_overlay:
         raise RuntimeError("FilmCraft updater overlay does not recognize the candidate package")
     for bridge in ('safRequestOpen(', 'safRequestSave(', 'imeShow(', 'imeHide('):
         if bridge not in java:
             raise RuntimeError(f"FilmCraft SAF/IME bridge is missing: {bridge}")
-    if 'package = "com.artcraft.filmcraft.candidate_v0210a3"' not in manifest:
+    if 'package = "com.artcraft.filmcraft.candidate_v0210a4"' not in manifest:
         raise RuntimeError("FilmCraft package identity differs; inspect before porting features")
     if 'java_sources = "java"' not in manifest:
         raise RuntimeError("FilmCraft Java SAF bridge is missing")
@@ -55,20 +55,13 @@ def patch_text(rust: str, java: str, manifest: str, java_overlay: str) -> tuple[
     rust = remove_legacy_activity_registration(rust)
     # v0.21 uses craft-ui's runtime for dock theme, focus and commands.
     # Initialize the supported single-window NoWindows host before first input.
-    rust = require_once(rust, "Box::new(move |_cc| Ok(Box::new(shell)))", "Box::new(move |cc| {\n            filmcraft_ui_egui::framework::install_headless(&cc.egui_ctx);\n            Ok(Box::new(shell))\n        })", "Initialize FilmCraft shared runtime")
+    rust = require_once(rust, "Box::new(move |_cc| Ok(Box::new(shell)))", "Box::new(move |cc| {\n            filmcraft_ui_egui::framework::install_headless(&cc.egui_ctx);\n            filmcraft_stylus_wheel::install_hover_wake(&cc.egui_ctx);\n            Ok(Box::new(shell))\n        })", "Initialize FilmCraft shared runtime")
     rust = require_once(rust, "        self.inner.raw_input_hook(ctx, raw);", "        if self.inner.android_unsaved_dcs_active() {\n            // Keep modal keys and IME commits out of the editor, before the shared UI runtime sees them.\n            let mut action: Option<u8> = None;\n            raw.events.retain(|event| match event {\n                egui::Event::Key { key, pressed, repeat, modifiers, .. } => {\n                    let code = match key {\n                        egui::Key::D => 1, egui::Key::C | egui::Key::Escape => 2,\n                        egui::Key::S => 3, _ => 0,\n                    };\n                    if code != 0 && *pressed && !*repeat && !modifiers.any() && action.is_none() {\n                        action = Some(code);\n                    }\n                    false\n                }\n                egui::Event::Text(_) | egui::Event::Ime(_) | egui::Event::Copy\n                | egui::Event::Cut | egui::Event::Paste(_) => false,\n                _ => true,\n            });\n            if let Some(action) = action {\n                ctx.data_mut(|d| d.insert_temp(egui::Id::new(\"filmcraft.unsaved.dcs\"), action));\n            }\n            ctx.memory_mut(|m| {\n                if let Some(focus) = m.focused() { m.surrender_focus(focus); }\n            });\n        }\n        self.inner.raw_input_hook(ctx, raw);", "Isolate unsaved modal raw keyboard input")
 
-    # Android's per-app "install unknown apps" consent is required for the
-    # official production APK installer. The .test package never launches it.
-    if 'name = "android.permission.REQUEST_INSTALL_PACKAGES"' not in manifest:
-        first_permission = '[[package.metadata.android.uses_permission]]'
-        if first_permission not in manifest:
-            raise RuntimeError("FilmCraft Android permission table changed")
-        manifest = manifest.replace(
-            first_permission,
-            first_permission + '\nname = "android.permission.REQUEST_INSTALL_PACKAGES"\n\n'
-            + first_permission, 1,
-        )
+    # A disposable candidate can verify downloads, but may not install updates.
+    # Do not request the production-only package installer privilege.
+    if 'name = "android.permission.REQUEST_INSTALL_PACKAGES"' in manifest:
+        raise RuntimeError("Test package must not request installation privilege")
     rust = require_once(rust, '        self.inner.ui(ui, frame);', '        self.inner.ui(ui, frame);\n        if android_escape && self.inner.dialog.is_none() && !egui::Popup::is_any_open(ui.ctx())\n            && ui.ctx().text_edit_focused() {\n            ui.memory_mut(|m| {\n                if let Some(focus) = m.focused() { m.surrender_focus(focus); }\n            });\n        }\n', "Release Android field focus")
     rust = require_once(rust, '        self.handle_clipboard_shortcuts(raw);', '        self.handle_clipboard_shortcuts(raw);\n        // Capture Escape before egui focus traversal or widget consumption.\n        // Some Android tablet keyboards report their Esc key as BrowserBack.\n        // Normalize the keyboard event before egui and app text-edit guards.\n        for event in &mut raw.events {\n            if let egui::Event::Key { key, physical_key, modifiers, .. } = event {\n                if *key == egui::Key::BrowserBack && !modifiers.any() {\n                    *key = egui::Key::Escape;\n                    *physical_key = Some(egui::Key::Escape);\n                }\n            }\n        }\n        if raw.events.iter().any(|event| matches!(event,\n            egui::Event::Key { key: egui::Key::Escape, pressed: true, repeat: false, modifiers, .. }\n                if !modifiers.any())) {\n            ctx.data_mut(|d| d.insert_temp(egui::Id::new("artcraft.exit_typing"), true));\n        }\n', 'Capture Android Escape')
     rust = require_once(rust, '        system_fonts::install_system_fonts(ui.ctx());', '        let android_escape = ui.ctx().data_mut(|d|\n            d.remove_temp::<bool>(egui::Id::new("artcraft.exit_typing"))).unwrap_or(false);\n        if android_escape && self.inner.dialog.is_none()\n            && !egui::Popup::is_any_open(ui.ctx()) && self.inner.ui.gfx_edit.is_some()\n            && ui.memory(|m| m.focused().is_none_or(|id| id == egui::Id::new("gfx-text-edit"))) {\n            // Same editing-state cleanup as the monitor\'s end_edit; keep layer selection.\n            self.inner.ui.gfx_edit = None;\n            ui.memory_mut(|m| m.surrender_focus(egui::Id::new("gfx-text-edit")));\n            ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));\n        }\n        system_fonts::install_system_fonts(ui.ctx());', 'End Android text edit')
@@ -259,7 +252,7 @@ def main() -> None:
             assert name in rust, name
         assert 'filmcraft-v[0-9]+' in overlay
         assert "com.artcraft.filmcraft.test" not in overlay
-        assert overlay.count('"com.artcraft.filmcraft.candidate_v0210a3".equals(getPackageName())') == 6
+        assert overlay.count('"com.artcraft.filmcraft.candidate_v0210a4".equals(getPackageName())') == 6
         assert 'private static final String FC_PUBLIC_PACKAGE = "com.artcraft.filmcraft";' in overlay
         assert 'Test APK cannot install an update to the published FilmCraft package' in overlay
         # Fail before making any writes when given a wrong Java package.
@@ -299,7 +292,7 @@ def main() -> None:
     if not (project / ".artcraft-android-builder-generated").is_file():
         raise SystemExit("Not a builder-owned generated FilmCraft crate")
     src = project / "src" / "lib.rs"
-    java = project / "java" / Path(*"com.artcraft.filmcraft.candidate_v0210a3".split(".")) / "FilmCraftActivity.java"
+    java = project / "java" / Path(*"com.artcraft.filmcraft.candidate_v0210a4".split(".")) / "FilmCraftActivity.java"
     manifest = project / "Cargo.toml"
     if not all(path.is_file() for path in (src, java, manifest)):
         raise SystemExit("Incomplete FilmCraft SAF launcher; no changes made")

@@ -1,4 +1,4 @@
-name: FilmCraft v0.21.0 Android.3 adaptive stylus hover TEST (DISPOSABLE)
+name: FilmCraft v0.21.0 Android.4 hover theme updater golden pretest TEST (DISPOSABLE)
 'on':
   push:
     branches:
@@ -6,6 +6,7 @@ name: FilmCraft v0.21.0 Android.3 adaptive stylus hover TEST (DISPOSABLE)
   workflow_dispatch: {}
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: filmcraft-v0210-android1-${{ github.ref }}
   cancel-in-progress: true
@@ -20,12 +21,45 @@ jobs:
       # Optimize binary without lowering the GPU-sensitive release opt-level.
       CARGO_PROFILE_RELEASE_STRIP: symbols
       CARGO_PROFILE_RELEASE_LTO: thin
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '8'
     steps:
     - name: Checkout FilmCraft-only candidate
       uses: actions/checkout@v5
       with:
         path: suite
         persist-credentials: false
+    - name: Checkout pinned Golden Rules validator
+      uses: actions/checkout@v5
+      with:
+        repository: KosmosSG/artcraft-android
+        ref: 1a6946ecaf3c745cb35a20134ec8a827c0b71dd0
+        path: golden-standard
+        persist-credentials: false
+    - name: Retrieve comparable verified Android.3 artifact
+      uses: actions/download-artifact@v5
+      with:
+        repository: KosmosSG/artcraft-android
+        run-id: '47848571886'
+        name: FilmCraft-v0210-android3-ARM64-TEST-ONLY
+        github-token: ${{ github.token }}
+        path: filmcraft-reference-a3
+    - name: Verify reference APK and review candidate diff scope
+      shell: bash
+      run: |
+        set -euo pipefail
+        mapfile -t refs < <(find filmcraft-reference-a3 -maxdepth 1 -type f -name '*.apk')
+        test "${#refs[@]}" -eq 1
+        echo "be910128367b835a5e37ee398bd7cd912d41a4af8038afb036e3325d771ded7a  ${refs[0]}" | sha256sum --check
+        test "$(stat -c %s "${refs[0]}")" -eq 74968742
+        git -C suite fetch --no-tags --depth=1 origin a91e671d0820faf6e031bc423ad58f2627b26cf0
+        git -C suite diff --check a91e671d0820faf6e031bc423ad58f2627b26cf0 HEAD
+        mkdir -p golden-input
+        git -C suite diff --name-only a91e671d0820faf6e031bc423ad58f2627b26cf0 HEAD > golden-input/changed-paths.txt
+        test -s golden-input/changed-paths.txt
+        if grep -Ev '^(tools/filmcraft/|docs/FILMCRAFT_UPSTREAM_V0210_PORT\.md$|\.github/workflows/filmcraft-v0210-android1-test\.yml$)' golden-input/changed-paths.txt; then
+          echo 'Unexpected non-FilmCraft source changes'; exit 1
+        fi
+        git -C suite diff --stat a91e671d0820faf6e031bc423ad58f2627b26cf0 HEAD | tee golden-input/android-diff.txt
     - name: Verify isolated v0.21.0 version staging and baseline preservation
       run: python3 -m unittest discover -s suite/tools/filmcraft -p 'test_upstream_v019_*.py' -v
     - name: Preflight Android.2 generated keyboard source
@@ -86,6 +120,13 @@ jobs:
         echo ''Official FilmCraft v0.21.0 (1d72183d) is pinned; protected Android release stays untouched.'' >> "$GITHUB_STEP_SUMMARY"
 
         '
+    - name: Record pinned upstream delta for focused Android compatibility review
+      shell: bash
+      run: |
+        set -euo pipefail
+        git -C filmcraft-builder/source/filmcraft fetch --no-tags --depth=1 origin refs/tags/v0.20.1
+        test "$(git -C filmcraft-builder/source/filmcraft rev-parse 'FETCH_HEAD^{commit}')" = cedf0c9bd060eb06a977d532402be2097c9ebe42
+        git -C filmcraft-builder/source/filmcraft diff --stat cedf0c9bd060eb06a977d532402be2097c9ebe42 1d72183dba1a424c16404741982472f98e294253 -- Cargo.toml Cargo.lock crates/ui-egui apps/filmcraft crates/gpu crates/render crates/media crates/export | tee golden-input/upstream-review-scope.txt
     - name: Set up Java 21
       uses: actions/setup-java@v4
       with:
@@ -105,6 +146,8 @@ jobs:
       with:
         toolchain: 1.95.0
         targets: aarch64-linux-android
+    - name: Review Android.4 changes and test theme hover updater contracts
+      run: python3 suite/tools/filmcraft/test_v0210_android4_contract.py
     - name: Compile and run adaptive stylus hover cadence regression
       run: python3 suite/tools/filmcraft/test_v0210_hover_cadence.py
     - name: Select Android SDK
@@ -216,9 +259,9 @@ jobs:
     - name: Build separate-install FilmCraft ARM64 TEST APK with disposable signer
       shell: bash
       env:
-        FILMCRAFT_ANDROID_VERSION_NAME: 0.21.0-android.3-test
-        FILMCRAFT_TEST_PACKAGE: com.artcraft.filmcraft.candidate_v0210a3
-        FILMCRAFT_EPHEMERAL_VERSION_CODE: '2100003'
+        FILMCRAFT_ANDROID_VERSION_NAME: 0.21.0-android.4-test
+        FILMCRAFT_TEST_PACKAGE: com.artcraft.filmcraft.candidate_v0210a4
+        FILMCRAFT_EPHEMERAL_VERSION_CODE: '2100004'
         ARTCRAFT_TARGET_SDK: '35'
       run: |
         set -euo pipefail
@@ -229,19 +272,19 @@ jobs:
         python3 suite/tools/filmcraft/stage_v0210_gradle_retry.py filmcraft-builder/lib/build-common.sh
         bash -n filmcraft-builder/lib/build-common.sh
         cd filmcraft-builder
-        bash build.sh -filmcraft -packagename=com.artcraft.filmcraft.candidate_v0210a3 -appicon="$GITHUB_WORKSPACE/suite/assets/filmcraft/fc-user-approved.png"
+        bash build.sh -filmcraft -packagename=com.artcraft.filmcraft.candidate_v0210a4 -appicon="$GITHUB_WORKSPACE/suite/assets/filmcraft/fc-user-approved.png"
         test -s output/filmcraft-0.21.0.apk
-        mv -- output/filmcraft-0.21.0.apk output/filmcraft-0.21.0-android.3-test.apk
-        test -s output/filmcraft-0.21.0-android.3-test.apk
-        printf 'FilmCraft Android.3 APK bytes: '
-        stat -c %s output/filmcraft-0.21.0-android.3-test.apk
-        echo "FilmCraft Android.3 APK size: $(stat -c %s output/filmcraft-0.21.0-android.3-test.apk) bytes (strip=symbols, thin LTO)" >> "$GITHUB_STEP_SUMMARY"
+        mv -- output/filmcraft-0.21.0.apk output/filmcraft-0.21.0-android.4-test.apk
+        test -s output/filmcraft-0.21.0-android.4-test.apk
+        printf 'FilmCraft Android.4 APK bytes: '
+        stat -c %s output/filmcraft-0.21.0-android.4-test.apk
+        echo "FilmCraft Android.4 APK size: $(stat -c %s output/filmcraft-0.21.0-android.4-test.apk) bytes (strip=symbols, thin LTO)" >> "$GITHUB_STEP_SUMMARY"
     - name: Verify compiled APK artwork and retain candidate evidence
       shell: bash
       run: |
         set -euo pipefail
         python3 suite/tools/approved-branding/verify_apk.py filmcraft-builder integrated-candidate
-        python3 suite/tools/filmcraft/verify_android_features_apk_v019.py filmcraft-builder/output/filmcraft-0.21.0-android.3-test.apk integrated-candidate
+        python3 suite/tools/filmcraft/verify_android_features_apk_v019.py filmcraft-builder/output/filmcraft-0.21.0-android.4-test.apk integrated-candidate
         # The approved-branding verifier already retains a uniquely named
         # ephemeral APK with SHA256SUMS.txt and compiled package metadata.
         test -s integrated-candidate/SHA256SUMS.txt
@@ -253,13 +296,35 @@ jobs:
         printf "%s\n" "$GITHUB_SHA" > integrated-candidate/keyboard-source-sha.txt
         printf "%s\n" "Upstream FilmCraft v0.21.0 @ 1d72183dba1a424c16404741982472f98e294253" > integrated-candidate/upstream-pin.txt
         test "$(git -C filmcraft-builder/source/filmcraft rev-parse HEAD)" = "1d72183dba1a424c16404741982472f98e294253"
+    - name: Golden Rules evidence and exact APK gate before owner-test handoff
+      shell: bash
+      run: |
+        set -euo pipefail
+        test "$(git -C golden-standard rev-parse HEAD)" = 1a6946ecaf3c745cb35a20134ec8a827c0b71dd0
+        python3 -m unittest discover -s golden-standard/tools -p 'test_golden_pretest_gate.py' -v
+        python3 suite/tools/filmcraft/golden_v0210_pretest.py integrated-candidate filmcraft-reference-a3 golden-input
+        mapfile -t apks < <(find integrated-candidate -maxdepth 1 -type f -name '*.apk')
+        test "${#apks[@]}" -eq 1
+        sha="$(sha256sum "${apks[0]}" | awk '{print $1}')"
+        python3 golden-standard/tools/golden_pretest_gate.py integrated-candidate/golden-pretest-evidence.json "${apks[0]}" --app filmcraft --source "$GITHUB_SHA" --sha256 "$sha"
     - name: Retain APK and verification evidence (no release)
       uses: actions/upload-artifact@v5
       with:
-        name: FilmCraft-v0210-android3-ARM64-TEST-ONLY
+        name: FilmCraft-v0210-android4-ARM64-TEST-ONLY
         path: integrated-candidate/
         retention-days: 30
         if-no-files-found: error
+    - name: Retain blocked Golden Rules review for internal diagnosis only
+      if: failure()
+      uses: actions/upload-artifact@v5
+      with:
+        name: FilmCraft-v0210-android4-GOLDEN-BLOCKED-INTERNAL
+        path: |
+          integrated-candidate/*.json
+          integrated-candidate/*.txt
+          golden-input/
+        retention-days: 7
+        if-no-files-found: ignore
     - name: Explain compatibility build failures and retain diagnostics
       if: failure()
       run: |
@@ -268,7 +333,7 @@ jobs:
       if: failure()
       uses: actions/upload-artifact@v5
       with:
-        name: FilmCraft-v0210-android3-diagnostics
+        name: FilmCraft-v0210-android4-diagnostics
         path: filmcraft-builder/logs/
         retention-days: 7
         if-no-files-found: warn

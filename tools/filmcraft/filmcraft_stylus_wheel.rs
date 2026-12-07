@@ -8,6 +8,32 @@ use jni::{JavaVM, jni_sig, jni_str, objects::{JObject, JValue}};
 use std::f32::consts::{PI, TAU};
 use std::path::PathBuf;
 use std::time::{Instant, Duration};
+use std::sync::Mutex;
+
+// GameActivity's generic hover does not always wake the native event loop on
+// MagicOS before first touch. The Java bridge requests a real egui repaint
+// rather than inventing a pointer or touch event.
+static HOVER_WAKE_CONTEXT: Mutex<Option<egui::Context>> = Mutex::new(None);
+pub fn install_hover_wake(ctx: &egui::Context) {
+    if let Ok(mut slot) = HOVER_WAKE_CONTEXT.lock() {
+        *slot = Some(ctx.clone());
+    }
+}
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_artcraft_filmcraft_candidate_1v0210a4_FilmCraftActivity_fcWheelWakeNative(
+    _env: *mut jni::sys::JNIEnv, _class: jni::sys::jclass,
+) {
+    // Do not hold a lock across eframe's wake callback or unwind over JNI.
+    let _ = std::panic::catch_unwind(|| {
+        let ctx = HOVER_WAKE_CONTEXT.lock().ok().and_then(|slot| slot.clone());
+        if let Some(ctx) = ctx { ctx.request_repaint(); }
+    });
+}
+impl Drop for Wheel {
+    fn drop(&mut self) {
+        if let Ok(mut slot) = HOVER_WAKE_CONTEXT.lock() { *slot = None; }
+    }
+}
 
 const COMMANDS: [(&str, &str); 8] = [
     ("Razor", "tool.razor"),
@@ -75,6 +101,8 @@ pub struct Wheel {
     center: Option<Pos2>,
     pen_hover: Option<Pos2>,
     last_hover_motion: Option<Instant>,
+    last_sent_enabled: Option<bool>,
+    last_sent_epoch: Option<u64>,
     hovered_segment: Option<usize>,
     just_isolated: bool,
     pending: Option<&'static str>,
@@ -89,6 +117,7 @@ impl Wheel {
             slots: DEFAULT_SLOTS, last_slot: 1, settings_open: false,
             open: false, center: None, pen_hover: None,
             last_hover_motion: None,
+            last_sent_enabled: None, last_sent_epoch: None,
             hovered_segment: None, just_isolated: false, pending: None,
             feedback_message: "Hover + press stylus button to open wheel",
             feedback_at: Instant::now(),
@@ -163,18 +192,23 @@ impl Wheel {
             });
         ctx.request_repaint_after(Duration::from_millis(50));
     }
-    fn poll_java(&self, document_epoch: u64) -> Option<(i32, i64)> {
+    fn poll_java(&mut self, document_epoch: u64) -> Option<(i32, i64)> {
         let vm = unsafe { JavaVM::from_raw(self.app.vm_as_ptr() as *mut _) };
         vm.attach_current_thread(|env| -> jni::errors::Result<(i32, i64)> {
             let raw = self.app.activity_as_ptr() as jni::sys::jobject;
             let activity = unsafe { env.as_cast_raw::<JObject>(&raw)? };
-            env.call_method(&*activity, jni_str!("fcWheelSetEnabled"), jni_sig!("(Z)V"),
-                &[JValue::Bool(self.enabled.into())])?;
-            // A new project can change native SurfaceView focus/routing while
-            // the Activity itself remains alive. Java rebinds its listener
-            // only on an actual document epoch transition (UI thread).
-            env.call_method(&*activity, jni_str!("fcWheelOnDocumentEpoch"),
-                jni_sig!("(J)V"), &[JValue::Long(document_epoch as i64)])?;
+            if self.last_sent_enabled != Some(self.enabled) {
+                env.call_method(&*activity, jni_str!("fcWheelSetEnabled"), jni_sig!("(Z)V"),
+                    &[JValue::Bool(self.enabled.into())])?;
+                self.last_sent_enabled = Some(self.enabled);
+            }
+            // The Activity owns this Wheel. Send configuration and document
+            // epoch only on successful changes, not every rendered frame.
+            if self.last_sent_epoch != Some(document_epoch) {
+                env.call_method(&*activity, jni_str!("fcWheelOnDocumentEpoch"),
+                    jni_sig!("(J)V"), &[JValue::Long(document_epoch as i64)])?;
+                self.last_sent_epoch = Some(document_epoch);
+            }
             let signal = env.call_method(&*activity, jni_str!("fcWheelTakeSignal"),
                 jni_sig!("()I"), &[])?.i()?;
             let hover = env.call_method(&*activity, jni_str!("fcWheelTakeHover"),
@@ -216,7 +250,8 @@ impl Wheel {
                     self.pen_hover = Some(pos);
                     // Show real pen hover when wheel is closed (do not invent
                     // touch or trackpad movement).
-                    if !self.open && !self.settings_open {
+                    if !self.open && !self.settings_open
+                        && !matches!(raw.events.last(), Some(egui::Event::PointerMoved(p)) if *p == pos) {
                         raw.events.push(egui::Event::PointerMoved(pos));
                     }
                 }

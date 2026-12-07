@@ -300,6 +300,15 @@ impl Updater {
                                     if self.include_preview { "stable or preview" } else { "stable" }),
                                 _ => format!("Update check unavailable: {}", v["message"].as_str().unwrap_or("network or server error")),
                             };
+                            // Track the native confirmation as an active operation so
+                            // cancel/download/install events are drained even with no About dialog.
+                            if self.download_available {
+                                self.downloading = true;
+                                if let Err(e) = Self::begin_download(app) {
+                                    self.downloading = false;
+                                    self.message = format!("Could not open update confirmation: {e}");
+                                }
+                            }
                         }
                     }
                     ctx.request_repaint();

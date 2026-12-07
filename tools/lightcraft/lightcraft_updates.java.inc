@@ -251,7 +251,6 @@
                     result.put("latest_version", latestName);
                     result.put("url", latestPage);
                     lcToast("LightCraft update available (" + latestName + ").");
-                    runOnUiThread(this::lcBeginUpdateDownload);
                 }
                 lcUpdateResults.offer(result.toString());
             } catch (Exception error) {

@@ -47,6 +47,8 @@ jobs:
           python3 -m py_compile patch_v0252_android1_canvas_input.py test_v0252_android1_canvas_input.py
           python3 test_android7_startup.py
           python3 test_v0252_android1_overlay_isolation.py
+          python3 -m py_compile patch_android18_modal_and_gestures.py patch_android8_wheel_touch.py patch_stability_v021.py
+          python3 test_v0252_android1_overlay_separation.py
           python3 test_v0252_android1_canvas_input.py ../../../builder
       - name: Stage actual pinned sources and parse generated Rust without compilation
         shell: bash

@@ -13,7 +13,8 @@ Preserve all owner features, upstream VectorCraft v0.21 and published baseline.
 from pathlib import Path
 from backend_stability import once
 
-def patch(root: Path) -> None:
+def patch_host(root: Path) -> None:
+    """Preserve lifecycle, keyboard and touch preference without the old canvas."""
     java=root/"adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java"
     s=java.read_text()
     s=once(s,'''        startupStage("activity_created");
@@ -139,6 +140,7 @@ def patch(root: Path) -> None:
     # Ensure the existing low-latency wheel classifier handles both axes.
     rust.write_text(s)
 
+def patch_legacy_canvas(root: Path) -> None:
     # Existing upstream already implements multi_touch.translation_delta,
     # zoom_delta and drop_press. The hover gate can become false as the first
     # finger is captured; continue a touch gesture started on the canvas.
@@ -177,7 +179,13 @@ def patch(root: Path) -> None:
         if let Some(p) = hover
             && let Some(deg) = trackpad_turn''')
     canvas.write_text(s)
-    print("PASS: Android.18 platform splash, immediate Save-modal keyboard focus, upstream touch navigation and continuous canvas pinch")
+    print("PASS: Android.18 legacy canvas gesture overlay")
+
+
+def patch(root: Path) -> None:
+    patch_host(root)
+    patch_legacy_canvas(root)
+
 if __name__=="__main__":
     import sys
     patch(Path(sys.argv[1]))

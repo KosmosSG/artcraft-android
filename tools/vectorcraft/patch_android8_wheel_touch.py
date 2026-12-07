@@ -7,7 +7,8 @@ def once(path, old, new):
     if s.count(old)!=1: raise ValueError(f'{path}: anchor count {s.count(old)}: {old[:90]}')
     path.write_text(s.replace(old,new,1))
 
-def patch(root):
+def patch_stylus(root):
+    """Preserve stylus Java/Rust, JNI, layout and menu work separately."""
     src=Path(__file__).parent
     a=root/'adapters/vectorcraft'; host=a/'src/lib.rs'
     java=a/'java/com/artcraft/vectorcraft/VectorCraftActivity.java'
@@ -221,6 +222,8 @@ pub fn set_android_wheel_enabled(enabled: bool) {
     ANDROID_WHEEL_ENABLED.store(enabled, std::sync::atomic::Ordering::Release);
 }
 ''')
+def patch_legacy_canvas(root):
+    ui=root/'source/vectorcraft/crates/ui-egui/src'
     # Android.6 had the raw touch centroid fallback only when egui lacked
     # multi_touch(), but wheel() also includes native/synthetic scrolling.
     # For consistent finger-following motion use measured raw centroid deltas
@@ -250,13 +253,22 @@ pub fn set_android_wheel_enabled(enabled: bool) {
             };
         }
     }''')
+def install_vendor_hook(root):
+    src=Path(__file__).parent
     # The final hook follows android-activity copying, after winit restoration.
     for name in ('patch_android8_wheel_touch.py', 'patch_android8_ime_reset.py', 'stylus_native.rs'):
         shutil.copyfile(src/name, root/'tools'/name)
     sh=root/'lib/build-common.sh'
     anchor='cp -a "$ROOT/vendor/android-activity" "$SRC/vendor/android-activity"\n'
     once(sh, anchor, anchor + 'if [ "$APP" = "vectorcraft" ]; then\n    python3 "$ROOT/tools/patch_android8_wheel_touch.py" "$SRC" --vendor\n    python3 "$ROOT/tools/patch_android8_ime_reset.py" "$SRC" --vendor\nfi\n')
-    print('PASS: Proposal A wheel and same-direction touchscreen pan staged')
+    print('PASS: Android.8 native stylus and IME vendor hook installed')
+
+
+def patch(root):
+    patch_stylus(root)
+    patch_legacy_canvas(root)
+    install_vendor_hook(root)
+
 
 def vendor(root):
     lib=root/'vendor/android-activity/src/lib.rs'; native=root/'vendor/android-activity/src/native_activity/mod.rs'

@@ -388,3 +388,24 @@ edit(ui / "dialogs.rs", "    app.framework.dialogs.run(ui);",
     }
     #[cfg(not(target_os = "android"))]
     app.framework.dialogs.run(ui);''')
+
+# Reuse Android.5's compass artwork with the new framework's interactive dial.
+old_compass = get(prior_ui / "canvas/rotate_view.rs")
+face = between(old_compass, "    painter.circle_filled(r.center()", "    if response.clicked()")
+face = face.replace("view.rotation", "rotation").replace("xf.flip", "flip")
+p = ui / "canvas/document_display.rs"
+put(p, get(p) + '''
+#[cfg(target_os = "android")]
+fn paint_android_compass(ui: &egui::Ui, r: Rect, rotation: f32, flip: bool, hover: bool) {
+    use egui::{Align2, Stroke, vec2};
+    let painter = ui.painter();
+    let t = crate::theme::Tokens::get(ui.ctx());
+''' + face + "}\n")
+edit(p, '        RotateView::new("Rotate View", Bind::bound(&mut rotation), shown.flip_x).show_at(ui, RotateView::compass_rect(ui, rect));',
+     '''        #[cfg(target_os = "android")]
+        let dial = egui::Align2::RIGHT_TOP.align_size_within_rect(egui::Vec2::splat(36.0), rect.shrink(10.0));
+        #[cfg(not(target_os = "android"))]
+        let dial = RotateView::compass_rect(ui, rect);
+        RotateView::new("Rotate View", Bind::bound(&mut rotation), shown.flip_x).show_at(ui, dial);
+        #[cfg(target_os = "android")]
+        paint_android_compass(ui, dial, rotation as f32, shown.flip_x, ui.rect_contains_pointer(dial));''')

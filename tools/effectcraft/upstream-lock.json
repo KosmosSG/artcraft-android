@@ -7,17 +7,23 @@
   "source_license": "MIT OR Apache-2.0",
   "reference_builder_repository": "MostafaXS1/artcraft-android",
   "reference_builder_commit": "fbb4f66fcc868afdd8303d5227aa81db6a21d7fa",
-  "android_revision": 1,
-  "android_version_name": "0.26.0-android.1",
-  "candidate_apk_name": "EffectCraft-v0.26.0-android.1-ARM64-TEST.apk",
+  "android_revision": 2,
+  "android_version_name": "0.26.0-android.2",
+  "candidate_apk_name": "EffectCraft-v0.26.0-android.2-ARM64-TEST.apk",
   "expected_abi": "arm64-v8a",
-  "proposed_package": "com.artcraft.effectcraft.candidate_v0260a1",
-  "version_code": null,
+  "proposed_package": "com.artcraft.effectcraft.candidate_v0260a2",
+  "version_code": 16870002,
   "signing_certificate_sha256": null,
   "permanent_signing_ready": false,
   "public_release_enabled": false,
   "uploaded_icon_sha256": "7b964522df335124bffa56213819951187c7fdb2e4fce3a337176cfab88c33ef",
   "icon_in_apk_verified": false,
   "protected_baseline_commit": "2e2c525e7baf20cc769b125dc0a55766b2cd1bcb",
-  "version_code_policy": "cargo-apk2 semver-derived; record actual value from APK; not reserved for production"
+  "version_code_policy": "explicit isolated test code via published Android.6 checksum-pinned cargo-apk2 patch; not reserved for production",
+  "device_test_feedback": [
+    "launcher icon mismatch",
+    "top-left Ec icon mismatch",
+    "mixed dark/light panel chrome",
+    "intermittent stylus hover stutter"
+  ]
 }

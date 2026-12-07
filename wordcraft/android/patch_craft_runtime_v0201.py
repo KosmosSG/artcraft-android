@@ -64,7 +64,7 @@ def transform(s):
             let spec = craft::ui::InstallSpec::new(
                 craft::host::target::ShellInfo::current().caps(caps),
                 std::sync::Arc::new(craft::window::system::NoWindows))
-                .app_id("com.artcraft.wordcraft.candidate_v0201clean5");
+                .app_id("com.artcraft.wordcraft.candidate_v0201clean6");
             craft::ui::shell::embed::install(ctx, spec, &wordcraft_ui_egui::ui_fonts(lang))
                 .map_err(|e| format!("WordCraft Android Craft runtime install: {e}"))?;
             log::info!("WC_ANDROID_CRAFT_RUNTIME_V1 installed");

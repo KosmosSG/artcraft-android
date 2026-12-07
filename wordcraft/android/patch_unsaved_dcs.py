@@ -57,19 +57,37 @@ def _apply_craft_ui_dcs(root):
         let Some((window, id)) = self.closing.as_ref().and_then(|c| c.prompt.map(|id| (c.window, id))) else { return };""",
         "consume Android shortcut before hosted dialog result",
     )
-    # The shared dialog exposes a note and a Don't Save label, but no
-    # independent Yes/Cancel labels. Keep all localized button labels intact
-    # and display the actual Android keyboard shortcuts above the buttons.
-    source = _one(
-        source,
-        "        let mut dialog = UnsavedChangesDialog::new(scope, self.prompt_name()).remaining(remaining);",
-        """        let mut dialog = UnsavedChangesDialog::new(scope, self.prompt_name()).remaining(remaining);
-        #[cfg(target_os = "android")]
-        if scope != CloseScope::Revert {
-            dialog = dialog.note("Keyboard shortcuts: N = No, C = Cancel, Y = Yes");
+    # Scope the three label overrides to the hosted close prompt; other
+    # dialogs keep their own localized wording. Do not change the close guard.
+    frame = target.with_name("frame.rs")
+    frame_source = _one(
+        frame.read_text(encoding="utf-8"),
+        "        self.dialog_host.run(ui);",
+        """        #[cfg(target_os = "android")]
+        let wc_ncy = self.closing.as_ref().is_some_and(|closing| {
+            closing.guard.scope() != craft::quit::CloseScope::Revert
+                && closing.prompt.is_some_and(|id| {
+                    self.dialog_host.open_dialogs().last().is_some_and(|dialog| dialog.id == id)
+                })
+        });
+        #[cfg(not(target_os = "android"))]
+        let wc_ncy = false;
+        if wc_ncy {
+            use craft::i18n::{Word, WordRows};
+            use craft::ui::runtime::env::{with_env, WordsOverride};
+            let rows = WordRows::new()
+                .row(Word::keyed("unsaved.no", "No"), "(N)No")
+                .row(Word::keyed("common.cancel", "Cancel"), "(C)Cancel")
+                .row(Word::keyed("unsaved.yes", "Yes"), "Y(YES)");
+            with_env(ui, |overrides| {
+                overrides.words = Some(WordsOverride::Overlay(rows));
+            }, |ui| self.dialog_host.run(ui));
+        } else {
+            self.dialog_host.run(ui);
         }""",
-        "show N/C/Y shortcut hints in the hosted close prompt",
+        "label N/C/Y directly on hosted close prompt buttons",
     )
+    frame.write_text(frame_source, encoding="utf-8")
     target.write_text(source, encoding="utf-8")
     print("PASS: D/C/S routes through craft hosted Save Changes dialog and native close guard")
 

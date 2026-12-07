@@ -36,6 +36,7 @@ class WordcraftV0200DcsTest(unittest.TestCase):
         target = root / "crates/ui-egui/src/app/files.rs"
         target.parent.mkdir(parents=True)
         target.write_text(source, encoding="utf-8")
+        target.with_name("frame.rs").write_text("        self.dialog_host.run(ui);\n", encoding="utf-8")
         return tmp, root, target
 
     def test_craft_hosted_prompt_routes_dcs_through_existing_close_guard(self):
@@ -51,11 +52,17 @@ class WordcraftV0200DcsTest(unittest.TestCase):
         self.assertIn("CloseAnswer::Cancel", result)
         self.assertIn("CloseAnswer::Save", result)
         self.assertIn("self.answer_save_changes(answer)", result)
-        self.assertIn('dialog.note("Keyboard shortcuts: N = No, C = Cancel, Y = Yes")', result)
-        self.assertIn("if scope != CloseScope::Revert", result)
+        frame = target.with_name("frame.rs").read_text(encoding="utf-8")
+        for key, label in (("unsaved.no", "(N)No"), ("common.cancel", "(C)Cancel"), ("unsaved.yes", "Y(YES)")):
+            self.assertIn(key, frame)
+            self.assertIn(label, frame)
+        self.assertIn("WordsOverride::Overlay(rows)", frame)
+        self.assertIn("closing.guard.scope() != craft::quit::CloseScope::Revert", frame)
+        self.assertNotIn("dialog.note", result)
 
     def test_missing_hint_anchor_fails_without_mutating_file(self):
-        tmp, root, target = self._fixture(GOOD.replace(".remaining(remaining);", ";"))
+        tmp, root, target = self._fixture(GOOD)
+        target.with_name("frame.rs").write_text("changed anchor", encoding="utf-8")
         self.addCleanup(tmp.cleanup)
         before = target.read_text(encoding="utf-8")
         with self.assertRaises(RuntimeError):

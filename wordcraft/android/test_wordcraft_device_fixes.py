@@ -102,8 +102,11 @@ class WordCraftDeviceFixes(unittest.TestCase):
         self.assertIn("ui.add_space(4.0);", menu)
         self.assertIn("egui::vec2(20.0, 20.0)", menu)
         patch = text(HERE / "patch_unsaved_dcs.py")
-        self.assertIn('dialog.note("Keyboard shortcuts: N = No, C = Cancel, Y = Yes")', patch)
-        self.assertIn("if scope != CloseScope::Revert", patch)
+        for label in ("(N)No", "(C)Cancel", "Y(YES)"):
+            self.assertIn(label, patch)
+        self.assertIn("WordsOverride::Overlay(rows)", patch)
+        self.assertIn("closing.guard.scope() != craft::quit::CloseScope::Revert", patch)
+        self.assertNotIn('dialog.note("Keyboard shortcuts:', patch)
         rust = text(RUST)
         self.assertIn("egui::Key::D | egui::Key::N => 1", rust)
         self.assertIn("egui::Key::S | egui::Key::Y => 3", rust)

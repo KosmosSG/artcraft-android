@@ -30,6 +30,7 @@ jobs:
           mkdir -p retained stable audit
           gh run download 47875952225 -R "$GITHUB_REPOSITORY" -n INTERNAL-DesignCraft-v0.22.0-android.5-GOLDEN-PREFLIGHT-NOT-OWNER-READY -D retained
           gh release download designcraft-v0.22.0-android.3 -R "$GITHUB_REPOSITORY" -p DesignCraft-v0.22.0-android.3-arm64-v8a.apk -D stable
+      # Reviewed seven exact RustSec maintenance notices; live metadata must agree.
       - name: Scan exact retained Cargo.lock and compare APK composition
         run: python3 tools/designcraft/audit_android5_release.py retained stable/DesignCraft-v0.22.0-android.3-arm64-v8a.apk audit tools/designcraft/android5-compiled-dependencies.json
       - uses: actions/upload-artifact@v4

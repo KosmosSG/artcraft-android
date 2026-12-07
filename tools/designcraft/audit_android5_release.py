@@ -5,14 +5,38 @@ from pathlib import Path
 from audit_v0220_android4_retained import query_osv, inventory, digest, check
 SOURCE="f25663ff32100b7bed834199ce213c3d534ddaa1"
 BASE="6b85f2229f988f713f277097c726eba6e6f17d436dfa64c651192374b8232f8d"
-KNOWN_MAINTENANCE={"RUSTSEC-2026-0543","RUSTSEC-2026-0206","RUSTSEC-2026-0192"}
-def only_maintenance(adv):
-    if adv.get("id") not in KNOWN_MAINTENANCE or adv.get("severity"): return False
-    db=adv.get("database_specific") or {}
-    if db.get("informational") in ("unmaintained","unsound","notice"):
-        return db.get("informational") in ("unmaintained","notice") and not db.get("cvss")
-    # Do not infer advisory type from an ID or package name.
-    return False
+# Independently reviewed against the official RustSec INFO Unmaintained records.
+# Exact package/version + advisory ID; unknown advisories remain blocking.
+KNOWN_MAINTENANCE={
+    "RUSTSEC-2026-0543":"chrono@0.4.45",
+    "RUSTSEC-2026-0206":"rustybuzz@0.20.1",
+    "RUSTSEC-2026-0192":"ttf-parser@0.25.1",
+    "RUSTSEC-2024-0370":"proc-macro-error@1.0.4",
+    "RUSTSEC-2026-0371":"zbus_names@4.3.5",
+    "RUSTSEC-2026-0370":"zvariant@5.15.1",
+    "RUSTSEC-2026-0372":"zvariant_derive@5.15.1",
+}
+def only_maintenance(adv,subject):
+    advisory_id=adv.get("id")
+    if KNOWN_MAINTENANCE.get(advisory_id)!=subject or adv.get("severity"):
+        return False
+    if any(a.startswith(("CVE-","GHSA-")) for a in adv.get("aliases",[])):
+        return False
+    name,version=subject.split("@")
+    # Verify the authoritative RustSec record itself; OSV's export may not
+    # preserve the RustSec informational field in database_specific.
+    url="https://raw.githubusercontent.com/RustSec/advisory-db/main/crates/"+name+"/"+advisory_id+".md"
+    with urllib.request.urlopen(url,timeout=45) as response:
+        raw=response.read(256*1024).decode("utf-8")
+    import re
+    match=re.search(r"^\x60\x60\x60toml\s*\n(.*?)^\x60\x60\x60\s*$",raw,re.M|re.S)
+    if not match: return False
+    record=tomllib.loads(match.group(1))
+    meta=record.get("advisory",{})
+    return (meta.get("id")==advisory_id and meta.get("package")==name
+            and meta.get("informational")=="unmaintained" and not meta.get("cvss")
+            and not meta.get("withdrawn") and not any(a.startswith(("CVE-","GHSA-")) for a in meta.get("aliases",[]))
+            and not record.get("versions",{}).get("patched"))
 def main():
     retained,stable,out,observed=map(Path,sys.argv[1:5])
     out.mkdir(exist_ok=True,parents=True)
@@ -45,7 +69,7 @@ def main():
             with urllib.request.urlopen("https://api.osv.dev/v1/vulns/"+v["id"],timeout=45) as r:
                 detail=json.load(r)
             check(detail["id"]==v["id"],"advisory identity mismatch")
-            entry={"subject":x["subject"],"compiled":x["subject"] in {n+"@"+v for n,v in compiled} or x["subject"].startswith("git:"),"detail":detail,"verified_maintenance_only":only_maintenance(detail)}
+            entry={"subject":x["subject"],"compiled":x["subject"] in {n+"@"+v for n,v in compiled} or x["subject"].startswith("git:"),"detail":detail,"verified_maintenance_only":only_maintenance(detail,x["subject"])}
             findings.append(entry)
             if not entry["verified_maintenance_only"] and not detail.get("withdrawn"):
                 blockers.append({"subject":entry["subject"],"id":detail["id"],"compiled":entry["compiled"]})

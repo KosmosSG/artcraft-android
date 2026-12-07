@@ -1,4 +1,4 @@
-name: EffectCraft v0.26.0-android.2 isolated ARM64 integration test
+name: EffectCraft v0.26.0-android.3 isolated ARM64 integration test
 # CI is restricted to this integration branch; never signs or publishes a production release.
 # Fresh official upstream candidate based on the published Android.6 baseline.
 
@@ -15,6 +15,8 @@ on:
       - tools/effectcraft/patch_android_gestures.py
       - tools/effectcraft/test_android_gestures.py
       - tools/effectcraft/patch_v0260_android2.py
+      - tools/effectcraft/patch_v0260_browser_updater.py
+      - tools/effectcraft/test_v0260_browser_updater.py
 
 permissions:
   contents: read
@@ -59,6 +61,8 @@ jobs:
             tools/effectcraft/patch_android_gestures.py \
             tools/effectcraft/test_android_gestures.py \
             tools/effectcraft/patch_v0260_android2.py \
+            tools/effectcraft/patch_v0260_browser_updater.py \
+            tools/effectcraft/test_v0260_browser_updater.py \
             tools/effectcraft/prepare_candidate.py | sort)"
           test "$ACTUAL" = "$EXPECTED" || {
             echo "::error::Unexpected changes outside the isolated EffectCraft integration scope"
@@ -109,7 +113,7 @@ jobs:
           build=Path("lib/build-common.sh")
           s=build.read_text()
           old='version_line = f\'version = "{app_version}-android.3"\' if app == "effectcraft" else "version.workspace = true"'
-          new='version_line = f\'version = "{app_version}-android.2"\' if app == "effectcraft" else "version.workspace = true"'
+          new='version_line = f\'version = "{app_version}-android.3"\' if app == "effectcraft" else "version.workspace = true"'
           assert s.count(old)==1, "EffectCraft Android version hook drift"
           s=s.replace(old,new,1)
           build.write_text(s)
@@ -120,11 +124,11 @@ jobs:
           for k,v in expected.items():
               assert m.get(k)==v, (k,m.get(k))
           m["package"]="com.artcraft.effectcraft.candidate_v0260a2"
-          m["previous_version_code"]=16783872
-          m["version_name"]="0.26.0-android.2"
-          m["version_code"]=16870002
+          m["previous_version_code"]=16870002
+          m["version_name"]="0.26.0-android.3"
+          m["version_code"]=16870003
           manifest.write_text(json.dumps(m,indent=2)+"\n")
-          print("PASS: only disposable build metadata advanced to 0.26.0-android.2 / 16870002")
+          print("PASS: only disposable build metadata advanced to 0.26.0-android.3 / 16870003")
           PY
 
       - name: Rebase approved Android pointer and hover handling onto pinned upstream winit
@@ -155,8 +159,9 @@ jobs:
           python3 tools/effectcraft/integrate_updater.py .
           python3 tools/effectcraft/patch_stylus_wheel.py .
           python3 tools/effectcraft/patch_wheel_photocraft_parity.py .
-          python3 tools/effectcraft/patch_updater_download.py .
-          python3 tools/effectcraft/patch_updater_photocraft_dialog.py .
+          # Reduce privileges: retain the release check, notes and user-controlled browser handoff.
+          # Do not include the direct APK downloader/installer or its permission.
+          python3 tools/effectcraft/patch_v0260_browser_updater.py .
           python3 tools/effectcraft/render_wheel_ec_logo.py .
           python3 tools/effectcraft/patch_v0260_android2.py .
           test -s source/effectcraft/crates/ui-egui/src/stylus_wheel.rs
@@ -214,26 +219,39 @@ jobs:
           # cargo-apk2 already produced an aligned, signed release APK. Do not run
           # zipalign after signing: zipalign rewrites the ZIP and invalidates APK
           # Signature Scheme v2/v3. Keep the builder's signed artifact intact.
-          OPT_APK="candidate/EffectCraft-v0.26.0-android.2-ARM64-TEST.apk"
+          OPT_APK="candidate/EffectCraft-v0.26.0-android.3-ARM64-TEST.apk"
           cp "$APK" "$OPT_APK"
           python3 - <<'PY'
           from pathlib import Path
           import zipfile
-          apk=Path("candidate/EffectCraft-v0.26.0-android.2-ARM64-TEST.apk")
+          apk=Path("candidate/EffectCraft-v0.26.0-android.3-ARM64-TEST.apk")
           with zipfile.ZipFile(apk) as z:
               assert z.testzip() is None
           print("PASS: release APK ZIP integrity; builder alignment/signature preserved")
           PY
           stat -c 'APK size: %s bytes' "$OPT_APK"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs candidate/EffectCraft-v0.26.0-android.2-ARM64-TEST.apk > candidate/signing.txt
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging candidate/EffectCraft-v0.26.0-android.2-ARM64-TEST.apk > candidate/badging.txt
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs candidate/EffectCraft-v0.26.0-android.3-ARM64-TEST.apk > candidate/signing.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging candidate/EffectCraft-v0.26.0-android.3-ARM64-TEST.apk > candidate/badging.txt
           grep -F "name='com.artcraft.effectcraft.candidate_v0260a2'" candidate/badging.txt
-          grep -F "versionName='0.26.0-android.2'" candidate/badging.txt
-          grep -F "versionCode='16870002'" candidate/badging.txt
+          grep -F "versionName='0.26.0-android.3'" candidate/badging.txt
+          grep -F "versionCode='16870003'" candidate/badging.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions "$OPT_APK" > candidate/permissions.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree "$OPT_APK" AndroidManifest.xml > candidate/manifest.txt
+          if grep -E 'android.permission.(REQUEST_INSTALL_PACKAGES|INSTALL_PACKAGES|DELETE_PACKAGES|REQUEST_DELETE_PACKAGES)' candidate/permissions.txt; then
+            echo "::error::Browser-only updater unexpectedly requests package installation/deletion privileges"
+            exit 1
+          fi
+          if grep -q "application-debuggable" candidate/badging.txt; then
+            echo "::error::Candidate unexpectedly debuggable"
+            exit 1
+          fi
+          grep -F 'android.permission.INTERNET' candidate/permissions.txt
+          echo "PASS: final APK permission audit; browser-only updater, no package install/delete permission"
+          cp source/effectcraft/Cargo.lock candidate/upstream-dependencies.lock
           python3 - <<'PY'
           from pathlib import Path
           import zipfile
-          apk=Path("candidate/EffectCraft-v0.26.0-android.2-ARM64-TEST.apk")
+          apk=Path("candidate/EffectCraft-v0.26.0-android.3-ARM64-TEST.apk")
           with zipfile.ZipFile(apk) as z:
               assert z.testzip() is None
               names=z.namelist()
@@ -248,9 +266,9 @@ jobs:
           fi
           sha256sum candidate/*.apk > candidate/SHA256SUMS.txt
           {
-            echo "### EffectCraft v0.26.0-android.2 isolated ARM64 candidate"
+            echo "### EffectCraft v0.26.0-android.3 isolated ARM64 candidate"
             echo "Package: com.artcraft.effectcraft.candidate_v0260a2"
-            echo "Version: 0.26.0-android.2 (explicit isolated test versionCode 16870002)"
+            echo "Version: 0.26.0-android.3 (explicit isolated test versionCode 16870003)"
             echo "Temporary builder signing only. No production key, tag, release, or publication."
             cat candidate/SHA256SUMS.txt
             grep '^package:' candidate/badging.txt
@@ -261,7 +279,7 @@ jobs:
       - name: Upload isolated test APK (not a release)
         uses: actions/upload-artifact@v4
         with:
-          name: EffectCraft-v0.26.0-android.2-ARM64-ISOLATED-TEST
+          name: EffectCraft-v0.26.0-android.3-ARM64-ISOLATED-TEST
           path: candidate/
           retention-days: 14
           if-no-files-found: error

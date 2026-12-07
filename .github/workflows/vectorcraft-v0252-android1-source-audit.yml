@@ -7,6 +7,10 @@ on:
       - .github/workflows/vectorcraft-v0252-android1-source-audit.yml
       - tools/vectorcraft/patch_v0252_android1_canvas_input.py
       - tools/vectorcraft/test_v0252_android1_canvas_input.py
+      - tools/vectorcraft/patch_v0252_android1_native_pan_consumer.py
+      - tools/vectorcraft/patch_v0252_android1_native_pan_origin.py
+      - tools/vectorcraft/native_pan_origin_v0252.rs
+      - tools/vectorcraft/bind_v0252_android1_craft_libs.py
 
 permissions:
   contents: read
@@ -62,10 +66,15 @@ jobs:
         run: |
           set -euo pipefail
           python3 android-port/tools/vectorcraft/patch_v0252_android1_canvas_input.py builder
+          python3 android-port/tools/vectorcraft/patch_v0252_android1_native_pan_consumer.py builder
           for file in \
             builder/source/craft-libs/crates/ui-contract/src/runtime/wheel.rs \
             builder/source/craft-libs/crates/ui-canvas/src/canvas/mod.rs \
             builder/source/vectorcraft/crates/ui-egui/src/canvas.rs \
+            builder/source/craft-libs/crates/ui-contract/src/runtime/overlay.rs \
+            builder/source/craft-libs/crates/ui-contract/src/runtime/frame.rs \
+            builder/source/craft-libs/crates/ui-canvas/src/canvas/tool_host.rs \
+            builder/vendor/egui-winit/src/lib.rs \
             builder/source/craft-libs/crates/ui-contract/tests/it/runtime/wheel.rs
           do
             rustfmt --edition 2024 --config skip_children=true --emit stdout "$file" >/dev/null

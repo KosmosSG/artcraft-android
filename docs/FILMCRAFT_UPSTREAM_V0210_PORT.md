@@ -20,3 +20,6 @@ Reuse exact Android.8 feature overlays (SAF/media/font import and nested 4 GiB s
 - [ ] Separate original-certificate production handoff, exact signed APK testing and explicit publication approval.
 
 No production update is authorized. Candidate CI may stop on upstream UI host or media API drift; inspect actual failures and port without bypassing safeguards.
+
+## First build repair (7 December 2026)
+Run #47745625581 passed source verification and overlay staging, then stopped before native compilation: the generated candidate Java directory used the new package but runtime_patch_v0210 still looked for the old `.test` path. Align the lookup with the pinned builder's package-to-directory convention, retain strict package and SAF/IME guards, and explicitly recognize the new candidate in all six Java updater test-only checks (including install denial). The original production package remains unchanged. Rebuild required; no APK yet.

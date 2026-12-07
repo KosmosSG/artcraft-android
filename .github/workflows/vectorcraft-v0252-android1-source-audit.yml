@@ -11,6 +11,8 @@ on:
       - tools/vectorcraft/patch_v0252_android1_native_pan_origin.py
       - tools/vectorcraft/native_pan_origin_v0252.rs
       - tools/vectorcraft/bind_v0252_android1_craft_libs.py
+      - tools/vectorcraft/patch_v0252_android1_host_runtime.py
+      - tools/vectorcraft/android_host_v0252.rs
 
 permissions:
   contents: read
@@ -82,6 +84,20 @@ jobs:
           done
           python3 android-port/tools/vectorcraft/bind_v0252_android1_craft_libs.py builder
           echo "Source audit only; no Cargo build, Android SDK, signing or APK."
+      - name: Stage owner Android host and parse new lifecycle and SAF transport
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp -a android-port/adapters/vectorcraft/. builder/adapters/vectorcraft/
+          python3 android-port/tools/vectorcraft/patch_v0252_android1_host_runtime.py builder
+          for file in \
+            builder/adapters/vectorcraft/src/lib.rs \
+            builder/adapters/vectorcraft/src/android_host_v0252.rs \
+            builder/source/vectorcraft/crates/ui-egui/src/lib.rs
+          do
+            rustfmt --edition 2024 --config skip_children=true --emit stdout "$file" >/dev/null
+            echo "PASS Rust syntax: $file"
+          done
       - name: Test native packet provenance on the pinned builder
         shell: bash
         run: |

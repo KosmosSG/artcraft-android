@@ -149,6 +149,7 @@ pub struct Wheel {
     preview_center: Option<Pos2>,
     hover: Option<Pos2>,
     last_stylus_hover: Option<Instant>,
+    stylus_hover_point: Option<Pos2>,
     contact_point: Option<Pos2>,
     contact_updated: Option<Instant>,
     hover_blocked: bool,
@@ -169,7 +170,7 @@ impl Wheel {
             enabled: false, settings_open: false, slots: DEFAULT,
             size_percent: 75.0, opacity_percent: 85.0, settings_path,
             open: false, center: None, preview_center: None, hover: None,
-            last_stylus_hover: None, contact_point: None,
+            last_stylus_hover: None, stylus_hover_point: None, contact_point: None,
             contact_updated: None,
             hover_blocked: false,
             suppress_release: false, single_wait: None, pending_action: None,
@@ -346,7 +347,8 @@ impl Wheel {
         if report == "E" {
             self.hover = None;
             self.last_stylus_hover = None;
-            if self.open { ctx.request_repaint(); }
+            self.stylus_hover_point = None;
+            ctx.request_repaint();
             return;
         }
         let Some(data) = report.strip_prefix("M:") else { return; };
@@ -358,14 +360,16 @@ impl Wheel {
         let point = pos2(x / ppp, y / ppp);
         if !ctx.content_rect().expand(24.0).contains(point) { return; }
         self.hover = Some(point);
+        self.stylus_hover_point = Some(point);
         self.last_stylus_hover = Some(Instant::now());
         // This also updates wheel highlighting without a tap: stylus
         // HOVER_ENTER / MOVE, unlike PointerButton, is never a selection.
-        if self.open { ctx.request_repaint(); }
+        // GC_HOVER_PRECONTACT_V1: even with the wheel closed, show hover now.
+        ctx.request_repaint();
     }
 
-    /// Only a real stylus ACTION_DOWN/MOVE activates the visible round
-    /// cursor. ACTION_UP/CANCEL clears it; hovering alone never paints it.
+    /// Real contact is a fallback; it does not gate the hover cursor.
+    /// ACTION_UP/CANCEL clears only the contact state.
     pub fn stylus_contact(&mut self, report: &str, ctx: &Context) {
         if !self.enabled { return; }
         if report == "U" {
@@ -398,6 +402,7 @@ impl Wheel {
                 self.open = false;
                 self.single_wait = None;
                 self.last_stylus_hover = None;
+                self.stylus_hover_point = None;
                 self.contact_point = None;
                 self.contact_updated = None;
                 self.persist();
@@ -609,13 +614,23 @@ impl Wheel {
     /// A round stylus cursor must appear while the pen HOVERS, before touching.
     /// Touch contact is an optional fallback, not a prerequisite. The cursor
     /// remains non-interactive and never triggers a spreadsheet selection.
+    /// The Java hover mailbox may not wake an idle native GameActivity.
+    /// Poll only while the wheel feature is enabled, faster during active pen use.
+    pub fn bridge_poll_interval(&self) -> Duration {
+        if self.open || self.single_wait.is_some() || self.last_stylus_hover.is_some_and(|at| at.elapsed() < Duration::from_secs(2)) || self.contact_updated.is_some_and(|at| at.elapsed() < Duration::from_secs(2)) {
+            Duration::from_millis(16)
+        } else {
+            Duration::from_millis(40)
+        }
+    }
+
     fn paint_stylus_pointer(&self, ctx: &Context) {
         if !self.enabled { return; }
         let hover_fresh = self.last_stylus_hover.is_some_and(|at|
             at.elapsed() < Duration::from_secs(2));
         let contact_fresh = self.contact_updated.is_some_and(|at|
             at.elapsed() < Duration::from_secs(2));
-        let at = if hover_fresh { self.hover }
+        let at = if hover_fresh { self.stylus_hover_point }
             else if contact_fresh { self.contact_point }
             else { None };
         let Some(at) = at else { return };

@@ -61,6 +61,21 @@ class GridCraftJavaSyntaxTests(unittest.TestCase):
         self.assertNotIn("SessionParams", src)  # Never silent installation
         self.assertIn("512L * 1024 * 1024", src)
 
+    def test_precontact_hover_redraw_and_enabled_only_mailbox_poll(self):
+        root = JAVA.parent
+        wheel = (root / 'gridcraft_stylus_wheel.rs').read_text()
+        native = (root / 'gridcraft_tools.rs').read_text()
+        hover = wheel.split('pub fn stylus_hover(', 1)[1].split('pub fn stylus_contact(', 1)[0]
+        self.assertNotIn('if self.open { ctx.request_repaint(); }', hover)
+        self.assertIn('self.stylus_hover_point = Some(point);', hover)
+        self.assertIn('self.stylus_hover_point = None;', hover)
+        self.assertGreaterEqual(hover.count('ctx.request_repaint();'), 2)
+        self.assertIn('if hover_fresh { self.stylus_hover_point }', wheel)
+        poll = native.split('if self.stylus_wheel.enabled {', 1)[1].split('self.stylus_wheel.render', 1)[0]
+        self.assertIn('ctx.request_repaint_after(self.stylus_wheel.bridge_poll_interval());', poll)
+        self.assertIn('Duration::from_millis(40)', wheel)
+        self.assertIn('tool == android.view.MotionEvent.TOOL_TYPE_UNKNOWN', JAVA.read_text())
+
     def test_java_fragment_is_valid_java_syntax_before_full_android_build(self):
         java_bin, javac_bin = shutil.which("java"), shutil.which("javac")
         self.assertIsNotNone(java_bin, "JDK must be present for build-source preflight")

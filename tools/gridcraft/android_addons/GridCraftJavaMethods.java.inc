@@ -389,9 +389,8 @@
     // cursor takeover, or synthetic clicks in the underlying worksheet.
     private final java.util.concurrent.atomic.AtomicReference<String> gcWheelHover =
             new java.util.concurrent.atomic.AtomicReference<>();
-    // GC_STYLUS_CONTACT_CURSOR_V1. Hover is used only for wheel-slot
-    // highlighting. The visible circular cursor is enabled strictly while
-    // a real stylus tip touches the screen; ordinary fingers are excluded.
+    // GC_STYLUS_CONTACT_CURSOR_V1. Contact is a fallback for the visible
+    // cursor; hover is tracked independently. Ordinary fingers are excluded.
     private final java.util.concurrent.atomic.AtomicReference<String> gcWheelContact =
             new java.util.concurrent.atomic.AtomicReference<>();
     public String gcStylusWheelPollContact() {
@@ -461,7 +460,13 @@
                 || tool == android.view.MotionEvent.TOOL_TYPE_ERASER
                 || (event.getSource() & android.view.InputDevice.SOURCE_STYLUS)
                    == android.view.InputDevice.SOURCE_STYLUS;
-        if (!pen) return;
+        // HONOR can report an unknown tool near the hover boundary. Only
+        // accept that fallback for the explicitly identified Magic-Pencil.
+        final android.view.InputDevice device = event.getDevice();
+        final boolean unknownPen = tool == android.view.MotionEvent.TOOL_TYPE_UNKNOWN
+                && device != null && device.getName() != null
+                && device.getName().contains("Magic-Pencil");
+        if (!pen && !unknownPen) return;
         if (action == android.view.MotionEvent.ACTION_HOVER_EXIT) {
             gcWheelHover.set("E");
         } else if (action == android.view.MotionEvent.ACTION_HOVER_MOVE

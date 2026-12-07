@@ -430,6 +430,9 @@ impl GridCraftTools {
             if let Some(sample) = self.gc_poll_wheel_contact() {
                 self.stylus_wheel.stylus_contact(&sample, ctx);
             }
+            // Passive Java hover callbacks do not necessarily schedule a Rust frame.
+            // Keep the mailbox responsive before any touch, only when enabled.
+            ctx.request_repaint_after(self.stylus_wheel.bridge_poll_interval());
         }
         self.stylus_wheel.render(ctx, _sheet);
         ctx.data_mut(|d| d.insert_temp(

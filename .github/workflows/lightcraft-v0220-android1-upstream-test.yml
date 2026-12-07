@@ -139,6 +139,16 @@ jobs:
           restore-keys: |
             lightcraft-v0211-arm64-rust195-wheel-20261113
             lightcraft-v020-arm64-rust195-20261110
+      - name: Restore isolated Gradle dependency cache
+        id: gradle-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: lightcraft-v0220-gradle-8.11.1-agp-8.7.3-fbb4f66-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            lightcraft-v0220-gradle-8.11.1-agp-8.7.3-fbb4f66-${{ runner.os }}-
       - name: Android SDK ARM64 dependencies
         shell: bash
         run: |
@@ -264,11 +274,69 @@ jobs:
           tomllib.loads(s)
           p.write_text(s)
           PY
+          # Patch only the disposable builder's Gradle packaging step.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("builder/lib/build-common.sh")
+          s = p.read_text()
+          old = r'''if (
+              cd "$ANDROID_DIR/android" &&
+              JAVA_HOME="$GRADLE_JDK" \
+              ARTCRAFT_KEYSTORE="$ROOT/$KEY" \
+              ARTCRAFT_KEYSTORE_PASSWORD="$KEY_PASSWORD" \
+              ARTCRAFT_KEY_ALIAS="artcraftbuilder" \
+              ARTCRAFT_KEY_PASSWORD="$KEY_PASSWORD" \
+              ./gradlew --console=plain "$GRADLE_TASK"
+          ) 2>&1 | tee -a "$ROOT/$LOG"; then
+              :
+          else
+              status=$?
+              fail "Gradle $GRADLE_TASK failed (exit $status). Log: $ROOT/$LOG"
+          fi'''
+          new = r'''# Retry only Maven Central rate limits; do not repeat native compilation.
+          gradle_attempt_log="$(mktemp)"
+          for attempt in 1 2 3 4; do
+              echo "  -> Gradle packaging attempt $attempt/4"
+              if (
+                  cd "$ANDROID_DIR/android" &&
+                  JAVA_HOME="$GRADLE_JDK" \
+                  ARTCRAFT_KEYSTORE="$ROOT/$KEY" \
+                  ARTCRAFT_KEYSTORE_PASSWORD="$KEY_PASSWORD" \
+                  ARTCRAFT_KEY_ALIAS="artcraftbuilder" \
+                  ARTCRAFT_KEY_PASSWORD="$KEY_PASSWORD" \
+                  ./gradlew --console=plain "$GRADLE_TASK"
+              ) 2>&1 | tee "$gradle_attempt_log" | tee -a "$ROOT/$LOG"; then
+                  rm -f "$gradle_attempt_log"
+                  break
+              else
+                  status=$?
+              fi
+              if [[ "$attempt" -eq 4 ]] || ! grep -Eiq 'repo\.maven\.apache\.org.*(status code 429|429 Too Many Requests)' "$gradle_attempt_log"; then
+                  rm -f "$gradle_attempt_log"
+                  fail "Gradle $GRADLE_TASK failed (exit $status). Log: $ROOT/$LOG"
+              fi
+              delay=$((60 * (2 ** (attempt - 1))))
+              echo "  -> Maven Central HTTP 429; retrying packaging after $delay seconds"
+              sleep "$delay"
+          done'''
+          if s.count(old) != 1:
+              raise SystemExit("STOP: Gradle packaging retry anchor drift")
+          p.write_text(s.replace(old, new, 1))
+          PY
+          bash -n builder/lib/build-common.sh
           # No permanent-signing secrets, no production certificate, no release publishing.
           bash builder/build.sh -lightcraft \
             -packagename=com.artcraft.lightcraft.candidate_v0220a1 \
             -appname='LightCraft 0.22.0 TEST' \
             "-appicon=$GITHUB_WORKSPACE/suite/assets/lightcraft/lc-user-20261109.png"
+      - name: Save Gradle dependency cache even after a packaging failure
+        if: ${{ !cancelled() && steps.gradle-cache.outcome == 'success' && steps.gradle-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
       - name: Verify APK package, version, ARM64, signature and integrity
         shell: bash
         run: |

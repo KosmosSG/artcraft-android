@@ -1,0 +1,179 @@
+name: CADCraft v0.21.0 updater isolated ARM64 test
+on:
+  push:
+    branches:
+      - feature/cadcraft-v0210-android3-updater-20261208
+    paths:
+      - '.github/workflows/cadcraft-updater-test.yml'
+      - 'tools/cadcraft_android_patch.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cadcraft-v0210-updater-test
+  cancel-in-progress: false
+jobs:
+  build-arm64-test:
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref_name == 'feature/cadcraft-v0210-android3-updater-20261208'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 125
+    env:
+      ANDROID_NDK_HOME: /usr/local/lib/android/sdk/ndk/27.2.12479018
+      ANDROID_NDK_ROOT: /usr/local/lib/android/sdk/ndk/27.2.12479018
+      ARTCRAFT_TARGET_SDK: '35'
+      CARGO_PROFILE_RELEASE_STRIP: 'debuginfo'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Checkout read-only pinned MostafaXS1 Android builder
+        uses: actions/checkout@v4
+        with:
+          repository: MostafaXS1/artcraft-android
+          ref: 52308fbcb26d8d8625f35fc1f048813f8e1e12a8
+          path: reference
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Prepare Android SDK, NDK and icon tools
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          test -n "$SDKMANAGER"
+          if [[ ! -f "$SDK_ROOT/platforms/android-35/android.jar" ||
+                ! -d "$SDK_ROOT/build-tools/35.0.0" ||
+                ! -d "$SDK_ROOT/ndk/27.2.12479018" ]]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null || true
+            "$SDKMANAGER" --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+          fi
+          echo "$SDK_ROOT/build-tools/35.0.0" >> "$GITHUB_PATH"
+          python3 -m pip install --user --disable-pip-version-check "Pillow>=10,<13"
+
+      - name: Stage pinned official upstream and published Android overlay
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          git clone --depth 1 --branch v0.21.0 https://github.com/storytold/cadcraft.git reference/source/cadcraft
+          test "$(git -C reference/source/cadcraft rev-parse HEAD)" = "8c0f7658a3cadea9c9b303bd1cc80b5108328bc6"
+          # Keep the new test separate from production and the previous test signer.
+          python3 - <<'PY'
+          from pathlib import Path
+          def exact(path, old, new, count):
+              p = Path(path)
+              s = p.read_text()
+              assert s.count(old) == count, (path, old, s.count(old))
+              p.write_text(s.replace(old, new))
+          exact("tools/cadcraft_android_patch.py", "com.artcraft.cadcraft.candidatev0210a1", "com.artcraft.cadcraft.candidatev0210a3", 1)
+          exact("tools/cadcraft_android_patch.py", "0.21.0-android.1", "0.21.0-android.2", 2)
+          exact("tools/cadcraft_android_updater_bridge.rs", "Java_com_artcraft_cadcraft_candidatev0210a1_CadCraftActivity_", "Java_com_artcraft_cadcraft_candidatev0210a3_CadCraftActivity_", 4)
+          PY
+          python3 -m py_compile tools/cadcraft_android_patch.py tools/cadcraft_icon_fix.py
+          python3 tools/cadcraft_android_patch.py --source reference/source/cadcraft --reference reference
+          grep -Fq 'cadRegisterUpdaterNative' reference/templates/android/SafActivity.java
+          grep -Fq 'Checking for CADCraft updates' reference/templates/android/UpdateCheck.java
+          grep -Fq 'moveTaskToBack(true)' reference/templates/android/SafActivity.java
+          grep -Fq 'registerOnBackInvokedCallback' reference/templates/android/SafActivity.java
+          grep -Fq 'enableOnBackInvokedCallback' reference/lib/android_project.py
+          grep -Fq 'APP_VERSION="0.21.0-android.2"' reference/lib/build-common.sh
+          grep -Fq 'Java_com_artcraft_cadcraft_candidatev0210a3_CadCraftActivity_cadWheelButtonNative' reference/source/cadcraft/crates/cadcraft-android-updater-bridge/src/lib.rs
+          grep -Fq 'Java_com_artcraft_cadcraft_candidatev0210a3_CadCraftActivity_cadStylusHoverNative' reference/source/cadcraft/crates/cadcraft-android-updater-bridge/src/lib.rs
+          grep -Fq 'cad_stylus_metadata_authorize' reference/vendor/android-activity/src/lib.rs
+          grep -Fq 'Pair Stylus Button' reference/source/cadcraft/crates/ui-egui/src/cadcraft_android_wheel.rs
+          grep -Fq 'crate::framework::escape_pressed(ui.ctx())' reference/source/cadcraft/crates/ui-egui/src/closing.rs
+          ! grep -Fq 'Pen Input Status (TEST)' reference/source/cadcraft/crates/ui-egui/src/cadcraft_android_wheel.rs
+          ! grep -Fq 'Open Wheel Manually (TEST)' reference/source/cadcraft/crates/ui-egui/src/cadcraft_android_wheel.rs
+          test -s reference/assets/cadcraft/cc-icon-1024.png
+
+          # CADCraft v0.21.0 pins an egui PlatformOutput with reset retirement.
+          # Keep the published Android input bridge; no synthetic reset completion.
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("reference/vendor/egui-winit/src/lib.rs")
+          src = path.read_text()
+          old = (
+              '            request_discard_reasons: _, // `egui::Context::run` handles this\n'
+              '        } = platform_output;'
+          )
+          new = (
+              '            request_discard_reasons: _, // `egui::Context::run` handles this\n'
+              '            retired_ime_resets,\n'
+              '        } = platform_output;\n'
+              '\n'
+              '        // CADCRAFT_V0210_IME_RETIREMENT: report requests dropped by egui.\n'
+              '        self.egui_input.events.extend(retired_ime_resets.into_iter().map(|request_id| {\n'
+              '            egui::Event::ImeResetRetired { request_id }\n'
+              '        }));\n'
+              '        // The pinned Android backend cannot acknowledge request-bound native\n'
+              '        // resets. Retire rather than fake completion or flash the keyboard.\n'
+              '        #[cfg(target_os = "android")]\n'
+              '        if let Some(request_id) = ime.as_ref().and_then(|output| output.reset_request) {\n'
+              '            self.egui_input.events.push(egui::Event::ImeResetRetired { request_id });\n'
+              '        }'
+          )
+          assert src.count(old) == 1, "Pinned egui-winit PlatformOutput anchor changed"
+          path.write_text(src.replace(old, new, 1))
+          PY
+          grep -Fq 'CADCRAFT_V0210_IME_RETIREMENT' reference/vendor/egui-winit/src/lib.rs
+
+      - name: Compile optimized isolated ARM64 candidate (no production signer)
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test ! -e reference/keys/artcraft-builder.jks
+          bash reference/build.sh -cadcraft -tag=v0.21.0 --noupdate \
+            -appname=CADCraft -packagename=com.artcraft.cadcraft.candidatev0210a3 \
+            -appicon="$GITHUB_WORKSPACE/reference/assets/cadcraft/cc-icon-1024.png"
+          mkdir -p dist
+          src="$(find reference/output -maxdepth 1 -name 'cadcraft-*.apk' -type f -print -quit)"
+          test -s "$src"
+          cp "$src" dist/CADCraft-v0.21.0-UPDATER-ARM64-TEST.apk
+
+      - name: Verify candidate package, version, ABI, JNI and signature
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          apk="dist/CADCraft-v0.21.0-UPDATER-ARM64-TEST.apk"
+          unzip -t "$apk" | tail -1
+          aapt dump badging "$apk" | tee dist/apk-badging.txt
+          grep -Fq "package: name='com.artcraft.cadcraft.candidatev0210a3'" dist/apk-badging.txt
+          grep -Fq "versionName='0.21.0-android.2'" dist/apk-badging.txt
+          grep -Fxq "native-code: 'arm64-v8a'" dist/apk-badging.txt
+          apksigner verify --verbose --print-certs "$apk" | tee dist/apk-signing.txt
+          grep -Fq 'Verified using v2 scheme (APK Signature Scheme v2): true' dist/apk-signing.txt
+          mkdir -p "$RUNNER_TEMP/cadcraft-native"
+          unzip -p "$apk" lib/arm64-v8a/libcadcraft_android.so > "$RUNNER_TEMP/cadcraft-native/libcadcraft_android.so"
+          readelf -Ws "$RUNNER_TEMP/cadcraft-native/libcadcraft_android.so" > "$RUNNER_TEMP/cadcraft-native/symbols"
+          grep -F 'Java_com_artcraft_cadcraft_candidatev0210a3_CadCraftActivity_cadWheelButtonNative' "$RUNNER_TEMP/cadcraft-native/symbols"
+          grep -F 'Java_com_artcraft_cadcraft_candidatev0210a3_CadCraftActivity_cadStylusHoverNative' "$RUNNER_TEMP/cadcraft-native/symbols"
+          grep -F 'Java_com_artcraft_cadcraft_candidatev0210a3_CadCraftActivity_cadRegisterUpdaterNative' "$RUNNER_TEMP/cadcraft-native/symbols"
+          grep -F 'Java_com_artcraft_cadcraft_candidatev0210a3_CadCraftActivity_cadUnregisterUpdaterNative' "$RUNNER_TEMP/cadcraft-native/symbols"
+          : > "$RUNNER_TEMP/cadcraft-native/dex-strings"
+          while read -r dex; do
+            unzip -p "$apk" "$dex" > "$RUNNER_TEMP/cadcraft-native/current.dex"
+            strings "$RUNNER_TEMP/cadcraft-native/current.dex" >> "$RUNNER_TEMP/cadcraft-native/dex-strings"
+          done < <(unzip -Z1 "$apk" | grep -E '^classes[0-9]*[.]dex$')
+          for symbol in cadWheelButtonNative cadStylusHoverNative cadStylusIntercept cadMoveTaskToBackground moveTaskToBack registerOnBackInvokedCallback cadCheckUpdates cadRegisterUpdaterNative cadUnregisterUpdaterNative currentTag; do
+            grep -Fq "$symbol" "$RUNNER_TEMP/cadcraft-native/dex-strings"
+          done
+          (cd dist && sha256sum CADCraft-v0.21.0-UPDATER-ARM64-TEST.apk > SHA256SUMS.txt)
+
+      - name: Upload test APK only
+        uses: actions/upload-artifact@v4
+        with:
+          name: CADCraft-v0.21.0-UPDATER-ARM64-TEST
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14

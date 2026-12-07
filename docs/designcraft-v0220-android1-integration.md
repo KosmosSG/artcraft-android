@@ -1,0 +1,16 @@
+# DesignCraft v0.22.0 Android.1 — isolated integration
+
+Baseline: `designcraft-v0.20.1-android.10` (`b4631b66b8ab2c81be54838d493ccb2921b6ff4b`), production `com.artcraft.designcraft`, versionCode 16800014. The owner tested the disposable Android.10 candidate, not the exact production-signed APK.
+
+Official upstream: https://github.com/storytold/designcraft/releases/tag/v0.22.0, direct tag commit `d1cedf0989c950dabd1204e6e343b40510f42feb`. Rust MSRV 1.95, egui 0.37 and the same Storytold egui/winit revisions as v0.20.1; craft-libs revision changed to `33be35625e252cc4f06aa375b3b428521faea37d`.
+
+Reuse the Android.10 overlays and the successful v0.21.1 test workflow (run 46056577535) as a compatibility reference only. Apply pinned official source, fail-closed legacy Android patches, wheel and native pen overlays, APK verification, monotonic test versionCode 16800016, ARM64-only `com.artcraft.designcraft.test` with temporary signer. No automatic promotion. The prior test package may need uninstalling if disposable signing certificates differ; do not remove production.
+
+## Acceptance gates
+
+- Source anchor probe and Android build on exact official tag; fix API drift, do not bypass failing checks.
+- Test actual touchscreen taps/drags, trackpad clicking and scrolling, pinch/zoom, keyboard shortcuts, text input/IME, and D/C/S save/close on HONOR MagicPad 4.
+- Preserve stylus hover and wheel, approved artwork, SAF import/open/save/export, persistent custom/shared fonts, updater options and identity, undo/redo, adaptive cursor and typography. Check PDF export and IDML open/save against upstream changes.
+- Verify exact candidate APK checksum, ABI, package, version, signature and runtime functionality; exact production-signed APK requires separate device acceptance and authorization. Do not publish, sign with production key or change other apps.
+
+Status at initial commit: staged integration only; source probe, compilation and device verification not yet confirmed.

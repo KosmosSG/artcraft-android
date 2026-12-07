@@ -638,9 +638,10 @@ jobs:
           import sys, zipfile
           apk = sys.argv[1]
           with zipfile.ZipFile(apk) as archive:
-              for entry in sorted(archive.infolist(), key=lambda item: item.compress_size, reverse=True)[:12]:
-                print(f"{entry.compress_size:>12} bytes  {entry.filename}")
-            names = archive.namelist()
+              largest_entries = sorted(archive.infolist(), key=lambda item: item.compress_size, reverse=True)[:12]
+              for entry in largest_entries:
+                  print(f"{entry.compress_size:>12} bytes  {entry.filename}")
+              names = archive.namelist()
               libs = [n for n in names if n.startswith('lib/') and n.endswith('.so')]
               assert libs and all(n.startswith('lib/arm64-v8a/') for n in libs), libs
               assert any(n.startswith('res/') and n.lower().endswith(('.png', '.webp')) for n in names), 'Packaged raster resources missing'

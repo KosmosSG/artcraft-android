@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+"""Check real generated Back callback strings and the pinned manifest generator patch."""
+import ast
+import importlib.util
+from pathlib import Path
+here = Path(__file__).resolve().parent
+source = (here/"runtime_patch_v0210.py").read_text()
+tree = ast.parse(source)
+patches = {}
+for node in ast.walk(tree):
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "require_once" and len(node.args) == 4:
+        try:
+            patches[ast.literal_eval(node.args[3])] = ast.literal_eval(node.args[2])
+        except (TypeError, ValueError):
+            continue
+methods = patches["Background task Back callbacks"]
+assert methods.count("moveTaskToBack(true);") == 1
+assert "finish();" not in methods and "killProcess" not in methods
+assert "activity::fcBackgroundTask" in methods and "PRIORITY_DEFAULT" in methods
+assert "@Override public void onBackPressed()" in methods
+assert "SDK_INT >= 33" in patches["Register modern Android Back"]
+assert "SDK_INT >= 33" in patches["Unregister modern Android Back"]
+assert "FcBackApi33.unregister" in patches["Unregister modern Android Back"]
+assert "KEYCODE_BACK" in patches["Keep system Back separate from editor shortcuts"]
+assert "super.dispatchKeyEvent(event)" in patches["Keep system Back separate from editor shortcuts"]
+assert "KEYCODE_ESCAPE" in patches["Escape release Android IME focus"]
+assert "fcDialogActive" in patches["FilmCraft modal dispatch"]
+variant = (here/"stage_upstream_v0210_variant.py").read_text()
+ast.parse(variant)
+spec = importlib.util.spec_from_file_location("variant", here/"stage_upstream_v0210_variant.py")
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+fixture = 'def generate(app, version):\n    code = version_code(version)\n    app_attrs = []\n    lines = []\n    lines.append(f\'    <application {" ".join(app_attrs)}>\')\n'
+updated = module.patch_text(fixture)
+assert updated.count('android:enableOnBackInvokedCallback="true"') == 1
+compile(updated, "fixture", "exec")
+print("PASS: system Back backgrounds task; API 33 lifecycle, manifest and keyboard separation")

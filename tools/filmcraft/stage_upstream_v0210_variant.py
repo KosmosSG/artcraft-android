@@ -15,19 +15,25 @@ INSERT = """    code = version_code(version)
         import os
         if version != "0.21.0":
             raise SystemExit("STOP: FilmCraft upstream checkout is not v0.21.0")
-        if os.environ.get("FILMCRAFT_ANDROID_VERSION_NAME") != "0.21.0-android.4-test":
+        if os.environ.get("FILMCRAFT_ANDROID_VERSION_NAME") != "0.21.0-android.5-test":
             raise SystemExit("STOP: incorrect FilmCraft temporary version name")
-        if os.environ.get("FILMCRAFT_EPHEMERAL_VERSION_CODE") != "2100004":
+        if os.environ.get("FILMCRAFT_EPHEMERAL_VERSION_CODE") != "2100005":
             raise SystemExit("STOP: incorrect FilmCraft temporary version code")
-        if os.environ.get("FILMCRAFT_TEST_PACKAGE") != "com.artcraft.filmcraft.candidate_v0210a4":
+        if os.environ.get("FILMCRAFT_TEST_PACKAGE") != "com.artcraft.filmcraft.candidate_v0210a5":
             raise SystemExit("STOP: this variant requires a separate install package")
-        code = 2100004
+        code = 2100005
 """
 
 def patch_text(source: str) -> str:
     if source.count(ANCHOR) != 1 or INSERT in source:
         raise ValueError("STOP: pinned Android builder version hook drifted or already patched")
     updated = source.replace(ANCHOR, INSERT, 1)
+    # Explicitly opt into modern system Back for this disposable FilmCraft builder.
+    manifest_anchor = '    lines.append(f\'    <application {" ".join(app_attrs)}>\')'
+    if updated.count(manifest_anchor) != 1:
+        raise ValueError("STOP: generated application manifest anchor drift")
+    updated = updated.replace(manifest_anchor,
+        '    app_attrs.append(\'android:enableOnBackInvokedCallback="true"\')\n' + manifest_anchor, 1)
     compile(updated, "android_project.py", "exec")
     return updated
 

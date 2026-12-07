@@ -48,10 +48,48 @@ def main() -> None:
     poll_start = block.index('"poll": \'\'\'')
     poll_body_start = block.index("\n", poll_start) + 1
     poll_end = block.index("\n'''", poll_body_start)
-    block = block[:poll_body_start] + '''fn saf_poll(_bridge: &saf::Bridge, _state: &SafState, _inbox: &SafInbox) {
-    // WordCraft v0.20.1 uses rfd's Android SAF backend for document pickers.
+    block = block[:poll_body_start] + '''fn saf_poll(bridge: &saf::Bridge, state: &SafState, _inbox: &SafInbox) {
+    for _ in 0..16 {
+        let raw = match bridge.poll() {
+            Ok(Some(raw)) => raw,
+            Ok(None) => break,
+            Err(error) => {
+                log::error!("Could not poll the Android file picker: {error}");
+                break;
+            }
+        };
+        let value: serde_json::Value = match serde_json::from_str(&raw) {
+            Ok(value) => value,
+            Err(error) => {
+                log::error!("Ignoring a malformed Android picker result ({error}): {raw}");
+                continue;
+            }
+        };
+        let Some(id) = value.get("id").and_then(serde_json::Value::as_u64) else { continue };
+        let kind = value.get("kind").and_then(serde_json::Value::as_str).unwrap_or_default();
+        let status = value.get("status").and_then(serde_json::Value::as_str).unwrap_or("error");
+        let paths: Option<Vec<std::path::PathBuf>> = if status == "ok" {
+            Some(saf::picker_paths(&value).into_iter().map(std::path::PathBuf::from).collect())
+        } else {
+            None
+        };
+        // A save's staged destination is written by the app itself; watch it so the write is
+        // mirrored to the chosen SAF document.
+        if kind == "save" {
+            if let Some(ref paths) = paths {
+                if let Some(path) = paths.first() {
+                    state.mirror.track(id, &path.to_string_lossy());
+                }
+            }
+        }
+        rfd::artcraft_saf::deliver(id, paths);
+    }
+    state.mirror.sync(bridge);
 }''' + block[poll_end:]
+    block = once(block, "    saves: Mutex<HashMap<u64, Vec<u8>>>,", "    saves: Mutex<HashMap<u64, Vec<u8>>>,\n    mirror: saf::SaveMirror,", "track staged SAF writes")
+    block = once(block, '        "activity": "WordCraftActivity",', '        "activity": "WordCraftActivity",\n        "setup": ' + repr("    let launcher_bridge = saf_bridge.clone_ref();\n    rfd::artcraft_saf::install(std::sync::Arc::new(move |id, kind| {\n        match kind {\n            rfd::artcraft_saf::Kind::Open => { launcher_bridge.request_open(id, false).ok(); }\n            rfd::artcraft_saf::Kind::Save(ref name) => { launcher_bridge.request_save(id, name).ok(); }\n            rfd::artcraft_saf::Kind::Folder => { launcher_bridge.request_folder(id).ok(); }\n        }\n    }));") + ',', "install the SAF request bridge")
     s = s[:recipe_start] + block + s[recipe_end:]
+    s = once(s, "if re.search(r\"\\brfd::\", ui_text) else ''", "if app == 'wordcraft' or re.search(r\"\\brfd::\", ui_text) else ''", "direct Android rfd dependency")
 
     # The Android touch adapter now receives the optional rectangle through
     # CanvasState::canvas_rect(), not a public field.

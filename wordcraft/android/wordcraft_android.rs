@@ -361,6 +361,8 @@ impl Tools {
         let allow_text_choice = active && !text_modifiers.any();
         let mut choice = None;
         let mut save_as = false;
+        let mut open_file = false;
+        let mut save_file = false;
         let mut quit = false;
         raw.events.retain(|event| match event {
             egui::Event::Key { key, physical_key, pressed, repeat, modifiers, .. } => {
@@ -383,9 +385,18 @@ impl Tools {
                     if *pressed && !*repeat { save_as = true; }
                     return false; // Consume down and up without modifying document text.
                 }
+                if !active && modifiers.ctrl && !modifiers.shift && !modifiers.alt && !modifiers.mac_cmd
+                    && matches!(actual_key, egui::Key::O | egui::Key::S)
+                {
+                    if *pressed && !*repeat {
+                        if actual_key == egui::Key::O { open_file = true; }
+                        else { save_file = true; }
+                    }
+                    return false;
+                }
                 if active && !modifiers.any() {
                     let action = match actual_key {
-                        egui::Key::D => 1, egui::Key::C => 2, egui::Key::S => 3, _ => 0,
+                        egui::Key::D | egui::Key::N => 1, egui::Key::C => 2, egui::Key::S | egui::Key::Y => 3, _ => 0,
                     };
                     if action != 0 {
                         if *pressed && !*repeat && choice.is_none() { choice = Some(action); }
@@ -396,7 +407,7 @@ impl Tools {
             }
             egui::Event::Text(text) if allow_text_choice => {
                 let action = match text.as_str() {
-                    "d" | "D" => 1, "c" | "C" => 2, "s" | "S" => 3, _ => 0,
+                    "d" | "D" | "n" | "N" => 1, "c" | "C" => 2, "s" | "S" | "y" | "Y" => 3, _ => 0,
                 };
                 if action == 0 { return true; }
                 if choice.is_none() { choice = Some(action); }
@@ -404,14 +415,14 @@ impl Tools {
             }
             egui::Event::Ime(egui::ImeEvent::Commit(text)) if allow_text_choice => {
                 let action = match text.as_str() {
-                    "d" | "D" => 1, "c" | "C" => 2, "s" | "S" => 3, _ => 0,
+                    "d" | "D" | "n" | "N" => 1, "c" | "C" => 2, "s" | "S" | "y" | "Y" => 3, _ => 0,
                 };
                 if action == 0 { return true; }
                 if choice.is_none() { choice = Some(action); }
                 false
             }
             egui::Event::Text(text) if active && choice.is_some()
-                && matches!(text.as_str(), "d" | "D" | "c" | "C" | "s" | "S") => false,
+                && matches!(text.as_str(), "d" | "D" | "n" | "N" | "c" | "C" | "s" | "S" | "y" | "Y") => false,
             _ => true,
         });
         if let Some(action) = choice {
@@ -420,6 +431,12 @@ impl Tools {
                 if d.get_temp::<u8>(id).is_none() { d.insert_temp(id, action); }
             });
             ctx.request_repaint();
+        }
+        for (pending, key) in [(open_file, "wordcraft.shortcut.open_file"), (save_file, "wordcraft.shortcut.save_file")] {
+            if pending {
+                ctx.data_mut(|d| d.insert_temp(egui::Id::new(key), true));
+                ctx.request_repaint();
+            }
         }
         if quit {
             log::info!("WC_SHORTCUT_DIAG raw_ctrl_q");
@@ -590,6 +607,18 @@ impl Tools {
         // responsive while editing without polling continuously while idle.
         if self.call_bool("wcFastInputActive").unwrap_or(false) {
             ctx.request_repaint_after(Duration::from_millis(16));
+        }
+        let raw_open = ctx.data_mut(|d| d.remove_temp::<bool>(egui::Id::new("wordcraft.shortcut.open_file"))).unwrap_or(false);
+        let raw_save = ctx.data_mut(|d| d.remove_temp::<bool>(egui::Id::new("wordcraft.shortcut.save_file"))).unwrap_or(false);
+        let java_open = self.call_bool("wcTakeOpenFile").unwrap_or(false);
+        let java_save = self.call_bool("wcTakeSaveFile").unwrap_or(false);
+        if !app.android_unsaved_dcs_active() {
+            for (requested, command) in [(raw_open || java_open, "ui.openFileDialog"), (raw_save || java_save, "file.save")] {
+                if requested {
+                    if let Err(error) = app.run(command, serde_json::json!({})) { app.status(error); }
+                    ctx.request_repaint();
+                }
+            }
         }
         let raw_quit = ctx.data_mut(|d|
             d.remove_temp::<bool>(egui::Id::new("wordcraft.shortcut.quit"))

@@ -1082,6 +1082,10 @@
     private volatile boolean wcDialogActive;
     private final java.util.concurrent.atomic.AtomicInteger wcNewDocument = new java.util.concurrent.atomic.AtomicInteger();
     public boolean wcTakeNewDocument() { return wcNewDocument.getAndSet(0) != 0; }
+    private final java.util.concurrent.atomic.AtomicInteger wcOpenFile = new java.util.concurrent.atomic.AtomicInteger();
+    public boolean wcTakeOpenFile() { return wcOpenFile.getAndSet(0) != 0; }
+    private final java.util.concurrent.atomic.AtomicInteger wcSaveFile = new java.util.concurrent.atomic.AtomicInteger();
+    public boolean wcTakeSaveFile() { return wcSaveFile.getAndSet(0) != 0; }
     private final java.util.concurrent.atomic.AtomicInteger wcSaveAs = new java.util.concurrent.atomic.AtomicInteger();
     public boolean wcTakeSaveAs() { return wcSaveAs.getAndSet(0) != 0; }
     private final java.util.concurrent.atomic.AtomicInteger wcQuit = new java.util.concurrent.atomic.AtomicInteger();
@@ -1114,7 +1118,7 @@
     public boolean wcHandleImeChoice(CharSequence text) {
         if (!wcDialogActive || text == null || text.length() != 1) return false;
         char c = Character.toLowerCase(text.charAt(0));
-        int choice = c == 'd' ? 1 : c == 'c' ? 2 : c == 's' ? 3 : 0;
+        int choice = (c == 'd' || c == 'n') ? 1 : c == 'c' ? 2 : (c == 's' || c == 'y') ? 3 : 0;
         if (choice == 0) return false;
         wcDialogAction.compareAndSet(0, choice);
         Log.i(TAG, "WC_DCS_DIAG ime_choice=" + choice);
@@ -1132,9 +1136,9 @@
             return true;
         }
         if (wcDialogActive && event.hasNoModifiers()) {
-            int choice = key == android.view.KeyEvent.KEYCODE_D ? 1
+            int choice = (key == android.view.KeyEvent.KEYCODE_D || key == android.view.KeyEvent.KEYCODE_N) ? 1
                     : key == android.view.KeyEvent.KEYCODE_C ? 2
-                    : key == android.view.KeyEvent.KEYCODE_S ? 3
+                    : (key == android.view.KeyEvent.KEYCODE_S || key == android.view.KeyEvent.KEYCODE_Y) ? 3
                     : key == android.view.KeyEvent.KEYCODE_ESCAPE ? 2 : 0;
             if (choice != 0) {
                 if (event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
@@ -1153,12 +1157,16 @@
             if (event.isShiftPressed() && key == android.view.KeyEvent.KEYCODE_S) cmd = 1;
             else if (!event.isShiftPressed() && key == android.view.KeyEvent.KEYCODE_N) cmd = 2;
             else if (!event.isShiftPressed() && key == android.view.KeyEvent.KEYCODE_Q) cmd = 3;
+            else if (!event.isShiftPressed() && key == android.view.KeyEvent.KEYCODE_O) cmd = 4;
+            else if (!event.isShiftPressed() && key == android.view.KeyEvent.KEYCODE_S) cmd = 5;
             if (cmd != 0) {
                 if (event.getAction() == android.view.KeyEvent.ACTION_DOWN
                         && event.getRepeatCount() == 0) {
                     if (cmd == 1) wcSaveAs.set(1);
                     if (cmd == 2) wcNewDocument.set(1);
                     if (cmd == 3) wcQuit.set(1);
+                    if (cmd == 4) wcOpenFile.set(1);
+                    if (cmd == 5) wcSaveFile.set(1);
                     Log.i(TAG, "WC_SHORTCUT_DIAG physical_command=" + cmd);
                 }
                 return true;

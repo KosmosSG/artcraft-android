@@ -2,7 +2,7 @@
 // Android-only ribbon integration. The platform shell handles JNI actions after
 // the ribbon finishes drawing; no Android dependency enters the upstream UI crate.
 #[cfg(target_os = "android")]
-fn artcraft_android_menu(ui: &mut Ui) {
+pub(crate) fn artcraft_android_menu(ui: &mut Ui) -> egui::Rect {
     // The same approved artwork used for the Android launcher, scaled down for the
     // first (leftmost) control of WordCraft's top tab strip.
     let icon_id = egui::Id::new("wc_approved_menu_texture");
@@ -210,4 +210,5 @@ fn artcraft_android_menu(ui: &mut Ui) {
             ui.small("Approved Android ARM64 build • Wc launcher icon.");
         });
     });
+    button.rect
 }

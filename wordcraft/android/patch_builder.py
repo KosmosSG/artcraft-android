@@ -249,27 +249,26 @@ def main() -> None:
         rgba = approved.convert("RGBA").resize((40, 40), Image.Resampling.LANCZOS)
         (root / "source" / "wordcraft" / "crates" / "ui-egui" / "src" /
          "wordcraft-android-menu-icon.rgba").write_bytes(rgba.tobytes())
-    # WordCraft v0.20 moved the tab strip into craft::menu::Ribbon. Put the
-    # ArtCraft menu immediately before it in the same horizontal row.
+    # Keep the upstream Ribbon::show in its original vertical layout.
+    # Put Wc in the existing title-bar leading region, not around the ribbon.
     ribbon = root / "source" / "wordcraft" / "crates" / "ui-egui" / "src" / "ribbon.rs"
     ribbon_text = ribbon.read_text(encoding="utf-8")
-    ribbon_text = exactly_once(
-        ribbon_text,
-        '    let out = Ribbon::new(tl!("Ribbon").to_string(), &tabs, Bind::given(app.ui.tab.clone()))',
-        '    let mut out = no_ribbon();\n'
-        '    ui.horizontal(|ui| {\n'
-        '        #[cfg(target_os = "android")]\n'
-        '        artcraft_android_menu(ui);\n'
-        '        out = Ribbon::new(tl!("Ribbon").to_string(), &tabs, Bind::given(app.ui.tab.clone()))',
-        "place WordCraft launcher menu before the craft ribbon in the same row",
-    )
-    ribbon_text = exactly_once(
-        ribbon_text,
-        "        });\n    if collapsed != app.ui.ribbon_collapsed {",
-        "        });\n    });\n    if collapsed != app.ui.ribbon_collapsed {",
-        "close the combined Android menu and craft ribbon row",
-    )
     ribbon.write_text(ribbon_text + Path(__file__).with_name("ribbon_android.rs.inc").read_text(), encoding="utf-8")
+    title = ribbon.parent / "chrome" / "title_bar.rs"
+    title_text = title.read_text(encoding="utf-8")
+    title_text = exactly_once(
+        title_text,
+        "    let switch = autosave(app, ui);",
+        "    #[cfg(target_os = \"android\")]\n    let wc = {\n        ui.add_space(8.0);\n        let rect = crate::ribbon::artcraft_android_menu(ui);\n        ui.add_space(4.0);\n        Some(rect)\n    };\n    #[cfg(not(target_os = \"android\"))]\n    let wc: Option<egui::Rect> = None;\n    let switch = autosave(app, ui);",
+        "place WordCraft launcher menu in padded title bar without constraining ribbon",
+    )
+    title_text = exactly_once(
+        title_text,
+        "super::union([Some(switch), toolbar].into_iter().flatten())",
+        "super::union([wc, Some(switch), toolbar].into_iter().flatten())",
+        "include Wc control in title bar layout",
+    )
+    title.write_text(title_text, encoding="utf-8")
     from patch_stylus_ink import apply_stylus_ink
     apply_stylus_ink(root / "source" / "wordcraft", Path(__file__).with_name("stylus_curve.rs.inc"))
     from patch_pressure_ink import apply_pressure_ink

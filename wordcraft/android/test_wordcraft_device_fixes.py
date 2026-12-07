@@ -94,7 +94,7 @@ class WordCraftDeviceFixes(unittest.TestCase):
         self.assertNotIn('egui::ImageButton::new', menu)
         self.assertIn('egui::Popup::menu(&button)', menu)
         self.assertNotIn('ui.menu_button("ArtCraft"', menu)
-        self.assertIn('place WordCraft launcher menu before the craft ribbon in the same row', s)
+        self.assertIn('place WordCraft launcher menu in padded title bar without constraining ribbon', s)
 
     def test_raw_key_dcs_preempts_editor_and_does_not_override_pending_choice(self):
         s = text(RUST)

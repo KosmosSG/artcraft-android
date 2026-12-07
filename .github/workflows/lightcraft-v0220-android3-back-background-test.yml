@@ -137,19 +137,22 @@ jobs:
           targets: aarch64-linux-android
       - name: Install APK icon renderer
         run: python3 -m pip install --disable-pip-version-check 'Pillow==11.3.0'
-      - name: Cache Rust crates and compiled build artifacts
-        uses: actions/cache@v4
+      - name: Restore Rust crates and compiled build artifacts
+        id: rust-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             ~/.cargo/bin/cargo-ndk
             builder/build/lightcraft/target
-          key: lightcraft-v0220-android1-rust195-lto-thin-codegen1-20261207
+          key: lightcraft-v0220-android3-rust195-thin-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
+            lightcraft-v0220-android3-rust195-thin-${{ runner.os }}-
+            lightcraft-v0220-android1-rust195-lto-thin-codegen1-20261207
             lightcraft-v0211-arm64-rust195-wheel-20261113
             lightcraft-v020-arm64-rust195-20261110
-      - name: Restore isolated Gradle dependency cache
+      - name: Restore same-branch Gradle dependency cache
         id: gradle-cache
         uses: actions/cache/restore@v4
         with:
@@ -158,6 +161,7 @@ jobs:
             ~/.gradle/wrapper/dists
           key: lightcraft-v0220-gradle-8.11.1-agp-8.7.3-fbb4f66-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
+            lightcraft-v0220-gradle-8.11.1-agp-8.7.3-fbb4f66-${{ runner.os }}-47875923607-1
             lightcraft-v0220-gradle-8.11.1-agp-8.7.3-fbb4f66-${{ runner.os }}-
       - name: Android SDK ARM64 dependencies
         shell: bash
@@ -304,7 +308,10 @@ jobs:
               fail "Gradle $GRADLE_TASK failed (exit $status). Log: $ROOT/$LOG"
           fi'''
           new = r'''# Retry only Maven Central rate limits; do not repeat native compilation.
+          # On a verified 429, use Maven Central's alternate official HTTPS hostname.
+          # No dependency version, signing or app-source changes.
           gradle_attempt_log="$(mktemp)"
+          central_fallback=0
           for attempt in 1 2 3 4; do
               echo "  -> Gradle packaging attempt $attempt/4"
               if (
@@ -321,9 +328,21 @@ jobs:
               else
                   status=$?
               fi
-              if [[ "$attempt" -eq 4 ]] || ! grep -Eiq 'repo\.maven\.apache\.org.*(status code 429|429 Too Many Requests)' "$gradle_attempt_log"; then
+              if [[ "$attempt" -eq 4 ]] || ! grep -Eiq '(repo\.maven\.apache\.org|repo1\.maven\.org).*(status code 429|429 Too Many Requests)' "$gradle_attempt_log"; then
                   rm -f "$gradle_attempt_log"
                   fail "Gradle $GRADLE_TASK failed (exit $status). Log: $ROOT/$LOG"
+              fi
+              if [[ "$central_fallback" -eq 0 ]]; then
+                  python3 - "$ANDROID_DIR/android/settings.gradle" <<'LC_MAVEN_PY'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text()
+          if s.count("mavenCentral()") != 2:
+              raise SystemExit("STOP: Gradle Maven Central repository anchor drift")
+          p.write_text(s.replace("mavenCentral()", 'maven { url = uri("https://repo1.maven.org/maven2/") }'))
+          LC_MAVEN_PY
+                  central_fallback=1
+                  echo "  -> switched to alternate official Maven Central HTTPS endpoint"
               fi
               delay=$((60 * (2 ** (attempt - 1))))
               echo "  -> Maven Central HTTP 429; retrying packaging after $delay seconds"
@@ -361,6 +380,16 @@ jobs:
             ~/.gradle/caches/modules-2
             ~/.gradle/wrapper/dists
           key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
+      - name: Save Rust compilation cache even after packaging failure
+        if: ${{ !cancelled() && steps.rust-cache.outcome == 'success' && steps.rust-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin/cargo-ndk
+            builder/build/lightcraft/target
+          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
       - name: Verify APK package, version, ARM64, signature and integrity
         shell: bash
         run: |

@@ -76,9 +76,9 @@ def _apply_craft_ui_dcs(root):
             use craft::i18n::{Word, WordRows};
             use craft::ui::runtime::env::{with_env, WordsOverride};
             let rows = WordRows::new()
-                .row(Word::keyed("unsaved.no", "No"), "(N)No")
+                .row(Word::keyed("unsaved.no", "No"), "(N)NO")
                 .row(Word::keyed("common.cancel", "Cancel"), "(C)Cancel")
-                .row(Word::keyed("unsaved.yes", "Yes"), "Y(YES)");
+                .row(Word::keyed("unsaved.yes", "Yes"), "(Y) Yes");
             with_env(ui, |overrides| {
                 overrides.words = Some(WordsOverride::Overlay(rows));
             }, |ui| self.dialog_host.run(ui));

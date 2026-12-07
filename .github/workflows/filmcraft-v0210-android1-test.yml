@@ -91,6 +91,15 @@ jobs:
       with:
         distribution: temurin
         java-version: '21'
+    - name: Cache Gradle dependencies and wrapper distributions
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.gradle/caches/modules-2
+          ~/.gradle/wrapper/dists
+        key: ${{ runner.os }}-filmcraft-gradle-agp8.7.3-builder-ac54d62-v1
+    - name: Validate bounded Gradle rate-limit retry
+      run: python3 suite/tools/filmcraft/test_v0210_gradle_retry.py
     - name: Set up Rust 1.95 and ARM64 target
       uses: dtolnay/rust-toolchain@master
       with:
@@ -215,6 +224,8 @@ jobs:
         python3 suite/tools/filmcraft/stage_upstream_v0210_variant.py filmcraft-builder/lib/android_project.py
         python3 -m pip install Pillow==11.3.0
         python3 suite/tools/approved-branding/approved_branding.py install filmcraft-builder filmcraft
+        python3 suite/tools/filmcraft/stage_v0210_gradle_retry.py filmcraft-builder/lib/build-common.sh
+        bash -n filmcraft-builder/lib/build-common.sh
         cd filmcraft-builder
         bash build.sh -filmcraft -packagename=com.artcraft.filmcraft.candidate_v0210a2 -appicon="$GITHUB_WORKSPACE/suite/assets/filmcraft/fc-user-approved.png"
         test -s output/filmcraft-0.21.0.apk

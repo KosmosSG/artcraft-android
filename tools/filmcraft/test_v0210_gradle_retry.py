@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""Execute the actual retry block with mocked Gradle and sleep, no network."""
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from stage_v0210_gradle_retry import OLD, NEW, patch
+
+class RetryTests(unittest.TestCase):
+    def test_anchor(self):
+        self.assertEqual(patch(OLD), NEW)
+        for s in ("different", OLD + OLD, NEW):
+            with self.assertRaises(ValueError):
+                patch(s)
+
+    def run_case(self, outcomes, expected, code):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            (p / "android").mkdir()
+            gradle = p / "android/gradlew"
+            gradle.write_text("""#!/bin/bash
+n=$(cat "$ROOT/count" 2>/dev/null || echo 0)
+n=$((n+1))
+echo "$n" > "$ROOT/count"
+outcome=$(sed -n "${n}p" "$ROOT/outcomes")
+case "$outcome" in
+429) echo 'Received status code 429 from server: Too Many Requests'; exit 1;;
+compile) echo 'error: cannot find symbol'; exit 1;;
+mixed) echo 'Received status code 429'; echo 'error: cannot find symbol'; exit 1;;
+ok) exit 0;;
+*) exit 2;;
+esac
+""")
+            gradle.chmod(0o755)
+            (p / "outcomes").write_text("\n".join(outcomes) + "\n")
+            env = dict(os.environ, ROOT=tmp, ANDROID_DIR=tmp, GRADLE_JDK="/mock", KEY="test", KEY_PASSWORD="mock", GRADLE_TASK="assembleRelease", LOG="build.log")
+            shell = 'set -euo pipefail\nfail() { echo "$*"; exit 1; }\nsleep() { :; }\n' + NEW
+            result = subprocess.run(["bash", "-c", shell], env=env, capture_output=True, text=True, timeout=15)
+            self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+            self.assertEqual(int((p / "count").read_text()), expected)
+    def test_retry(self):
+        self.run_case(["429", "429", "ok"], 3, 0)
+    def test_limit(self):
+        self.run_case(["429", "429", "429"], 3, 1)
+    def test_no_retry_compilation(self):
+        self.run_case(["compile"], 1, 1)
+    def test_no_retry_mixed(self):
+        self.run_case(["mixed"], 1, 1)
+    def test_no_stale_error(self):
+        self.run_case(["429", "compile"], 2, 1)
+
+if __name__ == "__main__":
+    unittest.main()

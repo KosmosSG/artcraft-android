@@ -31,3 +31,7 @@ Owner reported 7 Dec: Save Project D/C/S ineffective, underlying typing still ac
 
 ## Android.2 build syntax repair
 Run #47817141687 stopped during compatibility staging before native compilation because the Java Ctrl forwarding replacement contained literal backslash-n separators outside Python string literals. Correct the separators and add an early AST/compile and injected-code preflight for the Ctrl, modal and runtime host patches. This validates source construction, not actual Android behavior. Rebuild and owner acceptance still required.
+
+
+## Android.2 Maven 429 recovery
+Run #47833852746 failed during Gradle assembleRelease on Maven Central HTTP 429, after reaching Android packaging. Preserve all source fixes and pinned dependency versions. Add a dependency-only Gradle cache and bounded packaging-only retry (three total attempts, 60s then 120s backoff), using fresh attempt logs and stopping on compiler errors. Mocked regression tests run before building. No key or APK cache, no dependency substitution, no permanent signing or release changes. New APK and device acceptance remain pending.

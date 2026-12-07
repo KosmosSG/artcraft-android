@@ -689,6 +689,157 @@ jobs:
           PY
           python3 -m py_compile builder/lib/android_project.py
           bash -n builder/lib/build-common.sh
+      - name: Implement Android Ctrl+Z Undo and Ctrl+Shift+Z Redo
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path('builder')
+          def edit(path,old,new):
+              s=path.read_text()
+              assert s.count(old)==1,(str(path),old[:100],s.count(old))
+              path.write_text(s.replace(old,new,1))
+          java=root/'templates/android/SafActivity.java'
+          s=java.read_text()
+          # Clone the proven hardware Ctrl+W wake/dispatch path; keep its
+          # close handler unchanged and use an ordered bounded history queue.
+          a=s.index('    private final java.util.concurrent.atomic.AtomicBoolean dkCtrlWKeyHeld =')
+          b=s.index('    @Override public boolean onKeyShortcut(',a)
+          helper=s[a:b]
+          helper=helper.replace('dkCtrlWKeyHeld','dkHistoryKeyHeld').replace('dkCaptureCtrlW','dkCaptureHistory').replace('KEYCODE_W','KEYCODE_Z')
+          helper=helper.replace(' || event.isShiftPressed()','')
+          helper=helper.replace('if (event == null) return false;', 'if (event == null || (event.getFlags() & android.view.KeyEvent.FLAG_SOFT_KEYBOARD) != 0) return false;')
+          old='            dkHistoryKeyHeld.set(true);\n            if (event.getRepeatCount() == 0) {\n                dkEditorClose.set(1);'
+          assert helper.count(old)==1
+          helper=helper.replace(old,'''            boolean alreadyHeld = dkHistoryKeyHeld.getAndSet(true);
+                          if (!alreadyHeld && event.getRepeatCount() == 0) {
+                              if (!dkHistoryActions.offer(event.isShiftPressed() ? 2 : 1)) {
+                                  android.util.Log.w("DeckCraftKeys", "History shortcut queue full");
+                              }''',1)
+          helper=helper.replace('Ctrl+W','Ctrl+Z / Ctrl+Shift+Z').replace('focused_ctrl_w_queued','history_shortcut_queued')
+          helper=helper.replace('// The actual close is handled by Rust and obeys the Save/Don\'t Save/\n    // Cancel modal; never call finish() or discard an edited document here.', '// Rust routes the shortcut to the existing undo/redo history.')
+          assert 'dkEditorClose.set(1)' not in helper
+          queue='''    private final java.util.concurrent.ArrayBlockingQueue<Integer> dkHistoryActions =
+                  new java.util.concurrent.ArrayBlockingQueue<>(64);
+              public int dkTakeHistoryAction() {
+                  Integer action = dkHistoryActions.poll();
+                  return action == null ? 0 : action;
+              }
+          '''
+          s=s[:b]+queue+helper+s[b:]
+          import re
+          s,n=re.subn(r'(?m)^([ \t]*)if \(dkCaptureCtrlW\(event\)\) return true;',r'\1if (dkCaptureHistory(event)) return true;\n\1if (dkCaptureCtrlW(event)) return true;',s)
+          assert n==5,n
+          java.write_text(s)
+          # Drain the native queue before egui constructs InputState, so
+          # stock text fields retain their own undo and the canvas uses document history.
+          bridge=root/'templates/android/dcs_bridge.rs'
+          edit(bridge,'    pub fn editor_close(&self, ctx: &egui::Context) {','''    pub fn editor_history(&self, raw_input: &mut egui::RawInput) {
+                  let vm = unsafe { JavaVM::from_raw(self.app.vm_as_ptr() as *mut _) };
+                  let result = vm.attach_current_thread(|env| -> jni::errors::Result<Vec<i32>> {
+                      let raw = self.app.activity_as_ptr() as jni::sys::jobject;
+                      let activity = unsafe { env.as_cast_raw::<JObject>(&raw)? };
+                      let mut actions = Vec::new();
+                      for _ in 0..64 {
+                          let action = env.call_method(&*activity, JNIString::new("dkTakeHistoryAction"), jni_sig!("()I"), &[])?.i()?;
+                          if !(1..=2).contains(&action) { break; }
+                          actions.push(action);
+                      }
+                      Ok(actions)
+                  });
+                  if let Ok(actions) = result {
+                      // If a vendor also forwards the swallowed native key, match
+                      // each native press once instead of undoing twice.
+                      let mut native = raw_input.events.iter().filter_map(|e| match e {
+                          egui::Event::Key { key: egui::Key::Z, pressed: true, modifiers, .. }
+                              if (modifiers.ctrl || modifiers.command) && !modifiers.alt =>
+                                  Some(if modifiers.shift { 2 } else { 1 }),
+                          _ => None,
+                      }).collect::<Vec<_>>();
+                      for action in actions {
+                          if let Some(index) = native.iter().position(|v| *v == action) {
+                              native.remove(index);
+                              continue;
+                          }
+                          let modifiers = egui::Modifiers { ctrl: true, command: true, shift: action == 2, ..Default::default() };
+                          for pressed in [true, false] {
+                              raw_input.events.push(egui::Event::Key { key: egui::Key::Z,
+                                  physical_key: Some(egui::Key::Z), pressed, repeat: false, modifiers });
+                          }
+                      }
+                  }
+              }
+
+              pub fn editor_close(&self, ctx: &egui::Context) {''')
+          shell=root/'lib/build-common.sh'
+          edit(shell,'        self.map_android_back(ctx, raw);','        self.map_android_back(ctx, raw);\n        self.dk.editor_history(raw);')
+          # Explicit Android mapping, independent of desktop/macOS preference.
+          # It is reached only after the existing dialog, field and backstage guards.
+          ui=root/'source/deckcraft/crates/ui-egui/src'
+          keys=ui/'app/keys.rs'
+          edit(keys,'                    match self.session.key(name, mods) {','''                    #[cfg(any(target_os = "android", test))]
+                              let history_command = if key == egui::Key::Z && mods.cmd && !mods.alt {
+                                  Some(if mods.shift { "edit.redo" } else { "edit.undo" })
+                              } else { None };
+                              #[cfg(not(any(target_os = "android", test)))]
+                              let history_command: Option<&str> = None;
+                              if let Some(command) = history_command {
+                                  if let Err(e) = self.session.execute(command, &json!({})) {
+                                      self.set_status(e.to_string());
+                                  }
+                                  if self.session.active().map(|d| d.revision) != revision {
+                                      self.note_application_edit(ctx);
+                                  }
+                                  continue;
+                              }
+                              match self.session.key(name, mods) {''')
+          edit(ui/'lib.rs','                            ui.label("Ctrl+W · Close document");','''                            ui.label("Ctrl+Z · Undo");
+                                      ui.label("Ctrl+Shift+Z · Redo");
+                                      ui.label("Ctrl+W · Close document");''')
+          tests=ui/'tests.rs'
+          s=tests.read_text()
+          s+='''
+          #[test]
+          fn android_ctrl_z_and_ctrl_shift_z_undo_redo_one_edit_at_a_time() {
+              let mut h = egui_kittest::Harness::builder()
+                  .with_context_setup(crate::framework::install_headless)
+                  .with_size(egui::vec2(1280.0, 800.0))
+                  .build_ui_state(
+                      |ui, app: &mut SlideApp| { app.logic(ui.ctx()); app.ui(ui); },
+                      SlideApp::new(Session::with_new(), Services::default()),
+                  );
+              h.run_steps(3);
+              let count = |app: &SlideApp| app.session.active().unwrap().doc.slides.len();
+              let initial = count(h.state());
+              h.state_mut().run("slide.new", json!({})).unwrap();
+              h.state_mut().run("slide.new", json!({})).unwrap();
+              h.run_steps(2);
+              assert_eq!(count(h.state()), initial + 2);
+              let ctrl = egui::Modifiers { ctrl: true, command: true, ..Default::default() };
+              let redo = egui::Modifiers { shift: true, ..ctrl };
+              h.key_press_modifiers(ctrl, egui::Key::Z);
+              h.run_steps(2);
+              assert_eq!(count(h.state()), initial + 1);
+              h.key_press_modifiers(redo, egui::Key::Z);
+              h.run_steps(2);
+              assert_eq!(count(h.state()), initial + 2);
+              h.key_press_modifiers(ctrl, egui::Key::Z);
+              h.run_steps(2);
+              h.key_press_modifiers(ctrl, egui::Key::Z);
+              h.run_steps(2);
+              assert_eq!(count(h.state()), initial);
+              h.key_press_modifiers(redo, egui::Key::Z);
+              h.run_steps(2);
+              assert_eq!(count(h.state()), initial + 1);
+          }
+          '''
+          tests.write_text(s)
+          assert java.read_text().count('if (dkCaptureHistory(event)) return true;')==5
+          assert 'moveTaskToBack(true)' in java.read_text()
+          assert 'dkDialogAction.compareAndSet(0, shortcut)' in java.read_text()
+          print('PASS: native history shortcut queue, deduplication, modal guards and Undo/Redo regression test staged')
+          PY
+          bash -n builder/lib/build-common.sh
       - name: Install headless GPU and CJK test prerequisites
         shell: bash
         run: |

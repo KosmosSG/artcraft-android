@@ -139,3 +139,37 @@ else:
 mod_path.write_text(mod)
 backend_path.write_text(backend)
 print("PASS: craft-platform selects JNI text clipboard on Android; Wayland/X11 stays desktop-only")
+
+# PDFCraft's v0.23.2 uses the pinned craft-ui canvas for wheel, touch-derived
+# pan and pinch. A dropdown that cannot consume a wheel share may otherwise
+# pass it to the canvas below. Apply an Android-only, guarded patch in the
+# same candidate-local Cargo checkout used by the clipboard adapter.
+canvas_path = src / "crates/ui-canvas/src/canvas/mod.rs"
+canvas = canvas_path.read_text()
+old_canvas_wheel = '''        let wheel = cx.take_wheel();
+        let wheeled = wheel.is_some();'''
+new_canvas_wheel = '''        let wheel = cx.take_wheel();
+        // PDFCRAFT_ANDROID_MENU_SCROLL_ISOLATION: consume only the canvas's
+        // assigned share. Menu widgets retain their own wheel input, including
+        // touch-derived pan, trackpad scroll and momentum. Never let a menu
+        // at its scroll limit pass navigation through to the PDF underneath.
+        #[cfg(target_os = "android")]
+        let wheel = if crate::menu::bar::is_open(&ctx) || egui::Popup::is_any_open(&ctx) {
+            motion.glide.stop();
+            cx.stop_wheel_ease();
+            motion.wheel_zoom.stop_if(true);
+            motion.wheel = WheelNavigation::default();
+            None
+        } else {
+            wheel
+        };
+        let wheeled = wheel.is_some();'''
+if new_canvas_wheel in canvas:
+    if canvas.count(new_canvas_wheel) != 1:
+        raise SystemExit("PDFCraft menu isolation duplicated")
+elif canvas.count(old_canvas_wheel) == 1:
+    canvas = canvas.replace(old_canvas_wheel, new_canvas_wheel, 1)
+    canvas_path.write_text(canvas)
+else:
+    raise SystemExit("Pinned canvas wheel dispatch changed; review menu isolation")
+print("PASS: PDFCraft Android menu-open canvas wheel/pinch and momentum isolation")

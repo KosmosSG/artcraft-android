@@ -96,6 +96,22 @@ class GridCraftJavaSyntaxTests(unittest.TestCase):
         self.assertIn('installed.endsWith("-test")', java)
         self.assertIn("gcUpdateToast", UPDATER.read_text())
 
+    def test_system_back_minimizes_without_finishing_or_touch_interception(self):
+        src = JAVA.read_text()
+        back = src.split("private void gcMinimizeForSystemBack()", 1)[1].split("@Override public boolean dispatchKeyEvent", 1)[0]
+        self.assertIn("moveTaskToBack(true)", back)
+        self.assertNotIn("super.onBackPressed()", back)
+        self.assertNotIn("finish();", back)
+        self.assertIn("WindowInsets.Type.ime()", back)
+        self.assertIn("imeHide();", back)
+        self.assertIn("PRIORITY_DEFAULT", src)
+        self.assertIn("unregisterOnBackInvokedCallback", src)
+        overlay = (JAVA.parent / "overlay.py").read_text()
+        self.assertIn("gcInstallSystemBackMinimize();", overlay)
+        self.assertIn("gcRemoveSystemBackMinimize();", overlay)
+        installer = (JAVA.parent.parent / "install_overlay.py").read_text()
+        self.assertIn('android:enableOnBackInvokedCallback="true"', installer)
+
     def test_java_fragment_is_valid_java_syntax_before_full_android_build(self):
         java_bin, javac_bin = shutil.which("java"), shutil.which("javac")
         self.assertIsNotNone(java_bin, "JDK must be present for build-source preflight")

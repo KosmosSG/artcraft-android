@@ -41,7 +41,7 @@ def stage_trackpad_primary_button(builder: Path):
 
 
 def stage_candidate_android_version(builder: Path):
-    """Set only GridCraft candidate/production Android versionName, preserving versionCode."""
+    """Set isolated edge-Back test version and enable the Android Back callback."""
     generator = builder / "lib/android_project.py"
     source = generator.read_text()
     anchor = '        build_gradle(android_meta["package"], min_sdk, target_sdk, code, version)'
@@ -49,10 +49,12 @@ def stage_candidate_android_version(builder: Path):
         raise RuntimeError("Pinned Android Gradle generator changed; versionName needs review")
     revised = source.replace(anchor,
         '        # GRIDCRAFT_ANDROID_VERSION_NAME_V1: app-info display only; keep upstream semver.\n'
-        '        build_gradle(android_meta["package"], min_sdk, target_sdk, code,\n'
-        '                     "0.20.0-android.1-test" if app == "gridcraft"\n'
+        '        build_gradle(android_meta["package"], min_sdk, target_sdk,\n'
+        '                     16782338 if app == "gridcraft" and version == "0.20.0"\n'
+        '                     and android_meta["package"] == "com.artcraft.gridcraft.edgeback.candidate" else code,\n'
+        '                     "0.20.0-android.3-test" if app == "gridcraft"\n'
         '                     and version == "0.20.0"\n'
-        '                     and android_meta["package"] == "com.artcraft.gridcraft.candidate"\n'
+        '                     and android_meta["package"] == "com.artcraft.gridcraft.edgeback.candidate"\n'
         '                     else "0.19.1-android.8" if app == "gridcraft"\n'
         '                     and version == "0.19.1"\n'
         '                     and android_meta["package"] == "com.artcraft.gridcraft"\n'
@@ -60,6 +62,14 @@ def stage_candidate_android_version(builder: Path):
         '                     and version == "0.16.1"\n'
         '                     and android_meta["package"] in ("com.artcraft.gridcraft.candidate", "com.artcraft.gridcraft")\n'
         '                     else version)', 1)
+    # Opt in at Activity level, only for GridCraft, without changing SDK levels.
+    exported_anchor = '        if activity.get("exported") is not None:'
+    if revised.count(exported_anchor) != 1:
+        raise RuntimeError("Pinned Android manifest Activity anchor changed")
+    revised = revised.replace(exported_anchor,
+        '        if android_meta.get("package") in ("com.artcraft.gridcraft", "com.artcraft.gridcraft.edgeback.candidate"):\n'
+        '            attrs.append(\'android:enableOnBackInvokedCallback="true"\')\n'
+        + exported_anchor, 1)
     compile(revised, str(generator), "exec")
     generator.write_text(revised)
 

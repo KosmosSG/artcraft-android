@@ -708,6 +708,46 @@
         boolean pending = gcEscapePending.getAndSet(false);
         return active && pending;
     }
+    // GC_SYSTEM_BACK_MINIMIZE_V1: use the OS Back gesture, not a custom
+    // touch recognizer. Both edges and the system Back button follow this route.
+    private android.window.OnBackInvokedCallback gcSystemBackCallback;
+
+    private void gcInstallSystemBackMinimize() {
+        if (android.os.Build.VERSION.SDK_INT >= 33 && gcSystemBackCallback == null) {
+            gcSystemBackCallback = this::gcMinimizeForSystemBack;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, gcSystemBackCallback);
+        }
+    }
+
+    private void gcRemoveSystemBackMinimize() {
+        if (android.os.Build.VERSION.SDK_INT >= 33 && gcSystemBackCallback != null) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(gcSystemBackCallback);
+            gcSystemBackCallback = null;
+        }
+    }
+
+    private void gcMinimizeForSystemBack() {
+        if (isFinishing() || isDestroyed()) return;
+        // Normally the IME consumes Back first. If it is still visible,
+        // hide it without closing or altering the current workbook/editor.
+        if (android.os.Build.VERSION.SDK_INT >= 30 && getWindow() != null) {
+            android.view.WindowInsets insets = getWindow().getDecorView().getRootWindowInsets();
+            if (insets != null && insets.isVisible(android.view.WindowInsets.Type.ime())) {
+                imeHide();
+                return;
+            }
+        }
+        // Never finish the Activity: its existing onDestroy ends the process.
+        // If Android rejects moving the task, leave the workbook in place.
+        if (!moveTaskToBack(true)) android.util.Log.w(TAG, "GridCraft Back: task could not move to background");
+    }
+
+    @Override public void onBackPressed() {
+        // Legacy Android/system Back fallback; do not delegate to finish().
+        gcMinimizeForSystemBack();
+    }
+
     @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {
         if (gcStylusWheelIntercept(event)) return true;
         if (gcHandleQuitShortcut(event)) return true;

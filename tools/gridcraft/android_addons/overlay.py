@@ -100,6 +100,11 @@ def apply_overlay(staging_dir: Path, package_name: str, addon_dir: Path) -> None
 
     java = replace_exact(java, "super.onActivityResult(requestCode, resultCode, data);",
                          "super.onActivityResult(requestCode, resultCode, data);\n        if (gcHandleActivityResult(requestCode, resultCode, data)) return;")
+    # Register OS Back after Activity initialization; unregister before teardown.
+    java = replace_exact(java, "        handleIncomingFiles(getIntent());",
+                         "        handleIncomingFiles(getIntent());\n        gcInstallSystemBackMinimize();")
+    java = replace_exact(java, "    protected void onDestroy() {",
+                         "    protected void onDestroy() {\n        gcRemoveSystemBackMinimize();")
     # GridCraftTools owns the one startup check, routed through GridCraftActivity.
     # Do not trigger a duplicate check from onCreate.
     if not java.rstrip().endswith("}"):

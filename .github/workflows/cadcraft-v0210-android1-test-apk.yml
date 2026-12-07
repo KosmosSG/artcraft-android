@@ -79,6 +79,37 @@ jobs:
           ! grep -Fq 'Open Wheel Manually (TEST)' reference/source/cadcraft/crates/ui-egui/src/cadcraft_android_wheel.rs
           test -s reference/assets/cadcraft/cc-icon-1024.png
 
+          # CADCraft v0.21.0 pins an egui PlatformOutput with reset retirement.
+          # Keep the published Android input bridge; no synthetic reset completion.
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("reference/vendor/egui-winit/src/lib.rs")
+          src = path.read_text()
+          old = (
+              '            request_discard_reasons: _, // `egui::Context::run` handles this\n'
+              '        } = platform_output;'
+          )
+          new = (
+              '            request_discard_reasons: _, // `egui::Context::run` handles this\n'
+              '            retired_ime_resets,\n'
+              '        } = platform_output;\n'
+              '\n'
+              '        // CADCRAFT_V0210_IME_RETIREMENT: report requests dropped by egui.\n'
+              '        self.egui_input.events.extend(retired_ime_resets.into_iter().map(|request_id| {\n'
+              '            egui::Event::ImeResetRetired { request_id }\n'
+              '        }));\n'
+              '        // The pinned Android backend cannot acknowledge request-bound native\n'
+              '        // resets. Retire rather than fake completion or flash the keyboard.\n'
+              '        #[cfg(target_os = "android")]\n'
+              '        if let Some(request_id) = ime.as_ref().and_then(|output| output.reset_request) {\n'
+              '            self.egui_input.events.push(egui::Event::ImeResetRetired { request_id });\n'
+              '        }'
+          )
+          assert src.count(old) == 1, "Pinned egui-winit PlatformOutput anchor changed"
+          path.write_text(src.replace(old, new, 1))
+          PY
+          grep -Fq 'CADCRAFT_V0210_IME_RETIREMENT' reference/vendor/egui-winit/src/lib.rs
+
       - name: Compile optimized isolated ARM64 candidate (no production signer)
         shell: bash
         run: |

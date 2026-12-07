@@ -317,3 +317,74 @@ assert get(ui/"panels/brand.rs").count("theme_action(ui,")==14
 assert not git("diff","--name-only","--diff-filter=U")
 assert not git("diff","--name-only","--diff-filter=U",cwd=up)
 print("PASS source preservation markers: complete recovered overlay, new title bar and canvas bridge, Android command catalogue")
+
+# The framework stores the shown canvas transform in the window's egui context.
+# PhotocraftApp::new creates an independent context for headless callers.
+edit(adapter / "src/lib.rs", "let mut app = PhotocraftApp::new(\n",
+     "let mut app = PhotocraftApp::with_context(\n                cc.egui_ctx.clone(),\n")
+
+# The Android gesture router already applies pinch, pan and twist. Avoid a
+# second transform from the same fingers in the shared canvas.
+edit(ui / "canvas/document_display.rs",
+     "options.touch_gestures = p.enhanced_controls.touch_gestures;",
+     'options.touch_gestures = !cfg!(target_os = "android") && p.enhanced_controls.touch_gestures;')
+
+# Scope the key hints to the actual unsaved-changes question. Leave the
+# destructive Revert prompt on its dedicated upstream handling.
+p = ui / "dialogs/discard_ui.rs"
+anchor = "/// The host's id of the open question"
+helper = r'''#[cfg(target_os = "android")]
+pub(crate) fn run_android_question(app: &mut PhotocraftApp, ui: &mut egui::Ui) -> bool {
+    use craft::i18n::Word;
+    use craft::ui::runtime::env::{Env, WordRows, WordsOverride, with_env};
+
+    let Some(id) = host_id(app) else { return false };
+    if app.framework.dialogs.stack().top() != Some(id)
+        || app.discard.as_ref().is_none_or(|p| p.id == "file.revert")
+    {
+        return false;
+    }
+    let ctx = ui.ctx().clone();
+    let answer = ctx.input_mut(|input| {
+        let at = input.events.iter().position(|e| matches!(e,
+            egui::Event::Key { key: egui::Key::D | egui::Key::C | egui::Key::S,
+                pressed: true, repeat: false, modifiers, .. } if !modifiers.any()))?;
+        match input.events.remove(at) {
+            egui::Event::Key { key: egui::Key::D, .. } => Some(CloseAnswer::DontSave),
+            egui::Event::Key { key: egui::Key::C, .. } => Some(CloseAnswer::Cancel),
+            _ => Some(CloseAnswer::Save),
+        }
+    });
+    if let Some(answer) = answer {
+        if let Some(question) = app.framework.dialogs.get_mut_by_id::<HostedUnsavedChangesDialog>(id) {
+            question.set_answer(answer);
+        }
+        if let Err(error) = crate::dialogs::confirm(app, &ctx, id) {
+            app.ui.status = error;
+            app.ui.status_error = true;
+        }
+        return true;
+    }
+    let env = Env::of(ui);
+    let mut rows = WordRows::new();
+    for (word, key) in [
+        (Word::keyed("unsaved.dontSave", "Don't Save"), "D"),
+        (Word::keyed("common.cancel", "Cancel"), "C"),
+        (Word::keyed("unsaved.save", "Save"), "S"),
+    ] {
+        rows = rows.row(word, format!("({key}) {}", env.words.get(word)));
+    }
+    with_env(ui, |scope| scope.words = Some(WordsOverride::Overlay(rows)),
+        |ui| app.framework.dialogs.run(ui));
+    true
+}
+
+'''
+edit(p, anchor, helper + anchor)
+edit(ui / "dialogs.rs", "    app.framework.dialogs.run(ui);",
+     '''    #[cfg(target_os = "android")]
+    if !crate::discard_ui::run_android_question(app, ui) {
+        app.framework.dialogs.run(ui);
+    }
+    #[cfg(not(target_os = "android"))]
+    app.framework.dialogs.run(ui);''')

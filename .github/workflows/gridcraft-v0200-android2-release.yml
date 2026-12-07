@@ -216,17 +216,23 @@ jobs:
           test "$actual" = "$CERT" || { echo "::error::GridCraft production certificate mismatch"; exit 1; }
           "$BUILD_TOOLS/apksigner" sign --ks "$RUNNER_TEMP/gridcraft-release.p12" --ks-type PKCS12 \
             --ks-key-alias "$KEYALIAS" --ks-pass env:STOREPASS --key-pass env:KEYPASS \
-            --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false --out "output/signed.apk" "output/$APK_NAME"
+            --min-sdk-version 24 --v1-signing-enabled false --v2-signing-enabled true \
+            --v3-signing-enabled true --v4-signing-enabled false --out "output/signed.apk" "output/$APK_NAME"
           mv output/signed.apk "output/$APK_NAME"
-          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "output/$APK_NAME" > signature.txt
-          grep -F "Verified using v2 scheme (APK Signature Scheme v2): true" signature.txt
-          grep -F "Verified using v3 scheme (APK Signature Scheme v3): true" signature.txt
+          # Verify each scheme against its applicable Android SDK range. These
+          # verifier overrides do not modify the APK manifest or runtime SDK floor.
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs --min-sdk-version 24 --max-sdk-version 27 "output/$APK_NAME" | tee signature-v2.txt
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs --min-sdk-version 28 "output/$APK_NAME" | tee signature-v3.txt
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "output/$APK_NAME" | tee signature.txt
+          grep -F "Verified using v2 scheme (APK Signature Scheme v2): true" signature-v2.txt
+          grep -F "Verified using v3 scheme (APK Signature Scheme v3): true" signature-v3.txt
           "$BUILD_TOOLS/zipalign" -c -p 4 "output/$APK_NAME"
           python3 - <<'PY'
           import re
           from pathlib import Path
-          certs = {re.sub(r"[^0-9a-f]", "", x.lower()) for x in re.findall(r"certificate SHA-256 digest:\s*([0-9a-fA-F:]{64,95})", Path("signature.txt").read_text(), re.I)}
-          assert certs == {"09d292709d4dcce84a65e828bdd8a2ce93de62fa4dc6c584bd6269839da8090d"}, certs
+          for report in ("signature.txt", "signature-v2.txt", "signature-v3.txt"):
+              certs = {re.sub(r"[^0-9a-f]", "", x.lower()) for x in re.findall(r"certificate SHA-256 digest:\s*([0-9a-fA-F:]{64,95})", Path(report).read_text(), re.I)}
+              assert certs == {"09d292709d4dcce84a65e828bdd8a2ce93de62fa4dc6c584bd6269839da8090d"}, (report, certs)
           print("PASS: original GridCraft production signing certificate")
           PY
           "$BUILD_TOOLS/aapt" dump badging "output/$APK_NAME" | grep -F "name='com.artcraft.gridcraft'"
@@ -241,7 +247,7 @@ jobs:
           print("PASS: signed APK integrity and ARM64-only native payload")
           PY
           (cd output && sha256sum "$APK_NAME" > SHA256SUMS.txt)
-          cp signature.txt output/signing-verification.txt
+          { echo "=== Manifest SDK verification ==="; cat signature.txt; echo "=== APK v2 verification (SDK 24-27) ==="; cat signature-v2.txt; echo "=== APK v3 verification (SDK 28+) ==="; cat signature-v3.txt; } > output/signing-verification.txt
           python3 - "$APK_NAME" <<'PY'
           from pathlib import Path
           import sys, zipfile
@@ -315,6 +321,8 @@ jobs:
             size-report.txt
             badging.txt
             signature.txt
+            signature-v2.txt
+            signature-v3.txt
           if-no-files-found: ignore
 
       - name: Remove builder and temporary signing material

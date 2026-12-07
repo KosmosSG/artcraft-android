@@ -26,3 +26,7 @@ Owner reported Android.1 overall OK on 7 December 2026 and requested a smaller w
 ## Owner-approved Android.2 optimization and original signing
 
 Owner confirmed Android.2 testing and requested size optimization, signing and publication. Accepted test run 47815466205, commit 9eda4742a0d8959108111d3ab424ee903f095ec1, APK size 154539942 bytes. Build original package with the exact same feature overlays and versionName, versionCode 16800017; use size-focused Rust z/full LTO/single codegen unit (previous DesignCraft optimization method). Verify output is smaller, ARM64-only, and temporarily signed; preserve all assets and source features. No production key in public CI. Private signing must check pinned certificate and exact payload provenance. Because compiler profile and package differ from tested APK, exact permanently signed APK device test remains pending before public promotion.
+
+## Android.3 release-only newline fix
+
+Owner reported literal `\\n` in installed Android.2 updater dialog and explicitly requested direct publication without a separate test APK. Correct exactly three Java string escapes in the disposable production builder; preserve Android.2 source, wheel sizing, optimizer, package and signing identity. Android.3 versionCode 16800018. Automated source/generated Java assertions, build, APK identity and signing checks required. No claim of Android.3 device testing. Android.2 release remains unchanged.

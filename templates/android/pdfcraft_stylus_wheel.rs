@@ -23,6 +23,8 @@ const POSITIONS: [&str; 8] = ["Upper right", "Right", "Lower right", "Bottom", "
 
 pub(crate) struct Wheel {
     pub enabled: bool,
+    enable_request: Option<bool>,
+    enable_error: bool,
     open: bool,
     customize_open: bool,
     layout: [usize; 8],
@@ -42,7 +44,7 @@ pub(crate) struct Wheel {
 }
 impl Wheel {
     pub fn new(enabled: bool) -> Self {
-        Self { enabled, open: false, customize_open: false, layout: DEFAULT_LAYOUT, layout_dirty: false, size_percent: DEFAULT_WHEEL_SIZE_PERCENT, opacity_percent: 85.0, pen_hover: None, swallow_contact: false, center: None, hover: None,
+        Self { enabled, enable_request: None, enable_error: false, open: false, customize_open: false, layout: DEFAULT_LAYOUT, layout_dirty: false, size_percent: DEFAULT_WHEEL_SIZE_PERCENT, opacity_percent: 85.0, pen_hover: None, swallow_contact: false, center: None, hover: None,
             single_wait: None, action: None, opened_at: Instant::now(),
             last_button: [None, None],
             message: "Hover + single-press: open wheel",
@@ -89,6 +91,7 @@ impl Wheel {
     }
     pub fn toggle(&mut self, enabled: bool, ctx: &Context) {
         self.enabled = enabled;
+        self.enable_error = false;
         self.open = false;
         self.single_wait = None;
         self.action = None;
@@ -130,6 +133,8 @@ impl Wheel {
     /// leave the default layout intact. Never deserialize unchecked action strings.
     pub fn is_visible(&self) -> bool { self.open || self.customize_open }
     pub fn is_customizing(&self) -> bool { self.customize_open }
+    pub fn take_enable_request(&mut self) -> Option<bool> { self.enable_request.take() }
+    pub fn enable_failed(&mut self) { self.enable_error = true; }
     pub fn set_pen_hover(&mut self, position: Option<Pos2>) { self.pen_hover = position; self.hover = position; }
     fn display_scale(&self, rect: egui::Rect) -> f32 {
         (self.size_percent / 100.0).min(((rect.width().min(rect.height()) - 20.0) / SIZE).max(0.2))
@@ -279,7 +284,15 @@ impl Wheel {
                 .default_width(340.0)
                 .show(&ctx, |ui| {
                     ui.label("Style: Default  •  8 segments");
-                    ui.label(if self.enabled { "Button trigger: ON (close this dialog to use it)" } else { "Button trigger: OFF (enable in Pc > Stylus Wheel)" });
+                    let mut enabled = self.enabled;
+                    if ui.checkbox(&mut enabled, "Stylus Wheel On").changed() {
+                        self.enable_request = Some(enabled);
+                        ui.ctx().request_repaint();
+                    }
+                    ui.label(if self.enabled { "Button trigger: ON (close this dialog to use it)" } else { "Button trigger: OFF" });
+                    if self.enable_error {
+                        ui.label("Could not save the setting. Try switching it again.");
+                    }
                     ui.label("Choose a tool for each position. Existing selections swap positions.");
                     ui.separator();
                     // Frame the whole assignment section and give each slot its
@@ -562,6 +575,23 @@ mod tests {
         wheel.set_layout_string("7,6,5,4,3,2,1,0");wheel.action=Some(0);
         assert_eq!(wheel.take_action(),Some("edit.redo"));
         wheel.signal("D",&ctx);assert_eq!(wheel.take_action(),Some("comment.eraser"));
+    }
+    #[test]
+    fn explicit_enable_requests_are_one_shot_and_preserve_opt_out() {
+        let ctx = Context::default();
+        let mut wheel = Wheel::new(false);
+        wheel.enable_request = Some(true);
+        assert_eq!(wheel.take_enable_request(), Some(true));
+        assert_eq!(wheel.take_enable_request(), None);
+        assert!(!wheel.enabled, "request is not confirmation of a successful save");
+        wheel.enable_failed();
+        assert!(wheel.enable_error);
+        wheel.toggle(true, &ctx);
+        assert!(wheel.enabled && !wheel.enable_error);
+        wheel.enable_request = Some(false);
+        assert_eq!(wheel.take_enable_request(), Some(false));
+        wheel.toggle(false, &ctx);
+        assert!(!wheel.enabled);
     }
     #[test]
     fn physical_button_signal_opens_after_delay_and_respects_block() {

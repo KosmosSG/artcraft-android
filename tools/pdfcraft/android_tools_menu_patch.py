@@ -150,7 +150,7 @@ if "pub(crate) fn menu_bar_ui(&mut self, ui: &mut egui::Ui)" in text and "pub fn
                 ui.menu_button("Stylus Wheel", |ui| {
                     let mut enabled = ui.ctx().data(|d| d.get_temp::<bool>(egui::Id::new("pdfcraft.wheel.enabled")).unwrap_or(false));
                     if ui.checkbox(&mut enabled, "Stylus Wheel On").changed() {
-                        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("pdfcraft.wheel.request"), 1u8));
+                        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("pdfcraft.wheel.request"), if enabled { 3u8 } else { 4u8 }));
                         ui.close();
                     }
                     if ui.button("Customization…").clicked() {

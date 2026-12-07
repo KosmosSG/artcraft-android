@@ -133,6 +133,26 @@ impl Mobile {
             env.call_method(&*activity, jni_str!("pdfStylusEnabled"), jni_sig!("()Z"), &[])?.z()
         }).map_err(|e| e.to_string())
     }
+    // Persist explicit desired state, verify JNI read-back, then arm native input.
+    // Do not toggle twice if craft-ui replays a pass.
+    fn set_wheel_enabled(&mut self, enabled: bool, ctx: &egui::Context) {
+        let result = self.pdf_stylus_set_enabled(enabled).and_then(|()| {
+            if self.pdf_stylus_enabled()? == enabled { Ok(()) }
+            else { Err("Stylus preference read-back mismatch".to_owned()) }
+        });
+        match result {
+            Ok(()) => {
+                self.wheel.toggle(enabled, ctx);
+                android_activity::pdf_stylus_configure(enabled, &self.pdf_stylus_device_ids().unwrap_or_default());
+                self.wheel_last_signal = if enabled { "Wheel enabled and preference verified" } else { "Wheel disabled and preference verified" };
+            }
+            Err(error) => {
+                self.wheel.enable_failed();
+                self.wheel_last_signal = "Stylus setting failed to save or read back";
+                log::warn!("Cannot save stylus setting: {error}");
+            }
+        }
+    }
     fn pdf_stylus_poll(&self) -> Result<Option<String>, String> {
         let vm = unsafe { JavaVM::from_raw(self.app.vm_as_ptr() as *mut _) };
         vm.attach_current_thread(|env| -> jni::errors::Result<Option<String>> {
@@ -142,6 +162,15 @@ impl Mobile {
             if result.is_null() { return Ok(None); }
             let value = JString::cast_local(env, result)?;
             Ok(Some(value.try_to_string(env)?))
+        }).map_err(|e| e.to_string())
+    }
+    fn pdf_stylus_key_diagnostics(&self, native_device_id: i32) -> Result<String, String> {
+        let vm = unsafe { JavaVM::from_raw(self.app.vm_as_ptr() as *mut _) };
+        vm.attach_current_thread(|env| -> jni::errors::Result<String> {
+            let raw = self.app.activity_as_ptr() as jni::sys::jobject;
+            let activity = unsafe { env.as_cast_raw::<JObject>(&raw)? };
+            let result = env.call_method(&*activity, jni_str!("pdfStylusKeyDiagnostics"), jni_sig!("(I)Ljava/lang/String;"), &[JValue::Int(native_device_id)])?.l()?;
+            JString::cast_local(env, result)?.try_to_string(env)
         }).map_err(|e| e.to_string())
     }
     fn pdf_stylus_device_ids(&self) -> Result<Vec<i32>, String> {
@@ -186,7 +215,13 @@ impl Mobile {
     }
     pub fn wheel_input(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput, blocked: bool) {
         if self.wheel_scan.elapsed() > std::time::Duration::from_secs(2) {
-            android_activity::pdf_stylus_configure(self.wheel.enabled, &self.pdf_stylus_device_ids().unwrap_or_default());
+            // Activity startup/resume may finish after the Rust constructor.
+            if let Ok(enabled) = self.pdf_stylus_enabled() {
+                if self.wheel.enabled != enabled { self.wheel.toggle(enabled, ctx); }
+            }
+            if let Ok(ids) = self.pdf_stylus_device_ids() {
+                android_activity::pdf_stylus_configure(self.wheel.enabled, &ids);
+            }
             self.wheel_scan = std::time::Instant::now();
         }
         // Use Activity window focus: egui/winit may report false until the
@@ -255,15 +290,11 @@ impl Mobile {
     pub fn wheel_ui(&mut self, ui: &mut egui::Ui) {
         ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("pdfcraft.wheel.enabled"), self.wheel.enabled));
         let request = ui.ctx().data_mut(|d| d.remove_temp::<u8>(egui::Id::new("pdfcraft.wheel.request")));
-        if request == Some(1) {
-            let enabled = !self.wheel.enabled;
-            match self.pdf_stylus_set_enabled(enabled) {
-                Ok(()) => {
-                    self.wheel.toggle(enabled, ui.ctx());
-                    android_activity::pdf_stylus_configure(enabled, &self.pdf_stylus_device_ids().unwrap_or_default());
-                },
-                Err(error) => log::warn!("Cannot save stylus setting: {error}"),
-            }
+        match request {
+            Some(1) => self.set_wheel_enabled(!self.wheel.enabled, ui.ctx()), // legacy menu
+            Some(3) => self.set_wheel_enabled(true, ui.ctx()),
+            Some(4) => self.set_wheel_enabled(false, ui.ctx()),
+            _ => {}
         }
         if request == Some(2) { self.wheel.open_customizer(ui.ctx()); }
         if !self.wheel.is_visible() && !egui::Popup::is_any_open(ui.ctx()) && !self.panel_open && !self.fonts_open && !self.updates_open && !self.about_open {
@@ -274,6 +305,9 @@ impl Mobile {
             }
         }
         self.wheel.render(ui);
+        if let Some(enabled) = self.wheel.take_enable_request() {
+            self.set_wheel_enabled(enabled, ui.ctx());
+        }
         if let Some(layout) = self.wheel.take_layout_change() {
             if let Err(error) = self.pdf_stylus_set_layout(&layout) { log::warn!("Cannot save wheel layout: {error}"); }
         }
@@ -897,6 +931,10 @@ impl Mobile {
                 ui.label(format!("Wheel enabled: {}; pen hover: {}; validated native signals: {}; Java signals: {}; blocked: {}",
                     self.wheel.enabled, self.pen_hover(ctx).is_some(), self.wheel_native_signals, self.wheel_java_signals, self.wheel_blocked_signals));
                 ui.label(self.wheel_last_signal);
+                let (observed, accepted, last_id, last_code, matched) = android_activity::pdf_stylus_native_key_snapshot();
+                ui.label(format!("Native DPAD releases: {observed}; accepted: {accepted}; last device ID: {last_id}; code: {last_code}; matched: {matched}"));
+                ui.label(format!("Java saved setting: {:?}; matching device IDs: {:?}", self.pdf_stylus_enabled(), self.pdf_stylus_device_ids()));
+                ui.label(self.pdf_stylus_key_diagnostics(last_id).unwrap_or_else(|error| format!("Java key diagnostics unavailable: {error}")));
                 ui.small("Close diagnostics before testing the pen button; reopen to read these session counters.");
                 ui.separator();
                 ui.heading("Trackpad / performance diagnostics");

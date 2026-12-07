@@ -40,6 +40,7 @@ jobs:
           docs/pdfcraft-v0232-fresh.md
           lib/build-common.sh
           templates/android/pdfcraft_mobile.rs
+          templates/android/pdfcraft_stylus_java.txt
           templates/android/pdfcraft_stylus_wheel.rs
           tools/pdfcraft/android_canvas_input_patch.py
           tools/pdfcraft/android_craft_platform_clipboard_patch.py
@@ -53,6 +54,7 @@ jobs:
           tools/pdfcraft/home_input_diagnostics_patch.py
           tools/pdfcraft/input_metrics.rs
           tools/pdfcraft/sidebar_scroll_patch.py
+          tools/pdfcraft/stylus_native.rs
           tools/pdfcraft/wheel_host_tests.py
           tools/pdfcraft/winit_v015_compat.py
           tools/test_pdfcraft_adapter.py
@@ -117,6 +119,7 @@ jobs:
           docs/pdfcraft-v0232-fresh.md
           lib/build-common.sh
           templates/android/pdfcraft_mobile.rs
+          templates/android/pdfcraft_stylus_java.txt
           templates/android/pdfcraft_stylus_wheel.rs
           tools/pdfcraft/android_canvas_input_patch.py
           tools/pdfcraft/android_craft_platform_clipboard_patch.py
@@ -130,6 +133,7 @@ jobs:
           tools/pdfcraft/home_input_diagnostics_patch.py
           tools/pdfcraft/input_metrics.rs
           tools/pdfcraft/sidebar_scroll_patch.py
+          tools/pdfcraft/stylus_native.rs
           tools/pdfcraft/wheel_host_tests.py
           tools/pdfcraft/winit_v015_compat.py
           tools/test_pdfcraft_adapter.py

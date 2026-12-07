@@ -10,7 +10,7 @@ from patch_v0252_android1_host_runtime import CHANGES
 from patch_v0252_android1_canvas_input import patch as canvas_input
 from patch_v0252_android1_native_pan_consumer import patch as pan_consumer
 from patch_v0252_android1_performance import patch as performance
-from bind_v0252_android1_craft_libs import patch as bind_craft
+from bind_v0252_android1_craft_libs import bind as bind_craft
 
 HERE = Path(__file__).resolve().parent
 

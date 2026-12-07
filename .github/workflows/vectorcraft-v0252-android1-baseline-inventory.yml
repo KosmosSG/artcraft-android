@@ -7,6 +7,7 @@ on:
       - .github/workflows/vectorcraft-v0252-android1-baseline-inventory.yml
       - tools/vectorcraft/reconstruct_v0241_android16.sh
       - tools/vectorcraft/inventory_v0252_android1_baseline.py
+      - tools/vectorcraft/transplant_v0252_android1.py
 
 permissions:
   contents: read
@@ -48,6 +49,12 @@ jobs:
           ref: b8e28a9f71e78638233896dab6fd709b423c83e5
           path: latest
           persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: storytold/craft-libs
+          ref: 052344f6f86bbcbf44d97259a5720bf7049b2637
+          path: builder/source/craft-libs
+          persist-credentials: false
       - name: Reconstruct all protected Android.16 source overlays
         shell: bash
         run: |
@@ -71,5 +78,28 @@ jobs:
         with:
           name: vectorcraft-v0252-protected-baseline-source-inventory
           path: migration-report/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Combined v0.25.2 protected adapter transplant
+        shell: bash
+        run: |
+          set -euo pipefail
+          mv builder/source/vectorcraft builder/source/vectorcraft-v0241-reference
+          mv latest builder/source/vectorcraft
+          python3 candidate/tools/vectorcraft/transplant_v0252_android1.py builder builder/source/vectorcraft-v0241-reference
+          rustfmt --edition 2024 --config skip_children=true --emit stdout builder/adapters/vectorcraft/src/lib.rs >/dev/null
+          for path in menus.rs chrome.rs credits.rs unsaved.rs; do
+            rustfmt --edition 2024 --config skip_children=true --emit stdout "builder/source/vectorcraft/crates/ui-egui/src/$path" >/dev/null
+          done
+          bash -n builder/lib/build-common.sh
+          mkdir -p combined-stage
+          cp -a builder/adapters/vectorcraft combined-stage/adapter
+          git -C builder/source/vectorcraft diff > combined-stage/upstream.patch
+          git -C builder/source/craft-libs diff > combined-stage/framework.patch
+      - name: Upload combined source stage (not an APK)
+        uses: actions/upload-artifact@v4
+        with:
+          name: vectorcraft-v0252-combined-source-stage
+          path: combined-stage/
           if-no-files-found: error
           retention-days: 7

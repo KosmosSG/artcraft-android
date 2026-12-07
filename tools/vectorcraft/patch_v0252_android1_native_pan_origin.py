@@ -27,7 +27,7 @@ PAD_TAGGED = '''                                crate::platform::android::vc_pad
 API = """
 // VectorCraft v0.25.2 per-callback source identity.
 mod vc_pan_origin;
-pub use vc_pan_origin::{VcPanOrigin, vc_pan_origin, vc_pan_gain};
+pub use vc_pan_origin::{VcPanOrigin, vc_pan_origin, vc_pan_gain, vc_glass_pan_total, vc_glass_canvas_applied_total};
 pub(crate) use vc_pan_origin::vc_pan_scope;
 """
 

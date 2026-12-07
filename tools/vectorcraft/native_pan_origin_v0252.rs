@@ -1,8 +1,13 @@
 //! Packet-local native pan provenance for the isolated VectorCraft candidate.
-//! No counters, timestamps, device identifiers, positions or synthetic events.
+//! Diagnostic counts only; no timestamps, device identifiers, positions or synthetic events.
 use std::cell::Cell;
 use std::marker::PhantomData;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+static GLASS_TOTAL: AtomicUsize = AtomicUsize::new(0);
+static GLASS_APPLIED: AtomicUsize = AtomicUsize::new(0);
+pub fn vc_glass_pan_total() -> usize { GLASS_TOTAL.load(Ordering::Relaxed) }
+pub fn vc_glass_canvas_applied_total() -> usize { GLASS_APPLIED.load(Ordering::Relaxed) }
 
 /// The native recognizer that dispatched the current pan callback.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -30,6 +35,7 @@ pub(crate) struct VcPanScope {
 }
 
 pub(crate) fn vc_pan_scope(origin: VcPanOrigin) -> VcPanScope {
+    if origin == VcPanOrigin::Glass { GLASS_TOTAL.fetch_add(1, Ordering::Relaxed); }
     let previous = ORIGIN.with(|cell| cell.replace(Some(origin)));
     VcPanScope { previous, _same_thread: PhantomData }
 }
@@ -52,7 +58,7 @@ pub fn vc_pan_gain(origin: Option<VcPanOrigin>, popup: bool, canvas: bool,
     }
     if canvas && !modified {
         return match origin {
-            Some(VcPanOrigin::Glass) => (1.15, 1.15),
+            Some(VcPanOrigin::Glass) => { GLASS_APPLIED.fetch_add(1, Ordering::Relaxed); (1.15, 1.15) },
             Some(VcPanOrigin::Trackpad) => (-1.15, -1.15),
             None => (1.0, 1.0),
         };

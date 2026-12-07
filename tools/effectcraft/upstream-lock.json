@@ -7,12 +7,12 @@
   "source_license": "MIT OR Apache-2.0",
   "reference_builder_repository": "MostafaXS1/artcraft-android",
   "reference_builder_commit": "fbb4f66fcc868afdd8303d5227aa81db6a21d7fa",
-  "android_revision": 3,
-  "android_version_name": "0.26.0-android.3",
-  "candidate_apk_name": "EffectCraft-v0.26.0-android.3-ARM64-TEST.apk",
+  "android_revision": 4,
+  "android_version_name": "0.26.0-android.4",
+  "candidate_apk_name": "EffectCraft-v0.26.0-android.4-ARM64-TEST.apk",
   "expected_abi": "arm64-v8a",
   "proposed_package": "com.artcraft.effectcraft.candidate_v0260a2",
-  "version_code": 16870003,
+  "version_code": 16870004,
   "signing_certificate_sha256": null,
   "permanent_signing_ready": false,
   "public_release_enabled": false,
@@ -28,5 +28,9 @@
     "Android.2 overall looks great; Google Play Protect harmful app blocked during installation"
   ],
   "updater_policy": "release metadata and explicit HTTPS browser handoff; no in-app APK downloader or installer",
-  "play_protect_status": "Android.2 blocked; classification and appeal pending; no production release authorized"
+  "play_protect_status": "Android.2 blocked; classification and appeal pending; no production release authorized",
+  "optimization_reference_bytes": 44591014,
+  "previous_published_bytes": 36087718,
+  "owner_material_growth_approval": false,
+  "golden_gate": "mandatory all-ten assessment; no release or test handoff on unresolved blocking findings"
 }

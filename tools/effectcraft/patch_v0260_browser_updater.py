@@ -29,7 +29,8 @@ def rewrite(original):
         '                    result.put("release_notes", selectedNotes);', "release result")
     if current.count('getBoolean("startup", false)') != 2:
         raise RuntimeError("STOP: startup preference drift")
-    current = current.replace('getBoolean("startup", false)', 'getBoolean("startup", true)')
+    # The suite requires startup network checks to be opt-in; retain the stored setting.
+    # The default false in the original approved bridge is intentional.
     dialog = once(PHOTOCRAFT_DIALOG,
         'if (ecVersion(version) == null || !tag.equals(EC_TAG_PREFIX + version)) {',
         'String link = result.optString("release_url", "");\n'

@@ -11,7 +11,7 @@ class BrowserUpdaterTests(unittest.TestCase):
         result = rewrite(self.fixture())
         for value in ('expected.equals(link)', 'ecVersion(version)', 'setPositiveButton("View Release"',
                       'Intent.ACTION_VIEW', 'setNeutralButton("Skip This Version"', 'release_notes',
-                      'ecWheelDeviceIds', 'getBoolean("startup", true)'):
+                      'ecWheelDeviceIds', 'getBoolean("startup", false)'):
             self.assertIn(value, result)
         for value in ("ecBeginDownload", "PackageInstaller", "canRequestPackageInstalls",
                       "ACTION_MANAGE_UNKNOWN_APP_SOURCES", 'setPositiveButton("Install"'):

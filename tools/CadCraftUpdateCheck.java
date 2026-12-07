@@ -39,8 +39,8 @@ import java.util.regex.Pattern;
  */
 public final class UpdateCheck {
     private static final String RELEASES =
-        "https://api.github.com/repos/KosmosSG/artcraft-android/releases?per_page=100";
-    private static final String CURRENT = "cadcraft-0.21.0-android.1";
+        "https://api.github.com/repos/KosmosSG/artcraft-android/releases?per_page=20";
+    private static boolean checking; // accessed only on Android main thread
     private static final Pattern CAD_TAG = Pattern.compile(
         "^cadcraft-v([0-9]+)\\.([0-9]+)\\.([0-9]+)-android\\.([0-9]+)$",
         Pattern.CASE_INSENSITIVE);
@@ -53,36 +53,53 @@ public final class UpdateCheck {
     // production releases can enable an unobtrusive startup check separately.
     public static void start(Activity activity) {}
 
-    /** Entry point called from the top-left Cc menu over the app's JNI context. */
+    private static String currentTag(Activity activity) throws Exception {
+        String name = activity.getPackageManager().getPackageInfo(
+            activity.getPackageName(), 0).versionName;
+        String tag = "cadcraft-v" + name;
+        if (numbers(tag) == null) throw new Exception("Unknown installed CADCraft version: " + name);
+        return tag;
+    }
+
+    /** Manual check: immediate PhotoCraft-style feedback, then an explicit result. */
     public static void checkNow(final Activity activity) {
-        if (activity == null || activity.isFinishing()) return;
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
         activity.runOnUiThread(() -> {
-            final AlertDialog waiting = new AlertDialog.Builder(activity)
-                .setTitle("CADCraft updates")
-                .setMessage("Checking published CADCraft Android releases…")
-                .setNegativeButton("Cancel", (d, w) -> d.dismiss())
-                .create();
-            waiting.show();
+            if (activity.isFinishing() || activity.isDestroyed()) return;
+            if (checking) {
+                android.widget.Toast.makeText(activity, "Update check already running…",
+                    android.widget.Toast.LENGTH_SHORT).show();
+                return;
+            }
+            checking = true;
+            android.widget.Toast.makeText(activity, "Checking for CADCraft updates…",
+                android.widget.Toast.LENGTH_SHORT).show();
             WORK.execute(() -> {
-                final Release latest;
-                String error = null;
                 Release result = null;
-                try { result = newestPublished(); }
-                catch (Exception e) { error = e.getMessage(); }
-                latest = result;
+                String current = null;
+                String error = null;
+                try {
+                    current = currentTag(activity);
+                    result = newestPublished();
+                } catch (Exception e) {
+                    android.util.Log.w("CADCraftUpdater", "Manual check failed", e);
+                    error = e.toString();
+                }
+                final Release latest = result;
+                final String installed = current;
                 final String failure = error;
                 MAIN.post(() -> {
+                    checking = false;
                     if (activity.isFinishing() || activity.isDestroyed()) return;
-                    waiting.dismiss();
                     if (failure != null) {
                         message(activity, "Update check unavailable",
-                            "Unable to reach GitHub: " + failure + "\nTry again later.");
+                            "Unable to check GitHub: " + failure + "\nTry again later.");
                     } else if (latest == null) {
                         message(activity, "CADCraft updates",
-                            "No published CADCraft Android APK is available yet.");
-                    } else if (compare(latest.tag, CURRENT) <= 0) {
+                            "No published CADCraft Android APK was found in the release feed.");
+                    } else if (compare(latest.tag, installed) <= 0) {
                         message(activity, "CADCraft is up to date",
-                            "Latest published CADCraft Android: " + latest.tag);
+                            "Installed: " + installed + "\nLatest published: " + latest.tag);
                     } else {
                         offerDownload(activity, latest);
                     }
@@ -125,7 +142,18 @@ public final class UpdateCheck {
     }
 
     private static Release newestPublished() throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL(RELEASES).openConnection();
+        Release best = null;
+        for (int page = 1; page <= 5; page++) {
+            JSONArray releases = fetchReleasePage(page);
+            Release found = newestOnPage(releases);
+            if (found != null && (best == null || compare(found.tag, best.tag) > 0)) best = found;
+            if (releases.length() < 20) break;
+        }
+        return best;
+    }
+
+    private static JSONArray fetchReleasePage(int page) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(RELEASES + "&page=" + page).openConnection();
         try {
             c.setConnectTimeout(9000);
             c.setReadTimeout(12000);
@@ -141,7 +169,13 @@ public final class UpdateCheck {
                     if (body.length() > 2000000) throw new Exception("Release response exceeded size limit");
                 }
             }
-            JSONArray releases = new JSONArray(body.toString());
+            return new JSONArray(body.toString());
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    private static Release newestOnPage(JSONArray releases) {
             Release best = null;
             for (int i = 0; i < releases.length(); i++) {
                 JSONObject release = releases.optJSONObject(i);
@@ -165,9 +199,6 @@ public final class UpdateCheck {
                 }
             }
             return best;
-        } finally {
-            c.disconnect();
-        }
     }
 
     private static void offerDownload(Activity activity, Release release) {

@@ -42,7 +42,7 @@ jobs:
           grep -Fq 'dc_stylus_native_hover_capture' tools/designcraft/stage_v0201_native.py
           grep -Fq 'AMotionEvent_getToolType' tools/designcraft/stage_v0201_native.py
           grep -Fq 'dc_stylus_native_hover_sample' tools/designcraft/v016_android.rs
-          grep -Fq 'Android.20: one 24x24 optical grid' tools/designcraft/dc_stylus_wheel.rs
+          grep -Fq 'Android.10: one 24x24 optical grid' tools/designcraft/dc_stylus_wheel.rs
           python3 -m py_compile tools/designcraft/repack_v0220_android2_versioncode.py
           # Protect prior native pen capture and verified toolbar icons.
           grep -Fq 'dc_stylus_native_take' tools/designcraft/dc_stylus_wheel.rs
@@ -213,7 +213,7 @@ jobs:
           apk=Path(sys.argv[1])
           old=124_446_630
           new=apk.stat().st_size
-          print(f'Published Android.20 APK (reference): {old:,} bytes')
+          print(f'Published Android.10 APK (reference): {old:,} bytes')
           print(f'Optimized isolated Android.2 .test APK: {new:,} bytes')
           print(f'Size reduction: {old-new:,} bytes ({(old-new)/old*100:.1f}%)')
           assert new < 230_000_000, "Test package APK must remain smaller than 230 MB"

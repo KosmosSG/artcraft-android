@@ -132,6 +132,7 @@ impl Updater {
         }).map_err(|e| e.to_string())
     }
     fn begin_check(&mut self, app: &AndroidApp, background: bool) {
+        if self.checking || self.downloading { return; }
         self.background_check = background;
         self.checking = true;
         self.message = "Checking official LightCraft GitHub Releases…".into();
@@ -247,6 +248,7 @@ impl Updater {
                     self.include_preview = channel_desired;
                     self.message = "Update channel saved. Select Check for Updates to refresh.".into();
                     self.release_page = None;
+                    self.download_available = false;
                 }
                 Err(e) => self.message = format!("Could not save update channel: {e}"),
             }
@@ -263,6 +265,7 @@ impl Updater {
                 Ok(None) => ctx.request_repaint_after(std::time::Duration::from_millis(450)),
                 Err(e) => {
                     self.checking = false;
+                    self.downloading = false;
                     self.message = format!("Update check failed: {e}");
                 }
                 Ok(Some(json)) => {
@@ -283,10 +286,11 @@ impl Updater {
                         }
                         Ok(v) => {
                             self.checking = false;
-                            self.download_available = v["state"].as_str() == Some("update_available");
+                            self.download_available = v["state"].as_str() == Some("update_available")
+                                && v["channel"].as_str() == Some(if self.include_preview { "stable_and_preview" } else { "stable" });
                             let installed = v["installed_version"].as_str().unwrap_or("unknown");
                             let latest = v["latest_version"].as_str().unwrap_or("unknown");
-                            self.release_page = v["url"].as_str()
+                            self.release_page = v["url"].as_str().filter(|_| self.download_available)
                                 .filter(|u| u.starts_with("https://github.com/KosmosSG/artcraft-android/releases/tag/lightcraft-v"))
                                 .map(ToString::to_string);
                             self.message = match v["state"].as_str().unwrap_or("error") {

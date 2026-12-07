@@ -46,6 +46,44 @@
     private volatile String lcLatestApkUrl = null;
     private volatile long lcLatestApkSize = 0L;
     private volatile String lcLatestVersion = null;
+    private volatile String lcLatestDigest = null;
+    private volatile boolean lcLatestPreviewChannel;
+    private final java.util.concurrent.atomic.AtomicBoolean lcChecking =
+        new java.util.concurrent.atomic.AtomicBoolean(false);
+
+    // LC_VERSION_COMPARE_BEGIN: also exercised by the host JVM regression test.
+    private static int[] lcParseVersion(String name) {
+        if (name == null || !name.matches("[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}-android\\.[1-9][0-9]{0,2}"))
+            return null;
+        String[] parts = name.replace("-android.", ".").split("\\.");
+        int[] version = new int[4];
+        for (int i = 0; i < 4; i++) {
+            version[i] = Integer.parseInt(parts[i]);
+            if (version[i] > 255) return null;
+        }
+        return version;
+    }
+    private static int lcCompareVersion(int[] a, int[] b) {
+        for (int i = 0; i < 4; i++) {
+            int cmp = Integer.compare(a[i], b[i]);
+            if (cmp != 0) return cmp;
+        }
+        return 0;
+    }
+    private static boolean lcIsNewerVersion(String candidate, String installed) {
+        int[] a = lcParseVersion(candidate), b = lcParseVersion(installed);
+        return a != null && b != null && lcCompareVersion(a, b) > 0;
+    }
+    // LC_VERSION_COMPARE_END
+    private void lcToast(String message) {
+        runOnUiThread(() -> android.widget.Toast.makeText(this, message,
+            android.widget.Toast.LENGTH_LONG).show());
+    }
+    private static String lcHex(byte[] bytes) {
+        StringBuilder hex = new StringBuilder(bytes.length * 2);
+        for (byte b : bytes) hex.append(String.format(java.util.Locale.ROOT, "%02x", b & 255));
+        return hex.toString();
+    }
     private final java.util.concurrent.atomic.AtomicBoolean lcDownloading =
         new java.util.concurrent.atomic.AtomicBoolean(false);
     private volatile java.io.File lcPendingUpdateApk = null;
@@ -91,6 +129,7 @@
     }
 
     public void lcCheckForUpdates() {
+        if (!lcChecking.compareAndSet(false, true)) return;
         lcUpdateIo.execute(() -> {
             java.net.HttpURLConnection connection = null;
             try {
@@ -127,7 +166,11 @@
                 lcLatestApkUrl = null;
                 lcLatestApkSize = 0L;
                 lcLatestVersion = null;
-                long latestCode = -1L;
+                lcLatestDigest = null;
+                if (lcParseVersion(installedName) == null)
+                    throw new java.io.IOException("Unknown installed LightCraft version");
+                int[] latestVersion = null;
+                String selectedDigest = null;
                 String selectedApk = null;
                 long selectedSize = 0L;
                 String latestName = null;
@@ -141,30 +184,21 @@
                         "^lightcraft-v([0-9]+)\\.([0-9]+)\\.([0-9]+)-android\\.([1-9][0-9]*)$"
                     ).matcher(tag);
                     if (!m.matches()) continue;
-                    int major = Integer.parseInt(m.group(1));
-                    int minor = Integer.parseInt(m.group(2));
-                    int patch = Integer.parseInt(m.group(3));
-                    int android = Integer.parseInt(m.group(4));
-                    // Matches the Android-only ArtCraft versionCode scheme; accept only
-                    // unambiguous bounded version components and real ARM64 APK assets.
-                    if (major > 255 || minor > 255 || patch > 205 || android > 50) continue;
-                    // Avoid carrying Android revision increments into a different
-                    // patch/versionCode slot; published builds must use this scheme.
-                    if (patch + android > 255) continue;
-                    long code = (1L << 24) | (major << 16) | (minor << 8) | patch;
-                    code += android;
-                    if (code <= latestCode) continue;
+                    String version = tag.substring("lightcraft-v".length());
+                    int[] candidateVersion = lcParseVersion(version);
+                    if (candidateVersion == null || !lcIsNewerVersion(version, installedName)
+                        || (latestVersion != null && lcCompareVersion(candidateVersion, latestVersion) <= 0)) continue;
                     org.json.JSONArray assets = release.optJSONArray("assets");
                     // Reject similarly named APKs, other Craft apps, incomplete
                     // uploads, or any unapproved ABI. Older PhotoCraft-style
                     // filename and the current suite canonical alias are both
                     // accepted, but ONLY for this exact LightCraft tag.
-                    String version = tag.substring("lightcraft-v".length());
                     String canonical = "LightCraft-v" + version + "-arm64-v8a.apk";
                     String legacy = "LightCraft-" + version + "-arm64-v8a.apk";
                     boolean exactAsset = false;
                     String foundUrl = null;
                     long foundSize = 0L;
+                    String foundDigest = null;
                     if (assets != null) for (int j = 0; j < assets.length(); j++) {
                         org.json.JSONObject asset = assets.optJSONObject(j);
                         if (asset == null) continue;
@@ -172,38 +206,52 @@
                         String state = asset.optString("state", "");
                         if ((canonical.equals(name) || legacy.equals(name))
                             && "uploaded".equals(state) && asset.optLong("size", 0L) > 0L) {
+                            String assetUrl = asset.optString("browser_download_url", "");
+                            String digest = asset.optString("digest", "");
+                            String expectedUrl = "https://github.com/KosmosSG/artcraft-android/releases/download/" + tag + "/" + name;
+                            if (!assetUrl.equals(expectedUrl) || !digest.matches("sha256:[0-9a-f]{64}")) continue;
+                            if (exactAsset && (!digest.equals(foundDigest) || foundSize != asset.optLong("size", 0L))) {
+                                exactAsset = false;
+                                break;
+                            }
                             exactAsset = true;
-                            foundUrl = asset.optString("browser_download_url", "");
+                            foundUrl = assetUrl;
                             foundSize = asset.optLong("size", 0L);
-                            break;
+                            foundDigest = digest;
                         }
                     }
                     if (!exactAsset) continue;
                     String url = release.optString("html_url", "");
                     if (!url.startsWith(
                         "https://github.com/KosmosSG/artcraft-android/releases/tag/lightcraft-")) continue;
-                    latestCode = code;
+                    latestVersion = candidateVersion;
                     latestName = tag.substring("lightcraft-v".length());
                     latestPage = url;
                     selectedApk = foundUrl;
                     selectedSize = foundSize;
+                    selectedDigest = foundDigest;
                 }
                 org.json.JSONObject result = new org.json.JSONObject();
+                if (includePreview != lcGetIncludePreviewUpdates())
+                    throw new java.io.IOException("Update channel changed; check again");
                 lcLatestApkUrl = selectedApk;
                 lcLatestApkSize = selectedSize;
                 lcLatestVersion = latestName;
+                lcLatestDigest = selectedDigest;
+                lcLatestPreviewChannel = includePreview;
                 result.put("installed_version", installedName);
                 result.put("installed_code", installedCode);
                 result.put("channel", includePreview ? "stable_and_preview" : "stable");
                 result.put("status", "ok");
                 if (latestName == null) {
-                    result.put("state", "no_release");
+                    result.put("state", "up_to_date");
+                    lcToast("LightCraft is up to date (" + installedName + ").");
                 } else {
-                    result.put("state", latestCode > installedCode
-                        ? "update_available" : "up_to_date");
+                    result.put("state", "update_available");
                     result.put("latest_version", latestName);
                     result.put("url", latestPage);
-                    result.put("latest_code", latestCode);
+                    lcToast("LightCraft update available (" + latestName + ").");
+                    runOnUiThread(this::lcBeginUpdateDownload);
                 }
                 lcUpdateResults.offer(result.toString());
             } catch (Exception error) {
@@ -214,9 +262,11 @@
                     result.put("message", error.getMessage() == null
                         ? "Network or GitHub release check failed" : error.getMessage());
                     lcUpdateResults.offer(result.toString());
+                    lcToast("Couldn't check for LightCraft updates. Try again later.");
                 } catch (Exception ignored) { }
             } finally {
                 if (connection != null) connection.disconnect();
+                lcChecking.set(false);
             }
         });
     }
@@ -252,7 +302,11 @@
     public void lcBeginUpdateDownload() {
         String url = lcLatestApkUrl;
         long bytes = lcLatestApkSize;
-        if (url == null ||
+        String version = lcLatestVersion;
+        String digest = lcLatestDigest;
+        if (lcLatestPreviewChannel != lcGetIncludePreviewUpdates() ||
+            !lcIsNewerVersion(version, lcGetInstalledVersion()) ||
+            digest == null || url == null ||
             !url.startsWith("https://github.com/KosmosSG/artcraft-android/releases/download/lightcraft-v") ||
             !url.endsWith("-arm64-v8a.apk") || bytes < 1 || bytes > 1073741824L) {
             lcUpdateEvent("download_failed", "No approved LightCraft ARM64 APK is available.", 0);
@@ -264,10 +318,10 @@
                 "Android will request confirmation before installing.")
             .setNegativeButton("Cancel", (d,w) ->
                 lcUpdateEvent("download_cancelled", "Download cancelled.", 0))
-            .setPositiveButton("Download", (d,w) -> lcDownloadApk(url, bytes))
+            .setPositiveButton("Download", (d,w) -> lcDownloadApk(url, bytes, version, digest))
             .show());
     }
-    private void lcDownloadApk(String url, long expected) {
+    private void lcDownloadApk(String url, long expected, String version, String digest) {
         if (!lcDownloading.compareAndSet(false, true)) return;
         lcUpdateEvent("download_started", "Downloading LightCraft…", 0);
         lcUpdateIo.execute(() -> {
@@ -289,6 +343,7 @@
                     throw new java.io.IOException("Unexpected download host");
                 partial.delete();
                 long done = 0;
+                java.security.MessageDigest sha = java.security.MessageDigest.getInstance("SHA-256");
                 int last = -1;
                 try (java.io.InputStream in = conn.getInputStream();
                      java.io.OutputStream out = new java.io.FileOutputStream(partial)) {
@@ -298,6 +353,7 @@
                         done += count;
                         if (done > expected) throw new java.io.IOException("APK size mismatch");
                         out.write(buf, 0, count);
+                        sha.update(buf, 0, count);
                         int progress = (int)(done * 100 / expected);
                         if (progress / 5 != last / 5) {
                             last = progress;
@@ -305,12 +361,23 @@
                         }
                     }
                 }
-                if (done != expected || !partial.renameTo(apk))
-                    throw new java.io.IOException("Incomplete APK download");
+                if (done != expected || !("sha256:" + lcHex(sha.digest())).equals(digest))
+                    throw new java.io.IOException("APK size or SHA-256 mismatch");
+                if (!partial.renameTo(apk)) throw new java.io.IOException("Incomplete APK download");
                 android.content.pm.PackageInfo info =
-                    getPackageManager().getPackageArchiveInfo(apk.getAbsolutePath(), 0);
-                if (info == null || !"com.artcraft.lightcraft".equals(info.packageName))
-                    throw new java.io.IOException("APK package identity mismatch");
+                    getPackageManager().getPackageArchiveInfo(apk.getAbsolutePath(),
+                        android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES);
+                android.content.pm.PackageInfo installed = getPackageManager().getPackageInfo(getPackageName(), 0);
+                if (info == null || !"com.artcraft.lightcraft".equals(info.packageName)
+                    || !version.equals(info.versionName) || !lcIsNewerVersion(info.versionName, installed.versionName)
+                    || info.getLongVersionCode() <= installed.getLongVersionCode())
+                    throw new java.io.IOException("APK identity or versionCode mismatch");
+                android.content.pm.Signature[] signers = info.signingInfo == null ? null :
+                    info.signingInfo.getApkContentsSigners();
+                if (signers == null || signers.length != 1 ||
+                    !"b2c894be26afd541ed9915aa3861b82b040f938dfcd84d853feaed8ce29bf2f4".equals(
+                        lcHex(java.security.MessageDigest.getInstance("SHA-256").digest(signers[0].toByteArray()))))
+                    throw new java.io.IOException("APK signing certificate mismatch");
                 lcPendingUpdateApk = apk;
                 if (!"com.artcraft.lightcraft".equals(getPackageName())) {
                     lcUpdateEvent("download_test_only",

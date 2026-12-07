@@ -178,8 +178,7 @@ def source_changes(source: Path) -> dict[Path, str]:
     handler = '''        "app.checkForUpdates" => {
             ctx.data_mut(|d| d.insert_temp(
                 egui::Id::new("artcraft.lightcraft.check_updates_requested"), true));
-            ctx.data_mut(|d| d.insert_temp(egui::Id::new("about_tab"), 3u8));
-            app.ui.dialog = Some(Dialog::About);
+            // Match PhotoCraft: manual checking does not open a modal.
             ctx.request_repaint();
             Ok(Value::Null)
         }

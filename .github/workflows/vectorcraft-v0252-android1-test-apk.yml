@@ -315,6 +315,8 @@ jobs:
           grep -Fq 'vc_pan_gain' builder/source/vectorcraft/vendor/egui-winit/src/lib.rs
           grep -Fq 'self.vc_ime_reset.retire(retired_ime_resets);' builder/source/vectorcraft/vendor/egui-winit/src/lib.rs
           test -f builder/source/vectorcraft/vendor/egui-winit/src/vc_ime_reset.rs
+          grep -Fq 'pub fn mouse_motion_needs_repaint(' builder/source/vectorcraft/vendor/egui-winit/src/lib.rs
+          test -f builder/source/vectorcraft/vendor/egui-winit/src/vc_pointer_repaint.rs
           grep -Fq 'self.inner.raw_input(ctx, raw);' builder/source/vectorcraft/apps/vectorcraft-android/src/lib.rs
           grep -Fq 'embed::before_input' builder/source/vectorcraft/apps/vectorcraft-android/src/lib.rs
           test "$(git -C builder/source/vectorcraft rev-parse HEAD)" = "$UPSTREAM_SHA"

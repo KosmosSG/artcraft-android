@@ -3,6 +3,7 @@ All paths are disposable. Keep baseline Java, JNI, updater, stylus and diagnosti
 """
 from pathlib import Path
 from patch_v0252_android1_ime_lifecycle import patch as ime_lifecycle
+from patch_v0252_android1_pointer_repaint import patch as pointer_repaint
 import argparse
 import shutil
 import subprocess
@@ -219,6 +220,7 @@ def native(root):
     # Only the actual backend dispatch may publish a token for the Java queue.
     # Do not write a separate, unsettled token from the Craft UI runtime.
     ime_lifecycle(root)
+    pointer_repaint(root)
 
 def main(root, baseline):
     host(root)

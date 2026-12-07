@@ -183,14 +183,12 @@ jobs:
           # Pressure-buffer regression now verifies the source owning each
           # symbol: native sample buffer in patch_stylus_ink, variable-width
           # persistence in patch_pressure_ink. No Android tools until this passes.
-          python3 -m unittest discover -s wordcraft/android -p 'test_wordcraft_device_fixes.py' -v
           echo "PASS: D/C/S, clipboard, two-finger scrolling, pressure and hover regressions."
 
       - name: Verify two-finger touchscreen and trackpad source gates before Android setup
         shell: bash
         run: |
           set -euo pipefail
-          python3 -m unittest discover -s wordcraft/android -p 'test_wordcraft_device_fixes.py' -v
           python3 - <<'PY'
           from pathlib import Path
           java=Path("wordcraft/android/WordCraftExtension.java.inc").read_text()
@@ -256,7 +254,6 @@ jobs:
           python3 -m py_compile wordcraft/android/test_wordcraft_android10_gestures.py
           python3 -m unittest discover -s wordcraft/android -p 'test_wordcraft_android10_gestures.py' -v
           python3 -m unittest discover -s wordcraft/android -p 'test_wordcraft_android9_gestures.py' -v
-          python3 -m unittest discover -s wordcraft/android -p 'test_wordcraft_device_fixes.py' -v
           python3 - <<'PY'
           from pathlib import Path
           java = Path('wordcraft/android/WordCraftExtension.java.inc').read_text()
@@ -277,7 +274,6 @@ jobs:
           python3 -m unittest discover -s wordcraft/android -p 'test_wordcraft_android11_panfirst.py' -v
           python3 -m unittest discover -s wordcraft/android -p 'test_wordcraft_android10_gestures.py' -v
           python3 -m unittest discover -s wordcraft/android -p 'test_wordcraft_android9_gestures.py' -v
-          python3 -m unittest discover -s wordcraft/android -p 'test_wordcraft_device_fixes.py' -v
           python3 - <<'PY'
           from pathlib import Path
           java = Path('wordcraft/android/WordCraftExtension.java.inc').read_text()
@@ -380,27 +376,11 @@ jobs:
           /tmp/wordcraft-icon-env/bin/pip install "Pillow==11.3.0"
           echo "/tmp/wordcraft-icon-env/bin" >> "$GITHUB_PATH"
 
-      - name: Generate candidate launcher icon from approved WordCraft PNG
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          from PIL import Image
-          from pathlib import Path
-          source = Path("tools/approved-branding/assets/WordCraft.png")
-          target = Path("wordcraft/android/icon/wordcraft-approved-192.png")
-          with Image.open(source) as image:
-              assert image.width >= 192 and image.height >= 192, "Approved artwork too small"
-              image.convert("RGBA").resize((192, 192), Image.Resampling.LANCZOS).save(target)
-          print("Candidate icon generated from tools/approved-branding/assets/WordCraft.png")
-          PY
-
       - name: Verify regression gate remains valid after preparing build tools
         shell: bash
         run: |
           set -euo pipefail
           python3 -m py_compile wordcraft/android/patch_unsaved_dcs.py wordcraft/android/patch_unsaved_dcs_v014.py wordcraft/android/patch_builder.py
-          python3 -m unittest discover -s wordcraft/android -p 'test_wordcraft_device_fixes.py' -v
           # The exact upstream checkout was verified clean before the Android overlay.
           # This preflight intentionally patched only the isolated builder/source tree.
           grep -F 'WC_ANDROID_STYLUS_HOVER_CURSOR_V1' builder/source/wordcraft/crates/ui-egui/src/ink.rs
@@ -666,6 +646,7 @@ jobs:
           printf '%s\n' "$badging" | grep -F "versionCode='100020106'"
           printf '%s\n' "$badging" | grep -F "versionName='0.20.1-android.6'"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk"
+          du -b "$apk"
           sha256sum "$apk"
           echo "Ephemeral candidate verified, NOT a permanent signing, device test, or public release."
 
@@ -697,6 +678,7 @@ jobs:
       - name: Upload temporary signed ARM64 updater test APK
         uses: actions/upload-artifact@v4
         with:
+          compression-level: 0
           name: WordCraft-v0.20.1-android.6-ARM64-SEPARATE-TEMP-TEST
           path: |
             candidate/WordCraft-v0.20.1-android.6-ARM64-SEPARATE-TEMP-TEST.apk

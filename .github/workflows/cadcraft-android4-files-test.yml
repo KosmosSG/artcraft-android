@@ -1,4 +1,4 @@
-name: CADCraft v0.21.0 Android.4 file and Escape isolated ARM64 test
+name: CADCraft v0.21.0 Android.5 DWG worker and Save As isolated ARM64 test
 on:
   push:
     branches:
@@ -7,11 +7,12 @@ on:
       - '.github/workflows/cadcraft-android4-files-test.yml'
       - 'tools/cadcraft_android_patch.py'
       - 'tools/cadcraft_android4_files.py'
+      - 'tools/cadcraft_android5_dwg.py'
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: cadcraft-v0210-android4-files-test
+  group: cadcraft-v0210-android5-dwg-test
   cancel-in-progress: false
 jobs:
   build-arm64-test:
@@ -77,26 +78,29 @@ jobs:
               s = p.read_text()
               assert s.count(old) == count, (path, old, s.count(old))
               p.write_text(s.replace(old, new))
-          exact("tools/cadcraft_android_patch.py", "com.artcraft.cadcraft.candidatev0210a1", "com.artcraft.cadcraft.candidatev0210a5", 1)
-          exact("tools/cadcraft_android_patch.py", "0.21.0-android.1", "0.21.0-android.4", 2)
-          exact("tools/cadcraft_android_updater_bridge.rs", "Java_com_artcraft_cadcraft_candidatev0210a1_CadCraftActivity_", "Java_com_artcraft_cadcraft_candidatev0210a5_CadCraftActivity_", 2)
+          exact("tools/cadcraft_android_patch.py", "com.artcraft.cadcraft.candidatev0210a1", "com.artcraft.cadcraft.candidatev0210a6", 1)
+          exact("tools/cadcraft_android_patch.py", "0.21.0-android.1", "0.21.0-android.5", 2)
+          exact("tools/cadcraft_android_updater_bridge.rs", "Java_com_artcraft_cadcraft_candidatev0210a1_CadCraftActivity_", "Java_com_artcraft_cadcraft_candidatev0210a6_CadCraftActivity_", 2)
           PY
           python3 -m py_compile tools/cadcraft_android_patch.py tools/cadcraft_icon_fix.py
           python3 tools/cadcraft_android_patch.py --source reference/source/cadcraft --reference reference
           python3 -m py_compile tools/cadcraft_android4_files.py
           python3 tools/cadcraft_android4_files.py --reference reference
+          python3 -m py_compile tools/cadcraft_android5_dwg.py
+          python3 tools/cadcraft_android5_dwg.py --source reference/source/cadcraft --reference reference
           grep -Fq CADCRAFT_FORMAT_SELECTOR reference/templates/android/SafActivity.java
           grep -Fq CADCRAFT_ESCAPE_HANDLED reference/vendor/android-activity/src/native_activity/mod.rs
           grep -Fq 'image/vnd.dwg' reference/lib/file_associations.py
           grep -Fq 'CADCRAFT_SHELL_UPDATER_V2' reference/lib/build-common.sh
+          grep -Fq 'cadcraft-dwg-worker' reference/lib/build-common.sh
           grep -Fq 'cadCheckUpdates' reference/templates/android/SafActivity.java
           grep -Fq 'Checking for CADCraft updates' reference/templates/android/UpdateCheck.java
           grep -Fq 'moveTaskToBack(true)' reference/templates/android/SafActivity.java
           grep -Fq 'registerOnBackInvokedCallback' reference/templates/android/SafActivity.java
           grep -Fq 'enableOnBackInvokedCallback' reference/lib/android_project.py
-          grep -Fq 'APP_VERSION="0.21.0-android.4"' reference/lib/build-common.sh
-          grep -Fq 'Java_com_artcraft_cadcraft_candidatev0210a5_CadCraftActivity_cadWheelButtonNative' reference/source/cadcraft/crates/cadcraft-android-updater-bridge/src/lib.rs
-          grep -Fq 'Java_com_artcraft_cadcraft_candidatev0210a5_CadCraftActivity_cadStylusHoverNative' reference/source/cadcraft/crates/cadcraft-android-updater-bridge/src/lib.rs
+          grep -Fq 'APP_VERSION="0.21.0-android.5"' reference/lib/build-common.sh
+          grep -Fq 'Java_com_artcraft_cadcraft_candidatev0210a6_CadCraftActivity_cadWheelButtonNative' reference/source/cadcraft/crates/cadcraft-android-updater-bridge/src/lib.rs
+          grep -Fq 'Java_com_artcraft_cadcraft_candidatev0210a6_CadCraftActivity_cadStylusHoverNative' reference/source/cadcraft/crates/cadcraft-android-updater-bridge/src/lib.rs
           grep -Fq 'cad_stylus_metadata_authorize' reference/vendor/android-activity/src/lib.rs
           grep -Fq 'Pair Stylus Button' reference/source/cadcraft/crates/ui-egui/src/cadcraft_android_wheel.rs
           grep -Fq 'crate::framework::escape_pressed(ui.ctx())' reference/source/cadcraft/crates/ui-egui/src/closing.rs
@@ -135,36 +139,42 @@ jobs:
           PY
           grep -Fq 'CADCRAFT_V0210_IME_RETIREMENT' reference/vendor/egui-winit/src/lib.rs
 
+      - name: Validate upstream DWG worker round-trip on runner (host backend)
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cargo test --manifest-path reference/source/cadcraft/Cargo.toml -p cadcraft-cli --test dwg_worker -- --nocapture
+
       - name: Compile optimized isolated ARM64 candidate (no production signer)
         shell: bash
         run: |
           set -Eeuo pipefail
           test ! -e reference/keys/artcraft-builder.jks
           bash reference/build.sh -cadcraft -tag=v0.21.0 --noupdate \
-            -appname=CADCraft -packagename=com.artcraft.cadcraft.candidatev0210a5 \
+            -appname=CADCraft -packagename=com.artcraft.cadcraft.candidatev0210a6 \
             -appicon="$GITHUB_WORKSPACE/reference/assets/cadcraft/cc-icon-1024.png"
           mkdir -p dist
           src="$(find reference/output -maxdepth 1 -name 'cadcraft-*.apk' -type f -print -quit)"
           test -s "$src"
-          cp "$src" dist/CADCraft-v0.21.0-android.4-ARM64-TEST.apk
+          cp "$src" dist/CADCraft-v0.21.0-android.5-ARM64-TEST.apk
 
       - name: Verify candidate package, version, ABI, JNI and signature
         shell: bash
         run: |
           set -Eeuo pipefail
-          apk="dist/CADCraft-v0.21.0-android.4-ARM64-TEST.apk"
+          apk="dist/CADCraft-v0.21.0-android.5-ARM64-TEST.apk"
           unzip -t "$apk" | tail -1
           aapt dump badging "$apk" | tee dist/apk-badging.txt
-          grep -Fq "package: name='com.artcraft.cadcraft.candidatev0210a5'" dist/apk-badging.txt
-          grep -Fq "versionName='0.21.0-android.4'" dist/apk-badging.txt
+          grep -Fq "package: name='com.artcraft.cadcraft.candidatev0210a6'" dist/apk-badging.txt
+          grep -Fq "versionName='0.21.0-android.5'" dist/apk-badging.txt
           grep -Fxq "native-code: 'arm64-v8a'" dist/apk-badging.txt
           apksigner verify --verbose --print-certs "$apk" | tee dist/apk-signing.txt
           grep -Fq 'Verified using v2 scheme (APK Signature Scheme v2): true' dist/apk-signing.txt
           mkdir -p "$RUNNER_TEMP/cadcraft-native"
           unzip -p "$apk" lib/arm64-v8a/libcadcraft_android.so > "$RUNNER_TEMP/cadcraft-native/libcadcraft_android.so"
           readelf -Ws "$RUNNER_TEMP/cadcraft-native/libcadcraft_android.so" > "$RUNNER_TEMP/cadcraft-native/symbols"
-          grep -F 'Java_com_artcraft_cadcraft_candidatev0210a5_CadCraftActivity_cadWheelButtonNative' "$RUNNER_TEMP/cadcraft-native/symbols"
-          grep -F 'Java_com_artcraft_cadcraft_candidatev0210a5_CadCraftActivity_cadStylusHoverNative' "$RUNNER_TEMP/cadcraft-native/symbols"
+          grep -F 'Java_com_artcraft_cadcraft_candidatev0210a6_CadCraftActivity_cadWheelButtonNative' "$RUNNER_TEMP/cadcraft-native/symbols"
+          grep -F 'Java_com_artcraft_cadcraft_candidatev0210a6_CadCraftActivity_cadStylusHoverNative' "$RUNNER_TEMP/cadcraft-native/symbols"
           : > "$RUNNER_TEMP/cadcraft-native/dex-strings"
           while read -r dex; do
             unzip -p "$apk" "$dex" > "$RUNNER_TEMP/cadcraft-native/current.dex"
@@ -174,15 +184,16 @@ jobs:
             grep -Fq "$symbol" "$RUNNER_TEMP/cadcraft-native/dex-strings"
           done
           aapt dump xmltree "$apk" AndroidManifest.xml > dist/manifest.txt
+          unzip -Z1 "$apk" | grep -Fxq 'assets/cadcraft-dwg-worker'
           grep -Fq 'image/vnd.dwg' dist/manifest.txt
           grep -Fq 'image/vnd.dxf' dist/manifest.txt
           grep -Fq 'android.intent.action.VIEW' dist/manifest.txt
-          (cd dist && sha256sum CADCraft-v0.21.0-android.4-ARM64-TEST.apk > SHA256SUMS.txt)
+          (cd dist && sha256sum CADCraft-v0.21.0-android.5-ARM64-TEST.apk > SHA256SUMS.txt)
 
       - name: Upload test APK only
         uses: actions/upload-artifact@v4
         with:
-          name: CADCraft-v0.21.0-android.4-ARM64-TEST
+          name: CADCraft-v0.21.0-android.5-ARM64-TEST
           path: dist/
           if-no-files-found: error
           retention-days: 14

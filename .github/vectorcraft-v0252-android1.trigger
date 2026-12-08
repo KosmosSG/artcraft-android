@@ -1,1 +1,1 @@
-2026-12-08: build 13 diagnostic retry of build 12; final ARM64 Rust preflight and runner resource diagnostics; preserve all six device fixes and all test/release gates.
+2026-12-08: build 14 splits compiled behavioural gates and final Android ARM64 preflight into independent jobs; protected test APK depends on both; reuse pinned dependency caches and upload independent diagnostics; retain six owner device corrections.

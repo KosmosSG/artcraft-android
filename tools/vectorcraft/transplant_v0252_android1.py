@@ -517,7 +517,9 @@ def save_format_selector(root):
     host = root / "adapters/vectorcraft/src/lib.rs"
     rust = host.read_text()
     start = rust.index("    fn request_save(&self,")
-    end = rust.index("    fn poll_result(&self,", start)
+    # Match the actual no-argument poll method; the previous comma was invalid.
+    end = rust.index("    fn poll_result(&self)", start)
+    assert rust[start:end].rstrip().endswith("}"), "Save bridge boundary changed"
     bridge = rust[start:end]
     assert bridge.count('jni_str!("vcRequestSave")') == 1
     bridge = bridge.replace("fn request_save(", "fn request_save_formats(", 1).replace(

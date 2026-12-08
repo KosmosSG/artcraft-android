@@ -131,13 +131,17 @@ jobs:
       with:
         distribution: temurin
         java-version: '21'
-    - name: Cache Gradle dependencies and wrapper distributions
-      uses: actions/cache@v4
+    - name: Restore Gradle dependencies and wrapper distributions
+      id: gradle-cache
+      uses: actions/cache/restore@v4
       with:
         path: |
           ~/.gradle/caches/modules-2
           ~/.gradle/wrapper/dists
-        key: ${{ runner.os }}-filmcraft-gradle-agp8.7.3-builder-ac54d62-v1
+        key: ${{ runner.os }}-filmcraft-gradle-agp8.7.3-builder-ac54d62-v2-${{ github.run_id }}
+        restore-keys: |
+          ${{ runner.os }}-filmcraft-gradle-agp8.7.3-builder-ac54d62-v2-
+          ${{ runner.os }}-filmcraft-gradle-agp8.7.3-builder-ac54d62-v1
     - name: Validate bounded Gradle rate-limit retry
       run: python3 suite/tools/filmcraft/test_v0210_gradle_retry.py
     - name: Set up Rust 1.95 and ARM64 target
@@ -280,6 +284,15 @@ jobs:
         printf 'FilmCraft Android.6 APK bytes: '
         stat -c %s output/filmcraft-0.21.0-android.6-test.apk
         echo "FilmCraft Android.6 APK size: $(stat -c %s output/filmcraft-0.21.0-android.6-test.apk) bytes (strip=symbols, thin LTO)" >> "$GITHUB_STEP_SUMMARY"
+    - name: Save successful Gradle dependencies before later APK gates
+      uses: actions/cache/save@v4
+      continue-on-error: true
+      if: steps.gradle-cache.outputs.cache-hit != 'true'
+      with:
+        path: |
+          ~/.gradle/caches/modules-2
+          ~/.gradle/wrapper/dists
+        key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
     - name: Verify compiled APK artwork and retain candidate evidence
       shell: bash
       run: |

@@ -45,6 +45,14 @@ def patch_text(source: str) -> str:
         "            // straight out of the APK instead of extracting and re-compressing.",
         "            // Compress native libraries for this APK; Android extracts them at install.\n"
         "            // Verify the extracted ELF bytes against cargo-ndk output before handoff.", 1)
+    # Gradle can select the other canonical Maven Central HTTPS endpoint
+    # only on the final bounded network attempt. Google/Plugin Portal stay pinned.
+    central = "        mavenCentral()"
+    if updated.count(central) != 2:
+        raise ValueError("STOP: Maven Central repository anchors drifted")
+    updated = updated.replace(central,
+        '        maven {{ url = uri(System.getenv("FILMCRAFT_CENTRAL_ALTERNATE") == "1" ? '
+        '"https://repo1.maven.org/maven2/" : "https://repo.maven.apache.org/maven2/") }}')
     compile(updated, "android_project.py", "exec")
     return updated
 

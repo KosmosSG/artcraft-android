@@ -24,7 +24,9 @@ n=$(cat "$ROOT/count" 2>/dev/null || echo 0)
 n=$((n+1))
 echo "$n" > "$ROOT/count"
 outcome=$(sed -n "${n}p" "$ROOT/outcomes")
+printf '%s|%s\\n' "$*" "$FILMCRAFT_CENTRAL_ALTERNATE" >> "$ROOT/modes"
 case "$outcome" in
+miss) echo 'No cached version available for offline mode'; exit 1;;
 429) echo 'Received status code 429 from server: Too Many Requests'; exit 1;;
 compile) echo 'error: cannot find symbol'; exit 1;;
 mixed) echo 'Received status code 429'; echo 'error: cannot find symbol'; exit 1;;
@@ -39,16 +41,29 @@ esac
             result = subprocess.run(["bash", "-c", shell], env=env, capture_output=True, text=True, timeout=15)
             self.assertEqual(result.returncode, code, result.stdout + result.stderr)
             self.assertEqual(int((p / "count").read_text()), expected)
+            modes = (p / "modes").read_text().splitlines()
+            self.assertIn("--offline", modes[0])
+            self.assertTrue(modes[0].endswith("|0"))
+            for mode in modes[1:]:
+                self.assertNotIn("--offline", mode)
+            if expected == 4:
+                self.assertTrue(modes[-1].endswith("|1"))
+            else:
+                self.assertTrue(all(m.endswith("|0") for m in modes))
+    def test_offline_success(self):
+        self.run_case(["ok"], 1, 0)
+    def test_online_cache_miss(self):
+        self.run_case(["miss", "ok"], 2, 0)
     def test_retry(self):
-        self.run_case(["429", "429", "ok"], 3, 0)
+        self.run_case(["miss", "429", "429", "ok"], 4, 0)
     def test_limit(self):
-        self.run_case(["429", "429", "429"], 3, 1)
+        self.run_case(["miss", "429", "429", "429"], 4, 1)
     def test_no_retry_compilation(self):
         self.run_case(["compile"], 1, 1)
     def test_no_retry_mixed(self):
-        self.run_case(["mixed"], 1, 1)
+        self.run_case(["miss", "mixed"], 2, 1)
     def test_no_stale_error(self):
-        self.run_case(["429", "compile"], 2, 1)
+        self.run_case(["miss", "429", "compile"], 3, 1)
 
 if __name__ == "__main__":
     unittest.main()

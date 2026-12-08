@@ -32,7 +32,10 @@ module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 fixture = 'def generate(app, version):\n    code = version_code(version)\n    app_attrs = []\n    lines = []\n    lines.append(f\'    <application {" ".join(app_attrs)}>\')\n'
 fixture += 'def gradle():\n    return """\n            useLegacyPackaging = false\n"""\n'
+fixture += 'def settings():\n    return """\n        mavenCentral()\n        mavenCentral()\n"""\n'
 updated = module.patch_text(fixture)
+assert updated.count("https://repo1.maven.org/maven2/") == 2
+assert updated.count("https://repo.maven.apache.org/maven2/") == 2
 assert updated.count("useLegacyPackaging = true") == 1
 assert "useLegacyPackaging = false" not in updated
 try:

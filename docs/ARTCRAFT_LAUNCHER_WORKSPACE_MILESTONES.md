@@ -17,3 +17,9 @@ Implement explicit batch selection and confirmation, deduplicated bounded sequen
 
 ## Preflight
 Use docs/ARTCRAFT_RELEASE_GOLDEN_RULES.md and tools/golden_pretest_gate.py. All ten gates must have real commit- and artifact-bound evidence; hardware measurements must be marked device pending. No APK has been built or validated by this commit. No signing keys, tags, or production releases changed. This is an isolated preliminary source change; not a release.
+
+## Follow-up implementation
+- Previous Claude review log reported billing_error; no actual review findings returned. Shared review workflow left unchanged.
+- Android install jobs now snapshot the selected release, deduplicate by app ID until installer completion, display queued state, and honor queued cancellation before download. Completed APKs remain available for explicit installation retry.
+- Java bridge preflights archive package, installed current signer set and non-decreasing versionCode; Android still enforces cryptographic signature on install. Pending permission requests require explicit retry and cannot automatically resume orphaned bridge installs. Fresh-install certificate pinning, official app-specific feed, callback timeout/session recovery, durable queue recovery and batch UI remain blockers. Self-update now requires a well-formed SHA-256 digest on download.
+- These changes are source-level only, not compiled or device verified. No candidate APK is authorized yet.

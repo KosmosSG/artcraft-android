@@ -40,7 +40,7 @@ const INSTALL_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 enum Job {
     Detect,
     Check { force: bool },
-    Install(String),
+    Install { app: String, release: Box<Release>, stop: Arc<Stop> },
     Uninstall(String),
 }
 
@@ -69,7 +69,7 @@ struct Shared {
     /// The per-app release the install command uses, as last shown to the UI.
     latest: Mutex<HashMap<String, Release>>,
     installed: Mutex<HashMap<String, Installed>>,
-    /// Pause/cancel flags of the running download, per app.
+    /// Pause/cancel flags for queued or running installs, per app. Entries also deduplicate jobs.
     stops: Mutex<HashMap<String, Arc<Stop>>>,
     files_dir: PathBuf,
     /// Posts Android notifications (download progress, available updates).
@@ -235,7 +235,24 @@ impl Backend for AndroidBackend {
                 let _ = self.jobs.send(Job::Detect);
             }
             Command::Install { app } => {
-                let _ = self.jobs.send(Job::Install(app));
+                // Freeze the release selected by the UI; a later release check cannot silently
+                // change an already authorized download. At most one queued/running job per app.
+                let release = self.shared.latest.lock().unwrap_or_else(PoisonError::into_inner).get(&app).cloned();
+                let Some(release) = release else {
+                    self.shared.emit(Event::JobFinished { app, result: Err("No Android release is available. Check for updates first.".into()) });
+                    return;
+                };
+                let mut stops = self.shared.stops.lock().unwrap_or_else(PoisonError::into_inner);
+                if stops.contains_key(&app) {
+                    return;
+                }
+                let stop = Arc::new(Stop::default());
+                stops.insert(app.clone(), stop.clone());
+                self.shared.emit(Event::Progress { app: app.clone(), phase: JobPhase::Waiting });
+                if self.jobs.send(Job::Install { app: app.clone(), release: Box::new(release), stop }).is_err() {
+                    stops.remove(&app);
+                    self.shared.emit(Event::JobFinished { app, result: Err("The download worker is unavailable. Restart the launcher and try again.".into()) });
+                }
             }
             Command::Uninstall { app } => {
                 let _ = self.jobs.send(Job::Uninstall(app));
@@ -354,7 +371,10 @@ fn worker_main(shared: Arc<Shared>, bridge: Bridge, http: Option<Http>, files_di
                     log::info!("Worker: processing CheckForUpdates force={}", force);
                     check_for_updates(&shared, http.as_ref(), &paths, force);
                 }
-                Job::Install(app) => install(&shared, &bridge, http.as_ref(), &app),
+                Job::Install { app, release, stop } => {
+                    install(&shared, &bridge, http.as_ref(), &app, &release, &stop);
+                    shared.stops.lock().unwrap_or_else(PoisonError::into_inner).remove(&app);
+                }
                 Job::Uninstall(app) => uninstall(shared.clone(), &bridge, &app),
             }
         }
@@ -724,16 +744,15 @@ fn publish(shared: &Shared, answer: Answer, repo: &str) {
 }
 
 /// Downloads and installs (or updates) one app's latest APK.
-fn install(shared: &Shared, bridge: &Bridge, http: Option<&Http>, app_id: &str) {
+fn install(shared: &Shared, bridge: &Bridge, http: Option<&Http>, app_id: &str, release: &Release, stop: &Stop) {
     let Some(app) = catalog::app_by_id(app_id) else {
         shared.emit(Event::JobFinished { app: app_id.to_string(), result: Err("this app isn't part of the Android suite".into()) });
         return;
     };
     let app_name = app.name;
-    let release = shared.latest.lock().unwrap_or_else(PoisonError::into_inner).get(app_id).cloned();
-    let version_label = release.as_ref().map_or_else(|| "the latest version".to_string(), Release::version_label);
+    let version_label = release.version_label();
     let notify_id = format!("download-{app_id}");
-    let Some(asset) = release.and_then(|release| release.assets.first().cloned()) else {
+    let Some(asset) = release.assets.first() else {
         shared.emit(Event::JobFinished { app: app_id.to_string(), result: Err(format!("{app_name} has no Android build yet.")) });
         return;
     };
@@ -743,7 +762,7 @@ fn install(shared: &Shared, bridge: &Bridge, http: Option<&Http>, app_id: &str) 
     };
     // GitHub publishes a SHA-256 digest for every release asset; without one there is nothing to
     // verify the download against, so it isn't installed.
-    let Some(sha256) = asset.sha256.as_deref().filter(|hash| !hash.is_empty()) else {
+    let Some(sha256) = asset.sha256.as_deref().filter(|hash| hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())) else {
         shared.emit(Event::JobFinished {
             app: app_id.to_string(),
             result: Err("the release doesn't publish a checksum for this build, so it wasn't installed".into()),
@@ -751,9 +770,16 @@ fn install(shared: &Shared, bridge: &Bridge, http: Option<&Http>, app_id: &str) 
         return;
     };
 
-    let dest = AndroidBackend::download_path(&shared.files_dir, &asset);
-    let stop = Arc::new(Stop::default());
-    shared.stops.lock().unwrap_or_else(PoisonError::into_inner).insert(app_id.to_string(), stop.clone());
+    let dest = AndroidBackend::download_path(&shared.files_dir, asset);
+    // Cancellation while queued is honored before touching the network or the installer.
+    if let Err(why) = stop.check() {
+        if why == CANCELLED {
+            http::discard(&dest, asset.size);
+            shared.emit(Event::Paused { app: app_id.to_string(), download: None });
+        }
+        shared.emit(Event::JobFinished { app: app_id.to_string(), result: Err(why) });
+        return;
+    }
     let done = http::partial_bytes(&dest, asset.size).unwrap_or(0);
     shared.emit(Event::Progress { app: app_id.to_string(), phase: JobPhase::Downloading { done, total: asset.size } });
     bridge.notify(
@@ -789,9 +815,8 @@ fn install(shared: &Shared, bridge: &Bridge, http: Option<&Http>, app_id: &str) 
                 );
             }
         };
-        http.download(&asset.url, &dest, asset.size, sha256, &stop, &mut report)
+        http.download(&asset.url, &dest, asset.size, sha256, stop, &mut report).and_then(|()| stop.check())
     };
-    shared.stops.lock().unwrap_or_else(PoisonError::into_inner).remove(app_id);
 
     match result {
         Ok(()) => {
@@ -810,16 +835,21 @@ fn install(shared: &Shared, bridge: &Bridge, http: Option<&Http>, app_id: &str) 
             match outcome {
                 Ok(()) => {
                     let _ = std::fs::remove_file(&dest);
+                    shared.emit(Event::ReadyToInstall { app: app_id.to_string(), ready: false });
+                    shared.emit(Event::Paused { app: app_id.to_string(), download: None });
                     shared.redetect.store(true, Ordering::SeqCst);
                     bridge.notify(&notify_id, &format!("{app_name} is installed"), &format!("Version {version_label}"), "downloads", None, false);
                     shared.emit(Event::JobFinished { app: app_id.to_string(), result: Ok(format!("{app_name} is installed.")) });
                 }
                 Err(why) if why == INSTALL_CANCELLED => {
                     // The user dismissed the system prompt: the downloaded APK stays for next time.
+                    shared.emit(Event::ReadyToInstall { app: app_id.to_string(), ready: true });
                     bridge.cancel_notification(&notify_id);
                     shared.emit(Event::JobFinished { app: app_id.to_string(), result: Err(INSTALL_CANCELLED.into()) });
                 }
                 Err(why) => {
+                    // Keep the verified file for an explicit retry; never retry the installer automatically.
+                    shared.emit(Event::ReadyToInstall { app: app_id.to_string(), ready: true });
                     bridge.notify(&notify_id, &format!("Couldn't install {app_name}"), &why, "downloads", None, false);
                     shared.emit(Event::JobFinished { app: app_id.to_string(), result: Err(why) });
                 }

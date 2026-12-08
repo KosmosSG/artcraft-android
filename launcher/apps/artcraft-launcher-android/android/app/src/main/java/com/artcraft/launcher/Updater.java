@@ -9,6 +9,8 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInstaller;
+import android.content.pm.PackageInfo;
+import android.content.pm.Signature;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
@@ -255,14 +257,21 @@ final class Updater {
     /**
      * Installs a downloaded APK and answers the bridge request {@code bridgeId} when the system
      * installer reports its final status. Without the "install unknown apps" permission the
-     * answer says so at once, and the install starts by itself once the user grants it.
+     * answer says so at once; the user explicitly retries after granting permission.
      */
     void installApkFile(String packageName, String apkPath, long bridgeId) {
+        if (pendingBridgeId != -1) {
+            writeBridgeAnswer(bridgeId, false, "Another Android installation is awaiting confirmation. Try again after it finishes.");
+            return;
+        }
         pendingApk = apkPath;
         pendingPkg = packageName;
         pendingBridgeId = bridgeId;
         if (!activity.getPackageManager().canRequestPackageInstalls()) {
-            toast("Allow ArtCraft Launcher to install apps, then come back to finish.");
+            toast("Allow ArtCraft Launcher to install apps, then return and retry.");
+            // The Rust worker has been released; do not launch an orphaned install on resume.
+            pendingApk = null;
+            pendingPkg = null;
             answerBridge(false, "permission");
             activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                     Uri.parse("package:" + activity.getPackageName())));
@@ -281,9 +290,11 @@ final class Updater {
             answerBridge(false, "the downloaded file is gone");
             return;
         }
+        registerAppReceiver();
         net.execute(() -> {
             try {
                 File apk = new File(apkPath);
+                verifyArchiveIdentity(apk, packageName);
                 PackageInstaller installer = activity.getPackageManager().getPackageInstaller();
                 PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
                 params.setAppPackageName(packageName);
@@ -296,16 +307,57 @@ final class Updater {
                         }
                         session.fsync(out);
                     }
-                    main.post(this::registerAppReceiver);
                     Intent status = new Intent(APP_INSTALL_ACTION).setPackage(activity.getPackageName());
                     int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
                     session.commit(PendingIntent.getBroadcast(activity, id, status, flags).getIntentSender());
                 }
             } catch (Exception e) {
                 Log.w(TAG, "app install " + packageName, e);
-                main.post(() -> answerBridge(false, "failed: " + e.getMessage()));
+                main.post(() -> answerBridge(false, "signature_mismatch".equals(e.getMessage()) ? "signature_mismatch" : "failed: " + e.getMessage()));
             }
         });
+    }
+
+    /**
+     * Preflight package identity and existing signer continuity. Android's system installer still
+     * verifies the actual APK signature at commit. Fresh-install publisher pinning is separate.
+     */
+    private void verifyArchiveIdentity(File apk, String expectedPackage) throws IOException {
+        PackageManager pm = activity.getPackageManager();
+        int flags = Build.VERSION.SDK_INT >= 28
+                ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
+        PackageInfo archive = pm.getPackageArchiveInfo(apk.getAbsolutePath(), flags);
+        if (archive == null || !expectedPackage.equals(archive.packageName)) {
+            throw new IOException("APK package identity does not match the selected app.");
+        }
+        Signature[] candidate = currentSigners(archive);
+        if (candidate == null || candidate.length == 0) {
+            throw new IOException("APK signing certificate is missing.");
+        }
+        PackageInfo installed;
+        try {
+            installed = pm.getPackageInfo(expectedPackage, flags);
+        } catch (PackageManager.NameNotFoundException absent) {
+            return; // Fresh-install publisher trust requires the separate catalogue policy.
+        }
+        Signature[] existing = currentSigners(installed);
+        if (existing == null || existing.length == 0
+                || !new java.util.HashSet<>(java.util.Arrays.asList(existing))
+                    .equals(new java.util.HashSet<>(java.util.Arrays.asList(candidate)))) {
+            throw new IOException("signature_mismatch");
+        }
+        long installedVersion = Build.VERSION.SDK_INT >= 28 ? installed.getLongVersionCode() : installed.versionCode;
+        long candidateVersion = Build.VERSION.SDK_INT >= 28 ? archive.getLongVersionCode() : archive.versionCode;
+        if (candidateVersion < installedVersion) {
+            throw new IOException("APK versionCode is older than the installed app.");
+        }
+    }
+
+    private static Signature[] currentSigners(PackageInfo info) {
+        if (Build.VERSION.SDK_INT >= 28) {
+            return info.signingInfo == null ? null : info.signingInfo.getApkContentsSigners();
+        }
+        return info.signatures;
     }
 
     private void registerAppReceiver() {
@@ -361,6 +413,10 @@ final class Updater {
         if (id == -1) {
             return;
         }
+        writeBridgeAnswer(id, success, error);
+    }
+
+    private void writeBridgeAnswer(long id, boolean success, String error) {
         try {
             JSONObject a = new JSONObject().put("id", id).put("success", success);
             if (error != null) {
@@ -552,7 +608,10 @@ final class Updater {
                 if (r.apkSize > 0 && done != r.apkSize) {
                     throw new IOException("the download was incomplete");
                 }
-                if (r.expectedSha256 != null && !r.expectedSha256.trim().isEmpty()) {
+                if (r.expectedSha256 == null || !r.expectedSha256.matches("(?i)[0-9a-f]{64}")) {
+                    throw new SecurityException("The launcher release does not provide a valid SHA-256 checksum.");
+                }
+                {
                     String actualSha256 = bytesToHex(md.digest());
                     if (!actualSha256.equalsIgnoreCase(r.expectedSha256.trim())) {
                         throw new SecurityException("SHA-256 mismatch for launcher update: expected " + r.expectedSha256 + ", got " + actualSha256);
@@ -638,7 +697,7 @@ final class Updater {
                     Log.w(TAG, "install: " + status + " " + msg);
                     if (status != PackageInstaller.STATUS_FAILURE_ABORTED) {
                         Toast.makeText(context, status == PackageInstaller.STATUS_FAILURE_CONFLICT || status == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE
-                                ? "The update is signed with a different key: uninstall and install by hand."
+                                ? "The update is incompatible with the installed app. Existing data is preserved. Obtain an update signed with the original certificate."
                                 : "Install failed" + (msg == null ? "." : ": " + msg), Toast.LENGTH_LONG).show();
                     }
                 }

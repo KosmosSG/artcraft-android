@@ -511,6 +511,102 @@ fn vc_menu_touch(ctx: &egui::Context, raw: &mut egui::RawInput) {
     print("PASS: Vc icon inset, navigation gestures, native pen route, touch menu and DCS hints staged")
 
 
+
+def save_format_selector(root):
+    """Keep the original SAF picker and add a native pre-picker for document formats."""
+    host = root / "adapters/vectorcraft/src/lib.rs"
+    rust = host.read_text()
+    start = rust.index("    fn request_save(&self,")
+    end = rust.index("    fn poll_result(&self,", start)
+    bridge = rust[start:end]
+    assert bridge.count('jni_str!("vcRequestSave")') == 1
+    bridge = bridge.replace("fn request_save(", "fn request_save_formats(", 1).replace(
+        'jni_str!("vcRequestSave")', 'jni_str!("vcRequestSaveFormats")', 1)
+    host.write_text(rust[:end] + bridge + rust[end:])
+    activity = root / "adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java"
+    java = activity.read_text()
+    anchor = "    public void vcRequestSave(long id, String suggestedName, String mime) {"
+    java = once(java, anchor, r'''    private final Map<Long, String> vcSelectedSaveExtensions = new HashMap<>();
+
+    /** A format is chosen before ACTION_CREATE_DOCUMENT fixes its MIME type. */
+    public void vcRequestSaveFormats(long id, String suggestedName, String choices) {
+        runOnUiThread(() -> {
+            try {
+                String[] rows = choices.split("\n");
+                String[] extensions = new String[rows.length];
+                String[] labels = new String[rows.length];
+                if (rows.length < 2) throw new IllegalArgumentException("No save formats");
+                for (int i = 0; i < rows.length; i++) {
+                    String[] parts = rows[i].split("\t", 2);
+                    if (parts.length != 2 || !parts[0].matches("[A-Za-z0-9]+")) {
+                        throw new IllegalArgumentException("Invalid save format");
+                    }
+                    extensions[i] = parts[0];
+                    labels[i] = parts[1] + " (." + parts[0] + ")";
+                }
+                final int[] selected = {0};
+                String original = safeName(suggestedName == null ? "Untitled" : suggestedName);
+                int dot = original.lastIndexOf('.');
+                String stem = dot > 0 ? original.substring(0, dot) : original;
+                new android.app.AlertDialog.Builder(this)
+                        .setTitle("Save as format")
+                        .setSingleChoiceItems(labels, 0, (dialog, which) -> selected[0] = which)
+                        .setNegativeButton("Cancel", (dialog, which) -> enqueueCancel(id, "save"))
+                        .setOnCancelListener(dialog -> enqueueCancel(id, "save"))
+                        .setPositiveButton("Continue", (dialog, which) -> {
+                            String extension = extensions[selected[0]];
+                            String name = stem + "." + extension;
+                            vcSelectedSaveExtensions.put(id, extension);
+                            vcRequestSave(id, name, mimeFor(name));
+                        })
+                        .show();
+            } catch (Exception e) {
+                enqueueError(id, "save", e.toString());
+            }
+        });
+    }
+
+''' + anchor)
+    # Clear selection on every terminal outcome. Do not silently rename a
+    # provider's path: the exact staged name is the URI mapping key.
+    java = once(java, '''            } catch (Exception e) {
+                enqueueError(id, "save", e.toString());
+            }
+        });
+    }
+
+    @Override
+    protected void onActivityResult''', '''            } catch (Exception e) {
+                vcSelectedSaveExtensions.remove(id);
+                suggestedNames.remove(id);
+                requestIds.remove(REQ_SAVE);
+                enqueueError(id, "save", e.toString());
+            }
+        });
+    }
+
+    @Override
+    protected void onActivityResult''')
+    java = once(java, '        final long id = boxedId;', '''        final long id = boxedId;
+        final String selectedExtension = vcSelectedSaveExtensions.remove(id);''')
+    java = once(java, '''                File stage = newStageFile(name, uri);
+                rememberUri(stage, uri);
+                enqueuePaths(id, "save",''', '''                if (selectedExtension != null &&
+                        !name.toLowerCase(Locale.ROOT).endsWith("." + selectedExtension.toLowerCase(Locale.ROOT))) {
+                    throw new IllegalArgumentException("Use the selected ." + selectedExtension
+                            + " extension in the Android save picker. No document bytes were written.");
+                }
+                File stage = newStageFile(name, uri);
+                rememberUri(stage, uri);
+                enqueuePaths(id, "save",''')
+    java = once(java, '        if (lower.endsWith(".pdf")) return "application/pdf";',
+                '''        if (lower.endsWith(".pdf")) return "application/pdf";
+        if (lower.endsWith(".ai") || lower.endsWith(".ait")) return "application/pdf";
+        if (lower.endsWith(".eps")) return "application/postscript";''')
+    activity.write_text(java)
+    print("PASS: native Save As format selection staged before Android SAF, with exact URI path validation")
+
+
 def main(root, baseline):
     host(root)
     ui(root, baseline)
@@ -522,6 +618,7 @@ def main(root, baseline):
     back_to_background(root)
     stylus_wheel(root, baseline)
     device_regressions(root)
+    save_format_selector(root)
     print("PASS: combined protected-baseline transplant source stage")
 
 if __name__ == "__main__":

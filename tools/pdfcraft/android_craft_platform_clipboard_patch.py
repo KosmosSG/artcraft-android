@@ -173,3 +173,31 @@ elif canvas.count(old_canvas_wheel) == 1:
 else:
     raise SystemExit("Pinned canvas wheel dispatch changed; review menu isolation")
 print("PASS: PDFCraft Android menu-open canvas wheel/pinch and momentum isolation")
+
+# PDFCraft save prompt: explicit Android D/C/S mnemonics and visible buttons.
+# Keep the shared framework's modal ownership and close guard intact.
+def guarded_replace(text, before, after):
+    if after in text:
+        if text.count(after) != 1:
+            raise SystemExit("Duplicate PDFCraft DCS patch")
+        return text
+    if text.count(before) != 1:
+        raise SystemExit("Pinned DCS dialog anchor changed: " + before[:80])
+    return text.replace(before, after, 1)
+
+footer_path = src / "crates/ui-panels/src/sections/footer.rs"
+unsaved_path = src / "crates/ui-panels/src/dialog/unsaved.rs"
+footer = footer_path.read_text()
+for before, after in [
+    ("    stays_open: bool,\n}", "    stays_open: bool,\n    android_dcs: bool,\n}"),
+    ("disabled_reason: None, tooltip: None, stays_open: false }", "disabled_reason: None, tooltip: None, stays_open: false, android_dcs: false }"),
+    ("    /// A modified chord that presses the button while its dialog is the top modal", "    // PDFCRAFT_ANDROID_DCS: explicit, always-visible keyboard hints.\n    #[cfg(target_os = \"android\")]\n    pub(crate) fn android_dcs(mut self, letter: char) -> Self {\n        self.android_dcs = true;\n        self.letter = Some(letter);\n        self.label = Label::from(format!(\"({}) {}\", letter, self.label.as_str()));\n        self\n    }\n\n    /// A modified chord that presses the button while its dialog is the top modal"),
+    ("DialogRole::Cancel | DialogRole::Alternate if quiet => Variant::GHOST,", "DialogRole::Cancel | DialogRole::Alternate if quiet && !button.android_dcs => Variant::GHOST,"),
+    ("let letter = key.map(Chord::plain).filter(|_| lettered);", "let letter = key.map(Chord::plain).filter(|_| lettered || (button.android_dcs && chorded));"),
+    ("let chords = letter.into_iter().chain(alt).chain(modified);", "let escape = (button.android_dcs && chorded && button.role == DialogRole::Cancel)\n                            .then(|| Chord::plain(Key::Escape));\n                        let chords = letter.into_iter().chain(alt).chain(modified).chain(escape);"),
+]:
+    footer = guarded_replace(footer, before, after)
+unsaved = guarded_replace(unsaved_path.read_text(), "        let mut prompt = Prompt::new(title, message).alert().answers(buttons(&env, replies));", "        let footer = buttons(&env, replies);\n        #[cfg(target_os = \"android\")]\n        let footer = if self.document_wording && self.scope != CloseScope::Revert {\n            footer.into_iter().zip(answers.iter()).map(|(button, answer)| {\n                button.android_dcs(match answer {\n                    CloseAnswer::DontSave => 'D',\n                    CloseAnswer::Cancel => 'C',\n                    CloseAnswer::Save => 'S',\n                })\n            }).collect::<Vec<_>>()\n        } else { footer };\n        let mut prompt = Prompt::new(title, message).alert().answers(footer);")
+footer_path.write_text(footer)
+unsaved_path.write_text(unsaved)
+print("PASS: PDFCraft Android D/C/S button hints, secondary styling, top-modal keyboard capture and Escape")

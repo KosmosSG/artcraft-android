@@ -433,7 +433,7 @@ marker = android_dir / ".artcraft-android-builder-generated"
 # Bump this whenever the generated launcher template changes so stale wrappers (which live in the
 # source checkout and would otherwise be preserved forever) are regenerated automatically instead
 # of failing against a newer app API.
-GENERATOR_VERSION = "30-pdfcraft" if app == "pdfcraft" else "24"
+GENERATOR_VERSION = "31-pdfcraft" if app == "pdfcraft" else "24"
 
 # A complete adapter supplied by the user wins over auto-detection. This folder is maintained
 # inside the builder, while its contents are copied into this source checkout.
@@ -2258,6 +2258,28 @@ name = "android.permission.INTERNET"
                 raise SystemExit("Cannot safely extend PDFCraft Activity: SAF poll anchor changed")
             extension += "\n// PDFCRAFT_ANDROID_BACK_MINIMIZE: system Back backgrounds only this Activity.\n// Keep the NativeActivity and open editor session alive; never finish or exit.\nprivate void pdfMoveTaskToBackground() {\n    pdfPenHover = \"\";\n    moveTaskToBack(true);\n}\n@Override public void onBackPressed() {\n    pdfMoveTaskToBackground();\n}\n@android.annotation.TargetApi(33)\nprivate void pdfRegisterBackCallback() {\n    if (android.os.Build.VERSION.SDK_INT >= 33) {\n        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(\n            android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,\n            this::pdfMoveTaskToBackground);\n    }\n}\n"
             java_src = java_src.replace(marker, marker + "\n" + extension, 1)
+            # PDFCRAFT_ANDROID_SYSTEM_BACK: immersive navigation hiding consumes
+            # the first edge swipe on Android/MagicOS. Leave the navigation bar
+            # available and use the OS's Back callback, not a custom touch swipe.
+            for old, new in [
+                ("private void applyImmersiveFullscreen()", "public void applyImmersiveFullscreen()"),
+                ("controller.hide(WindowInsets.Type.systemBars());", "controller.hide(WindowInsets.Type.statusBars());\n                controller.show(WindowInsets.Type.navigationBars());"),
+                ("WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE", "WindowInsetsController.BEHAVIOR_DEFAULT"),
+                ("View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY", "View.SYSTEM_UI_FLAG_LAYOUT_STABLE"),
+                ("                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION\n", ""),
+                ("                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION\n", ""),
+            ]:
+                if java_src.count(old) != 1:
+                    raise SystemExit("PDFCraft system navigation anchor changed: " + old)
+                java_src = java_src.replace(old, new, 1)
+            back_dispatch = "@Override public boolean dispatchKeyEvent(KeyEvent event) {"
+            if java_src.count(back_dispatch) != 1:
+                raise SystemExit("PDFCraft legacy Back dispatch anchor changed")
+            java_src = java_src.replace(back_dispatch, back_dispatch +
+                "\n    if (event.getKeyCode() == KeyEvent.KEYCODE_BACK) {"
+                "\n        if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) pdfMoveTaskToBackground();"
+                "\n        return true;"
+                "\n    }", 1)
             for signature in ('public boolean onKeyDown(int keyCode, KeyEvent event) {', 'public boolean onKeyUp(int keyCode, KeyEvent event) {', 'public boolean sendKeyEvent(KeyEvent event) {'):
                 if java_src.count(signature) != 1: raise SystemExit("PDFCraft pen key bridge changed")
                 java_src = java_src.replace(signature, signature + '\n                    if (pdfStylusIntercept(event)) return true;', 1)
@@ -2805,6 +2827,15 @@ impl eframe::App for AndroidShell {{
 '''
 
     if app == "pdfcraft":
+        nav_start = platform.index("            // LAYOUT_STABLE | HIDE_NAVIGATION")
+        nav_end = platform.index("            Ok(())", nav_start)
+        platform = platform[:nav_start] + '''            env.call_method(
+                &*activity,
+                jni_str!("applyImmersiveFullscreen"),
+                jni_sig!("()V"),
+                &[],
+            )?;
+''' + platform[nav_end:]
         start = platform.index("fn apply_android_modifiers(")
         end = platform.index("/// Read the Android system clipboard", start)
         platform = platform[:start] + "mod pdfcraft_modifiers;\nuse pdfcraft_modifiers::{AndroidModifiers, apply_android_modifiers};\n\n" + platform[end:]

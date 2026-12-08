@@ -28,6 +28,9 @@ assert 'cp -a "$ROOT/vendor/arboard" "$SRC/vendor/arboard"' in script, 'Android 
 assert 'arboard = { path = "vendor/arboard" }' in script, 'Android arboard path override missing'
 clipboard_patch = (root / 'tools/pdfcraft/android_craft_platform_clipboard_patch.py').read_text()
 compile(clipboard_patch, '<craft-platform-clipboard-patch>', 'exec')
+assert 'PDFCRAFT_ANDROID_DCS' in clipboard_patch
+assert 'button.android_dcs && chorded' in clipboard_patch
+assert 'Chord::plain(Key::Escape)' in clipboard_patch
 assert '9888a585552d872ec94734daf064f96a0a25c41e' in clipboard_patch, 'craft-platform patch is not pinned to PDFCraft v0.23.2 lockfile revision'
 assert 'not(any(target_os = "macos", target_os = "android"))' in clipboard_patch, 'Android is still selected into the Unix Wayland clipboard module'
 assert 'mod android;' in clipboard_patch and 'use self::android as platform;' in clipboard_patch, 'Android clipboard adapter module is not selected'
@@ -113,6 +116,12 @@ with tempfile.TemporaryDirectory() as folder:
     java_sources = list((android / 'java').rglob('*.java'))
     assert len(java_sources) == 1, java_sources
     java = java_sources[0].read_text()
+    assert 'controller.show(WindowInsets.Type.navigationBars());' in java
+    assert 'controller.hide(WindowInsets.Type.systemBars());' not in java
+    assert 'View.SYSTEM_UI_FLAG_HIDE_NAVIGATION' not in java
+    assert 'event.getKeyCode() == KeyEvent.KEYCODE_BACK' in java
+    assert 'moveTaskToBack(true)' in java
+    assert 'pdfRegisterBackCallback();' in java
     assert 'uris.removeIf(uri -> !pdfIncomingUriAllowed(uri));' in java
     assert 'createDeviceProtectedStorageContext().getDataDir().getCanonicalFile()' in java
     assert java.index('uris.removeIf') < java.index('for (Uri uri : uris) persistPermission(uri, intent)')

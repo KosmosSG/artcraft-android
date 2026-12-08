@@ -141,20 +141,20 @@
     },
     "deckcraft": {
       "features": {
-        "custom_font_import": "not_verified",
-        "persistent_user_fonts": "not_verified",
-        "shared_font_folder": "not_verified",
+        "custom_font_import": "device_verified",
+        "persistent_user_fonts": "device_verified",
+        "shared_font_folder": "device_verified",
         "font_refresh": "not_verified",
-        "font_menu_consistency": "not_verified",
-        "manual_update_check": "not_verified",
-        "startup_update_opt_in": "not_verified",
+        "font_menu_consistency": "source_verified",
+        "manual_update_check": "device_verified",
+        "startup_update_opt_in": "source_verified",
         "app_scoped_release_filter": "not_verified",
         "updater_security": "not_verified",
-        "update_menu_consistency": "not_verified",
-        "update_channel_selection": "not_verified"
+        "update_menu_consistency": "source_verified",
+        "update_channel_selection": "source_verified"
       },
-      "verified_apk_sha256": null,
-      "notes": null
+      "verified_apk_sha256": "9e7a1de380d12c3ab1815789390b7ea214a7e964eeedb309ad9192d0a729e93a",
+      "notes": "Owner-reported functional device acceptance on 2026-12-08 of original-signed artifact 16132612145 (run 47981557341), following explicit checklist including font import, persistence, shared folder and manual update. APK digest verified by preflight run 48000502972. Source/host evidence for font menu, startup opt-in, updater placement and channel selection: production build run 47969131842 (patch assertions, Android font/menu regression). Exact-device refresh, menu placement, startup persistence/default, channel selection persistence, unrelated-release filtering and updater integrity edge cases still require specific evidence. No claim of independent device testing or benchmark measurements."
     },
     "effectcraft": {
       "features": {

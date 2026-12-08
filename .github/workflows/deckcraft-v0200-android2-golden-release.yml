@@ -1,0 +1,168 @@
+name: DeckCraft v0.20.0-android.2 verified main-branch publication
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_production_publish:
+        description: 'Authorize publication of the already signed DeckCraft v0.20.0-android.2 APK'
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: deckcraft-v0200a2-original-sign-publish
+  cancel-in-progress: false
+jobs:
+  verify-and-publish:
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.confirm_production_publish == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: read
+    env:
+      TAG: deckcraft-v0.20.0-android.2
+      EXPECTED_CERT: 7911c60bdcae5bea6a252e33164855cad150194b8ca567a4f752acd010c80dc9
+    steps:
+      - name: Checkout main branch release evidence and validators
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Recover exact permanently signed APK from verified signing job
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          meta="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16132612145")"
+          jq -e '.id==16132612145 and .name=="DeckCraft-v0200a2-production-signed" and .expired==false and .digest=="sha256:15d853997631a4375b9c57850f84a8b60f9803bbb49d09e2c0517bf8a942a923" and .workflow_run.id==47981557341 and .workflow_run.head_sha=="dc7f649ef8498ddc3017238496b700e7476b7f03"' <<<"$meta"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/47981557341/jobs" | jq -e '[.jobs[] | select(.id==147191820682 and .name=="sign-and-publish") | .steps[] | select(.conclusion=="success" and (.name=="Permanently sign APK with original DeckCraft certificate" or .name=="Verify signed payload, production identity, architecture and size" or .name=="Upload verified signed release evidence"))]|length==3'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16132612145/zip" > "$RUNNER_TEMP/deckcraft-verified-signed.zip"
+          printf '%s  %s\n' 15d853997631a4375b9c57850f84a8b60f9803bbb49d09e2c0517bf8a942a923 "$RUNNER_TEMP/deckcraft-verified-signed.zip" | sha256sum -c -
+          python3 - "$RUNNER_TEMP/deckcraft-verified-signed.zip" <<'PY'
+          import sys,zipfile
+          from pathlib import Path
+          target=Path('release')
+          target.mkdir()
+          expected={'DeckCraft-v0.20.0-android.2-arm64-v8a.apk','SHA256SUMS.txt','APK-SIZE-REPORT.json','RELEASE-NOTES.md','signing-certificate-sha256.txt','signature.txt','signature-v2.txt','signature-v3.txt','badging.txt','manifest.txt'}
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert z.testzip() is None and set(z.namelist())==expected and len(z.namelist())==len(expected)
+              z.extractall(target)
+          PY
+          (cd release && sha256sum -c SHA256SUMS.txt)
+          test "$(cat release/signing-certificate-sha256.txt)" = "$EXPECTED_CERT"
+          jq -e '.package=="com.artcraft.deckcraft" and .version=="0.20.0-android.2" and .versionCode==100000039 and .approved_candidate_commit=="3735892fba00db59ee8a9dadc8ba36292234923e"' release/APK-SIZE-REPORT.json
+      - name: Set up signing tools
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify release absence and original-signed APK before publication
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/deckcraft-v0.20.0-android.1" --jq '.tag_name' | grep -Fx deckcraft-v0.20.0-android.1
+          for endpoint in "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG"; do
+            if gh api "$endpoint" > /tmp/deckcraft-release-check.json 2>/tmp/deckcraft-release-check.err; then
+              echo "::error::Release or tag already exists; refusing overwrite"
+              exit 1
+            fi
+            grep -F 'HTTP 404' /tmp/deckcraft-release-check.err
+          done
+          # Never publish a version older than another published DeckCraft tag.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft==false) | .tag_name' > /tmp/deckcraft-public-tags.txt
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          for tag in Path('/tmp/deckcraft-public-tags.txt').read_text().splitlines():
+              m=re.fullmatch(r'deckcraft-v(\d+)\.(\d+)\.(\d+)-android\.(\d+)',tag)
+              if m and tuple(map(int,m.groups())) >= (0,20,0,2):
+                  raise SystemExit(f'Refusing non-increasing release: {tag}')
+          PY
+          (cd release && sha256sum -c SHA256SUMS.txt)
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          test -x "$SDKMANAGER"
+          "$SDKMANAGER" --install 'build-tools;35.0.0'
+          for tool in apksigner zipalign aapt; do
+            test -x "$ANDROID_HOME/build-tools/35.0.0/$tool"
+          done
+          # Verify identity, signatures and alignment without accessing signing keys.
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          SRC=release/DeckCraft-v0.20.0-android.2-arm64-v8a.apk
+          "$BT/zipalign" -c -P 16 4 "$SRC"
+          "$BT/aapt" dump badging "$SRC" > "$RUNNER_TEMP/deckcraft-signed-badging.txt"
+          grep -F "name='com.artcraft.deckcraft'" "$RUNNER_TEMP/deckcraft-signed-badging.txt"
+          grep -F "versionName='0.20.0-android.2'" "$RUNNER_TEMP/deckcraft-signed-badging.txt"
+          grep -F "versionCode='100000039'" "$RUNNER_TEMP/deckcraft-signed-badging.txt"
+          "$BT/apksigner" verify --verbose --print-certs "$SRC" | tee "$RUNNER_TEMP/signature.txt"
+          "$BT/apksigner" verify --min-sdk-version 24 --max-sdk-version 27 --verbose --print-certs "$SRC" | tee "$RUNNER_TEMP/signature-v2.txt"
+          "$BT/apksigner" verify --min-sdk-version 28 --verbose --print-certs "$SRC" | tee "$RUNNER_TEMP/signature-v3.txt"
+          grep -F 'Verified using v2 scheme (APK Signature Scheme v2): true' "$RUNNER_TEMP/signature-v2.txt"
+          grep -F 'Verified using v3 scheme (APK Signature Scheme v3): true' "$RUNNER_TEMP/signature-v3.txt"
+          for report in "$RUNNER_TEMP/signature.txt" "$RUNNER_TEMP/signature-v2.txt" "$RUNNER_TEMP/signature-v3.txt"; do
+            test "$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$report" | tr '[:upper:]' '[:lower:]' | tr -d ':')" = "$EXPECTED_CERT"
+          done
+          python3 - "$SRC" <<'PY'
+          import sys,zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert z.testzip() is None
+              names=z.namelist()
+              assert len(names)==len(set(names))
+              libs=[n for n in names if n.startswith('lib/') and n.endswith('.so')]
+              assert libs and all(n.startswith('lib/arm64-v8a/') for n in libs)
+          PY
+      - name: Enforce exact signed APK evidence and all ten release gates
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=release/DeckCraft-v0.20.0-android.2-arm64-v8a.apk
+          SHA="$(sha256sum "$APK" | cut -d' ' -f1)"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          # The artifact build commit must be retained in main history.
+          git cat-file -e c9426d4852c1e2aef5be4783ced61800370bb33c^{commit} 2>/dev/null || git fetch --no-tags origin c9426d4852c1e2aef5be4783ced61800370bb33c
+          git fetch --unshallow origin main 2>/dev/null || git fetch origin main
+          git merge-base --is-ancestor c9426d4852c1e2aef5be4783ced61800370bb33c "$GITHUB_SHA"
+          python3 tools/suite_feature_parity.py --app deckcraft --signed-apk-sha256 "$SHA"
+          EVIDENCE=docs/release-evidence/deckcraft-v0.20.0-android.2.json
+          test -s "$EVIDENCE" || { echo "::error::Exact signed APK ten-gate release evidence missing: $EVIDENCE"; exit 1; }
+          python3 tools/golden_pretest_gate.py "$EVIDENCE" "$APK" --app deckcraft --source c9426d4852c1e2aef5be4783ced61800370bb33c --sha256 "$SHA"
+          python3 - "$EVIDENCE" <<'PY'
+          import json,sys
+          from pathlib import Path
+          e=json.loads(Path(sys.argv[1]).read_text())
+          assert e.get('upstream_commit')=='99f845c691382f9d6e38d224cd19b617ac49096d'
+          assert e.get('baseline')=='deckcraft-v0.20.0-android.1'
+          assert type(e.get('previous_published_apk_bytes')) is int and e['previous_published_apk_bytes']>0
+          if e['apk_size_bytes']>e['previous_published_apk_bytes']:
+              assert str(e.get('size_growth_owner_approval','')).strip(), 'Growth needs documented approval'
+          for gate, record in e['gates'].items():
+              if record['device_pending']:
+                  assert gate in {'performance','memory','gpu','input','battery_thermal','ui_ux'}, f'{gate}: required integrity evidence missing'
+                  exception=record.get('measurement_exception',{})
+                  assert all(isinstance(exception.get(k),str) and exception[k].strip() for k in ['owner_approval','rationale','risk']), f'{gate}: unresolved device measurement or missing permitted exception'
+          print('PASS: release evidence bound to exact APK, source, prior release and approved measurement exceptions')
+          PY
+      - name: Publish new stable release only after verifying uploaded assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.DECKCRAFT_RELEASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          APK=DeckCraft-v0.20.0-android.2-arm64-v8a.apk
+          DIGEST="sha256:$(cut -d' ' -f1 release/SHA256SUMS.txt)"
+          gh release create "$TAG" "release/$APK" release/SHA256SUMS.txt release/APK-SIZE-REPORT.json release/signing-certificate-sha256.txt release/RELEASE-NOTES.md \
+            -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --latest=false \
+            --title "DeckCraft v0.20.0-android.2 — Stable ARM64" --notes-file release/RELEASE-NOTES.md
+          draft_id="$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json databaseId --jq .databaseId)"
+          [[ "$draft_id" =~ ^[0-9]+$ ]]
+          draft="$(gh api "repos/$GITHUB_REPOSITORY/releases/$draft_id")"
+          jq -e --arg tag "$TAG" --arg file "$APK" --arg digest "$DIGEST" \
+            '(.tag_name==$tag and .draft==true and .prerelease==false) and ([.assets[] | select(.name==$file and .state=="uploaded" and .digest==$digest)] | length==1)' <<<"$draft"
+          gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false --prerelease=false --latest=false
+          published="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG")"
+          jq -e --arg tag "$TAG" --arg file "$APK" --arg digest "$DIGEST" \
+            '(.tag_name==$tag and .draft==false and .prerelease==false) and ([.assets[] | select(.name==$file and .state=="uploaded" and .digest==$digest)] | length==1)' <<<"$published"
+          echo "SUCCESS: stable original-certificate DeckCraft release $TAG published" >> "$GITHUB_STEP_SUMMARY"

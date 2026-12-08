@@ -131,7 +131,7 @@ cadcraft-io = { path = "../../crates/io" }
         body.addView(cards);
         String[] exts = {"DWG", "DXF"};
         String[] desc = {"AutoCAD drawing", "Drawing exchange format"};
-        android.widget.TextView[] cardViews = new android.widget.TextView[2];
+        android.widget.LinearLayout[] cardViews = new android.widget.LinearLayout[2];
         Runnable refresh = () -> {
             for (int i = 0; i < 2; i++) {
                 android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
@@ -140,7 +140,6 @@ cadcraft-io = { path = "../../crates/io" }
                 bg.setStroke(Math.max(1, (int)(choice[0] == i ? 1.5f * density : density)),
                     choice[0] == i ? accent : outline);
                 cardViews[i].setBackground(bg);
-                cardViews[i].setTextColor(ink);
             }
         };
         for (int i = 0; i < 2; i++) {
@@ -170,7 +169,7 @@ cadcraft-io = { path = "../../crates/io" }
             android.widget.TextView mark = new android.widget.TextView(this);
             mark.setText("✓"); mark.setTextColor(accent); mark.setTextSize(18);
             card.addView(mark);
-            cardViews[i] = label;
+            cardViews[i] = card;
             android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(
                 wide ? 0 : -1, -2, wide ? 1 : 0);
             if (wide && i == 1) lp.leftMargin = (int)(10*density);
@@ -202,8 +201,11 @@ cadcraft-io = { path = "../../crates/io" }
                 cadStartSave(id, stem + (choice[0] == 0 ? ".dwg" : ".dxf"));
             });
         });
-        dialog.setOnKeyListener((d, keyCode, event) ->
-            keyCode == KeyEvent.KEYCODE_ESCAPE && event.getAction() == KeyEvent.ACTION_UP);
+        dialog.setOnKeyListener((d, keyCode, event) -> {
+            if (keyCode != KeyEvent.KEYCODE_ESCAPE) return false;
+            if (event.getAction() == KeyEvent.ACTION_UP) dialog.cancel();
+            return true;
+        });
         dialog.show();
         android.view.Window window = dialog.getWindow();
         if (window != null) {

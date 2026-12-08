@@ -1506,6 +1506,11 @@ INTENT_OPEN = {
             "ectemplate" => "essential.importTemplate",
             _ => { log::warn!("Unsupported EffectCraft incoming file"); return; }
         };
+        // Watch project working copies, including ones opened by Android File Manager.
+        // The existing SAF mirror commits later writes to the provider URI.
+        if command == "file.open" {
+            self.saf_state.mirror.track(saf_next_id(&self.saf_state), path);
+        }
         // Use the UI command path so unsaved projects receive their normal D/C/S prompt.
         if let Err(error) = effectcraft_ui_egui::menus::invoke(&mut self.inner, _ctx, command, serde_json::json!({ "path": path })) {
             log::error!("Could not open the incoming file {path}: {error}");

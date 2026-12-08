@@ -18,7 +18,7 @@
     public String fcFeatureFilesDir() { return appStorageDir().getAbsolutePath(); }
     public String fcFeaturePoll() { return fcResults.poll(); }
     public boolean fcStartupUpdatesEnabled() {
-        return getSharedPreferences(FC_PREFS, MODE_PRIVATE).getBoolean("check_updates_startup", !"com.artcraft.filmcraft.candidate_v0210a6".equals(getPackageName()));
+        return getSharedPreferences(FC_PREFS, MODE_PRIVATE).getBoolean("check_updates_startup", !"com.artcraft.filmcraft.candidate_v0211a1".equals(getPackageName()));
     }
     public void fcSetStartupUpdatesEnabled(boolean enabled) {
         getSharedPreferences(FC_PREFS, MODE_PRIVATE).edit()
@@ -346,7 +346,7 @@
             fcProgressLabel = null;
             if (dialog != null && dialog.isShowing()) dialog.dismiss();
             if (!verified || fcDownloadCancelled.get() || isFinishing() || isDestroyed()) return;
-            boolean test = "com.artcraft.filmcraft.candidate_v0210a6".equals(getPackageName());
+            boolean test = "com.artcraft.filmcraft.candidate_v0211a1".equals(getPackageName());
             android.app.AlertDialog.Builder next = new android.app.AlertDialog.Builder(
                     this, android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK)
                     .setTitle("FilmCraft download verified")
@@ -538,7 +538,7 @@
                 String installed = getPackageManager().getPackageInfo(
                         getPackageName(), 0).versionName;
                 if (installed == null) throw new java.io.IOException("Installed version missing");
-                boolean testPackage = "com.artcraft.filmcraft.candidate_v0210a6".equals(getPackageName());
+                boolean testPackage = "com.artcraft.filmcraft.candidate_v0211a1".equals(getPackageName());
                 if (!testPackage && !FC_PUBLIC_PACKAGE.equals(getPackageName()))
                     throw new java.io.IOException("Unknown package identity: refusing updater");
                 if (!testPackage && !fcIsOfficialVersion(installed))
@@ -672,7 +672,7 @@
                 getPackageManager().getPackageArchiveInfo(apk.getAbsolutePath(), flags);
         if (candidate == null || !FC_PUBLIC_PACKAGE.equals(candidate.packageName))
             throw new java.io.IOException("Downloaded APK is not the official FilmCraft application");
-        if ("com.artcraft.filmcraft.candidate_v0210a6".equals(getPackageName())) return;
+        if ("com.artcraft.filmcraft.candidate_v0211a1".equals(getPackageName())) return;
         android.content.pm.PackageInfo installed =
                 getPackageManager().getPackageInfo(getPackageName(), flags);
         if (candidate.getLongVersionCode() <= installed.getLongVersionCode())
@@ -797,7 +797,7 @@
                 fcRejectCancelledDownload();
                 fcVerifiedApkSha = expectedSha;
                 verified = true;
-                if ("com.artcraft.filmcraft.candidate_v0210a6".equals(getPackageName())) {
+                if ("com.artcraft.filmcraft.candidate_v0211a1".equals(getPackageName())) {
                     completedMessage = "APK downloaded and verified. This is a separate test app, so installing over published FilmCraft is disabled.";
                     fcAnswer("download", "test_ready", completedMessage, null);
                 } else {
@@ -827,7 +827,7 @@
     }
 
     public void fcInstallVerifiedDownload() {
-        if ("com.artcraft.filmcraft.candidate_v0210a6".equals(getPackageName())) {
+        if ("com.artcraft.filmcraft.candidate_v0211a1".equals(getPackageName())) {
             fcAnswer("download", "test_ready",
                     "Test APK cannot install an update to the published FilmCraft package", null);
             return;

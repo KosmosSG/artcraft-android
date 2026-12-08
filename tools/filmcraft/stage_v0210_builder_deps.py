@@ -3,7 +3,7 @@
 
 Patch the *temporary pinned Android builder* at CI staging time, never the
 production ArtCraft builder or the official FilmCraft source. The pinned
-builder's global vendor blocks are older than the upstream v0.21.0 egui/winit
+builder's global vendor blocks are older than the upstream v0.21.1 egui/winit
 IME-reset API; for FilmCraft, preserve official git pins. All other apps
 retain the vendor workarounds byte-for-byte. Fail closed if anchors drift.
 """
@@ -41,7 +41,7 @@ expected = {
 for name, pin in expected.items():
     if patches.get(name) != pin:
         raise SystemExit(f"STOP: unexpected FilmCraft {name} override: {patches.get(name)!r}")
-print("PASS: FilmCraft v0.21.0 retains official egui-winit and winit git pins")
+print("PASS: FilmCraft v0.21.1 retains official egui-winit and winit git pins")
 PYFILMCRAFTDEPS
     # The upstream pinned winit leaves mouse hover unimplemented.
     # Preserve its version/IME API; backport only reviewed builder Android mouse

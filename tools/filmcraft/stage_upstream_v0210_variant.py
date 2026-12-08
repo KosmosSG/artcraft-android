@@ -10,18 +10,18 @@ import sys
 
 ANCHOR = "    code = version_code(version)\n"
 INSERT = """    code = version_code(version)
-    # Only the isolated FilmCraft upstream v0.21.0 ARM64 test builder.
+    # Only the isolated FilmCraft upstream v0.21.1 ARM64 test builder.
     if app == "filmcraft":
         import os
-        if version != "0.21.0":
-            raise SystemExit("STOP: FilmCraft upstream checkout is not v0.21.0")
-        if os.environ.get("FILMCRAFT_ANDROID_VERSION_NAME") != "0.21.0-android.6-test":
+        if version != "0.21.1":
+            raise SystemExit("STOP: FilmCraft upstream checkout is not v0.21.1")
+        if os.environ.get("FILMCRAFT_ANDROID_VERSION_NAME") != "0.21.1-android.1-test":
             raise SystemExit("STOP: incorrect FilmCraft temporary version name")
-        if os.environ.get("FILMCRAFT_EPHEMERAL_VERSION_CODE") != "2100006":
+        if os.environ.get("FILMCRAFT_EPHEMERAL_VERSION_CODE") != "2101001":
             raise SystemExit("STOP: incorrect FilmCraft temporary version code")
-        if os.environ.get("FILMCRAFT_TEST_PACKAGE") != "com.artcraft.filmcraft.candidate_v0210a6":
+        if os.environ.get("FILMCRAFT_TEST_PACKAGE") != "com.artcraft.filmcraft.candidate_v0211a1":
             raise SystemExit("STOP: this variant requires a separate install package")
-        code = 2100006
+        code = 2101001
 """
 
 def patch_text(source: str) -> str:
@@ -63,7 +63,7 @@ def main() -> None:
     if path.name != "android_project.py" or path.parent.name != "lib" or "filmcraft-builder" not in path.parts:
         raise SystemExit("STOP: only a disposable FilmCraft builder can be changed")
     path.write_text(patch_text(path.read_text()))
-    print("PASS: isolated FilmCraft v0.21.0 test version staged")
+    print("PASS: isolated FilmCraft v0.21.1 test version staged")
 
 if __name__ == "__main__":
     main()

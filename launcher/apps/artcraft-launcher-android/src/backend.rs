@@ -800,26 +800,10 @@ fn install(shared: &Shared, bridge: &Bridge, http: Option<&Http>, app_id: &str) 
             let package = catalog::package_for(app_id);
             let outcome = match bridge.install_apk(&package, &dest, INSTALL_TIMEOUT) {
                 Err(why) if why == SIGNATURE_MISMATCH => {
-                    // Older releases (such as v0.6.0 and earlier) used a different signing key.
-                    // Android forbids an in-place upgrade across keys, so prompt an uninstall and
-                    // immediately install the already-downloaded APK once removed.
-                    bridge.notify(
-                        &notify_id,
-                        &format!("Replace {app_name} to update"),
-                        "Existing install uses an older signing key. Confirm uninstall to continue.",
-                        "downloads",
-                        None,
-                        true,
-                    );
-                    match bridge.uninstall(&package, INSTALL_TIMEOUT) {
-                        Ok(true) => {
-                            shared.redetect.store(true, Ordering::SeqCst);
-                            bridge.notify(&notify_id, &format!("Installing {app_name}"), "Confirm the system prompt to finish.", "downloads", None, true);
-                            bridge.install_apk(&package, &dest, INSTALL_TIMEOUT)
-                        }
-                        Ok(false) => Err(INSTALL_CANCELLED.into()),
-                        Err(why) => Err(format!("Installed version uses a different signing key; uninstall it first ({why}).")),
-                    }
+                    // An update must never initiate an uninstall: that can erase app-private data.
+                    // The installed app and its data remain untouched; only an independently
+                    // verified APK signed by the original permanent certificate may update it.
+                    Err(format!("Update blocked for {app_name}: the installed app uses a different signing certificate. Your installed app and data have been preserved. Obtain an update signed with the original certificate."))
                 }
                 other => other,
             };

@@ -446,7 +446,9 @@ fn vc_menu_touch(ctx: &egui::Context, raw: &mut egui::RawInput) {
     }
     let mut owned = contact.is_some();
     let mut output = Vec::new();
-    let modifiers = raw.modifiers;
+    // A direct finger gesture is unmodified; never inherit keyboard state
+    // or require the removed RawInput.modifiers field from upstream egui.
+    let modifiers = egui::Modifiers::NONE;
     for event in &raw.events {
         let Event::Touch { device_id, id, phase, pos, .. } = event else { continue };
         match phase {

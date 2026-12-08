@@ -1,5 +1,5 @@
 # ArtCraft Android Suite — guarded automatic public release policy
-Updated 22 October 2026. Public distribution is through this repository's
+Updated 8 December 2026. Public distribution is through this repository's
 GitHub Releases, not Google Play.
 
 ## Policy
@@ -15,12 +15,16 @@ GitHub Releases, not Google Play.
    Every new production versionCode must exceed **all** prior installed and
    published codes. Do not publish ephemeral-signed candidate APKs.
 4. CI build, tests, ABI, resources, signer, package/version and APK checksum
-   must pass. A tablet device-test record is required for **the exact APK
-   SHA256**, not merely a similar candidate from the same source.
-5. Only a verified production baseline plus complete device attestation
-   permits automatic release of that exact previously tested APK. A failure,
-   missing secret, changed source/certificate or unverified code halts
-   publication. Never replace existing public releases.
+   must pass. Owner approval of the optimized test APK must be tied to its
+   authenticated build, source and SHA256. A separate final device acceptance
+   after permanent signing is **not required** when verified production payload
+   equivalence and original signing identity are established.
+5. A verified production baseline, documented owner test approval and explicit
+   release authorization permit publication of that verified signed payload.
+   Signing-only or reviewed package-identity changes do not require a second
+   tablet test. Material runtime changes, uncertain equivalence, a failed check,
+   missing secret or changed certificate halt publication and require revalidation.
+   Never replace existing public releases.
 6. Use per-app GitHub release tags and package metadata; never assume that the
    latest repository release belongs to every app. In-app updater logic must
    filter by the app and understand the published version format.
@@ -47,7 +51,7 @@ Before owner-ready test APK delivery and again before each public release, asses
   candidate; public release prohibited until that build and device tests pass.
 - **PDFCraft, WordCraft, DeckCraft, LightCraft, EffectCraft, GridCraft and the
   other suite apps:** individual workflows, permanent keys, source/feature
-  checks, verified icons and exact tablet device attestations are required.
+  checks, verified icons and authenticated owner test approval are required.
   No app is assumed production-ready from its existence in a branch.
 - **PhotoCraft updater constraint:** currently filters only numeric
   photocraft-vMAJOR.MINOR.PATCH tags, ignoring -android.N tags. The guarded
@@ -65,10 +69,14 @@ a trustworthy method to test real device behavior and preserve app features.
 
 For each next app, clone the policy, never a secret or keystore: choose the
 actual installed package/certificate and version ledger, establish its
-private signing/backup, verify its exact built APK and tablet test report,
+private signing/backup, verify its exact built APK, approved test report and signed-payload parity,
 and only then enable that app's individually scoped public release job.
 
 Existing releases, signing certificates and APK update chains take priority
 over build speed. An invalid or absent gate must always fail closed.
 
 Owner-ready candidates must satisfy the Golden Rules pre-test evidence gate before handoff; physical-device measurements may remain explicitly pending until device testing. Central preview publication rejects missing or mismatched pre-test evidence. All existing stable-release controls remain unchanged.
+
+## Owner update — 8 December 2026
+
+“Tested. Pls publish release. In further, no need final device acceptance for artcraft apk build”. Effective for all ArtCraft apps and the Launcher: remove the redundant second owner device acceptance step after permanent signing; retain the normal optimized candidate device test and explicit per-version publication approval. Prefer signing the approved payload once, without a rebuild. If an isolated test package requires production repackaging or compilation, authenticate both artifacts, compare the native/runtime payload and all ZIP entries, review and verify only expected package-identity differences (manifest, DEX, resources, authorities), preserve monotonic version and original certificate, and stop on unexpected behavioral differences. Record both SHA256 values and the actual testing coverage, never claim the signed APK was tested when it was not. Retain all ten Golden Rules, security, regression, data integrity and signing gates. Existing app-specific automation must be migrated to this rule before relying on it; no global unattended release enablement or blanket waiver of physical measurements.

@@ -3,7 +3,7 @@
   "public_release_repository": "KosmosSG/artcraft-android",
   "enable_unattended_upstream_merges": false,
   "enable_any_public_release": false,
-  "rules": "Individual app production publication requires an independent original certificate and separately backed-up signing key, exact approved APK SHA256 with installed-device testing, new monotonic versionCode, source/payload provenance, verified app-specific update metadata and explicit per-version release approval. Missing means stop.",
+  "rules": "Individual app production publication requires an independent original certificate and separately backed-up signing key, authenticated approved optimized test APK SHA256, verified equivalent final signed payload SHA256, new monotonic versionCode, source/payload provenance, verified app-specific update metadata and explicit per-version release approval. No duplicate final device acceptance after equivalent signing/packaging; material runtime differences require renewed testing. Missing means stop.",
   "apps": {
     "photocraft": {
       "display_name": "PhotoCraft",

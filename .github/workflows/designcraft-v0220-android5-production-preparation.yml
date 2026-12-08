@@ -211,7 +211,8 @@ jobs:
           # At this point the builder is already in the staged launcher directory.
           staged=staged.replace('$ANDROID_DIR/java','java')
           staged+='sha256sum ../../Cargo.lock > "$RUNNER_TEMP/dc-cargo-lock.sha256"\n'
-          staged+='cargo test --locked --manifest-path ../../Cargo.toml -p designcraft-format -p designcraft-idml -p designcraft-epub -p designcraft-pptx -p designcraft-pdf --lib\n'
+          staged+='python3 "$ROOT/tools/designcraft/patch_android5_epub_zip9_tests.py" ../..\n'
+          staged+='cargo test --locked --manifest-path ../../Cargo.toml -p designcraft-format -p designcraft-idml -p designcraft-epub -p designcraft-pptx -p designcraft-pdf --lib 2>&1 | tee "$ROOT/logs/designcraft-android5-format-tests.log"\n'
           p.write_text(s.replace(anchor,staged+anchor,1))
           PY
           bash -n "$RUNNER_TEMP/designcraft-builder/lib/build-common.sh"

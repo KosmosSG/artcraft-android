@@ -29,3 +29,17 @@ The protected production workflow checks the production application ID but emits
 5. Only after explicit owner authorization: build a monotonically newer production version, sign with original permanent certificate, verify optimized payload and publish without overwriting any existing tag/asset.
 
 Current status: initial workflow audit only. No new APK, no optimization performance claims, no production changes.
+
+## Release evidence update — 8 December 2026
+
+Owner tested isolated Build #5 and approved stable production signing/publication. This is a functional acceptance of that candidate, not exact production-signed APK device verification or benchmark evidence. The release workflow must not label the missing checks as passed.
+
+- Tested source: `3735892fba00db59ee8a9dadc8ba36292234923e`; candidate run [47887513220](https://github.com/KosmosSG/artcraft-android/actions/runs/47887513220), artifact 16093442604.
+- Production source/build commit: `c9426d4852c1e2aef5be4783ced61800370bb33c`, run [47969131842](https://github.com/KosmosSG/artcraft-android/actions/runs/47969131842), successful compilation job 147150430622. Full UI regression suite: 546 passed, 0 failed, 4 ignored; dedicated Undo/Redo test passed; Clippy step passed. Security scan of the candidate succeeded; separate Claude review failed. Coverage is not a comprehensive dependency or unsafe-code audit.
+- Signing-only run [47981557341](https://github.com/KosmosSG/artcraft-android/actions/runs/47981557341), job 147191820682: production package `com.artcraft.deckcraft`, versionCode 100000039, original certificate SHA-256 `7911c60bdcae5bea6a252e33164855cad150194b8ca567a4f752acd010c80dc9`, v2 and v3 signatures, alignment and payload continuity verified. Exact production-signed APK retained in artifact 16132612145 (archive SHA-256 `15d853997631a4375b9c57850f84a8b60f9803bbb49d09e2c0517bf8a942a923`; expires 22 December 2026). Archive digest is not the APK digest.
+- APK size: previous production 128,203,765 bytes (run 47670319132); current raw 150,899,878 bytes; optimized signed 128,187,381 bytes (22,712,497 bytes reduced vs raw, ~15.05%; 16,384 bytes smaller than prior release). Native library 144,615,944 to 121,865,184 bytes (15.73% reduction). No material size growth.
+- Publication failed with HTTP 403 under both branch release token and Actions token. Main-branch manually authorized route prepared; it must verify exact signed artifact provenance, certificate, package, version, ABI, checksum, absence of existing target tag/release, suite font/update parity, and ten-gate evidence before any release creation.
+- Remaining evidence: actual exact signed APK font/update parity (11 statuses currently not_verified); complete ten-gate evidence tied to exact signed APK; device performance, memory, GPU, input latency and battery/thermal comparisons or explicitly permitted documented measurement exceptions. The candidate disabled production updater checks, so candidate approval alone does not establish production updater behavior. Do not fabricate device results or mark the parity contract verified.
+- No private DeckCraft signing repository is available in the current account listing. No new permanent key is necessary or authorized.
+
+This status supersedes the initial audit status above; publication is blocked pending evidence and permission verification. Preserve previous releases and all protected identities.

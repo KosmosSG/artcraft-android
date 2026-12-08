@@ -1,4 +1,4 @@
-name: ArtCraft Launcher workspace native compile and preflight (NO HANDOFF)
+name: ArtCraft Launcher Android.14 gated isolated owner test (NO RELEASE)
 on:
   push:
     branches: [integration/artcraft-launcher-workspace-20261208]
@@ -20,6 +20,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -41,12 +42,15 @@ jobs:
           mkdir -p preflight
           gradle -p launcher-android --no-daemon testDebugUnitTest assembleDebug 2>&1 | tee preflight/unoptimized.log
           cp launcher-android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/unoptimized.apk"
+          cp -r launcher-android/app/build/test-results/testDebugUnitTest preflight/unoptimized-tests
       - name: Optimized disposable build and repeat tests
         env:
           ARTCRAFT_OPTIMIZED_TEST: '1'
         run: |
           set -euo pipefail
-          gradle -p launcher-android --no-daemon clean testDebugUnitTest assembleDebug 2>&1 | tee preflight/optimized.log
+          gradle -p launcher-android --no-daemon clean testDebugUnitTest assembleDebug lintDebug 2>&1 | tee preflight/optimized.log
+          cp -r launcher-android/app/build/test-results/testDebugUnitTest preflight/optimized-tests
+          cp launcher-android/app/build/reports/lint-results-debug.xml preflight/lint-results-debug.xml
       - name: Verify isolated package, signature, size and approved stable baseline
         env:
           GH_TOKEN: ${{ github.token }}
@@ -77,8 +81,32 @@ jobs:
           pathlib.Path("preflight/build-measurements.json").write_text(json.dumps(result,indent=2))
           print(json.dumps(result,indent=2))
           PY
-          # No release operation, no permanent signing and no APK handoff in this workflow.
-      - name: Upload compile and measurement evidence only
+      - name: Compare exact native production baseline
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin 6adc2d9168338c3d879ecee422cd79bebe41bf01
+          git diff --stat 6adc2d9168338c3d879ecee422cd79bebe41bf01 HEAD -- launcher-android > preflight/native-baseline-diff.txt
+          git diff 6adc2d9168338c3d879ecee422cd79bebe41bf01 HEAD -- launcher-android/app/src/main/java launcher-android/app/src/main/AndroidManifest.xml launcher-android/app/build.gradle > preflight/native-source-diff.patch
+      - name: Validate all ten artifact-bound Golden Rules
+        run: python3 tools/launcher_owner_test_evidence.py
+      - name: Package exact validated isolated test APK
+        run: |
+          set -euo pipefail
+          mkdir -p owner-test
+          apk=launcher-android/app/build/outputs/apk/debug/app-debug.apk
+          cp "$apk" owner-test/ArtCraft-Launcher-v0.1.0-android.14-TEST-ONLY.apk
+          cp preflight/golden-pretest-evidence.json owner-test/
+          digest="$(sha256sum "$apk" | awk '{print $1}')"
+          python3 tools/golden_pretest_gate.py owner-test/golden-pretest-evidence.json owner-test/ArtCraft-Launcher-v0.1.0-android.14-TEST-ONLY.apk --app artcraft-launcher --source "$GITHUB_SHA" --sha256 "$digest"
+          (cd owner-test && sha256sum *.apk > SHA256SUMS.txt)
+      - name: Upload validated test-only APK (no GitHub Release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: launcher-workspace-android14-owner-test-only
+          path: owner-test/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload compile and measurement evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:

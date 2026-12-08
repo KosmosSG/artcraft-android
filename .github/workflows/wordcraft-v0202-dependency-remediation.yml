@@ -2,7 +2,9 @@ name: WordCraft targeted dependency remediation trial (no APK)
 on:
   push:
     branches: [integration/wordcraft-v0201-clean-port-20261207]
-    paths: ['.github/workflows/wordcraft-v0202-dependency-remediation.yml']
+    paths:
+      - '.github/workflows/wordcraft-v0202-dependency-remediation.yml'
+      - 'patches/wordcraft/v0.20.2-zip9-validate.patch'
   workflow_dispatch:
 permissions:
   contents: read

@@ -272,12 +272,26 @@ jobs:
           UP="$PWD/source/photocraft"
           test "$(git -C "$UP" rev-parse HEAD)" = "$NEW_UPSTREAM"
           git -C "$UP" add -A
-          git -C "$UP" diff --cached --binary HEAD > "$REPORT/v0242-complete-overlay.patch"
+          git -C "$UP" diff --cached --binary --full-index HEAD > "$REPORT/v0242-complete-overlay.patch"
           git -C "$UP" diff --cached --name-status HEAD > "$REPORT/v0242-complete-overlay-files.txt"
           test -s "$REPORT/v0242-complete-overlay.patch"
-          git -C "$UP" fetch --no-tags --depth=1 origin refs/tags/v0.24.3
-          test "$(git -C "$UP" rev-parse FETCH_HEAD)" = "$TARGET_UPSTREAM"
-          git -C "$UP" reset --hard "$TARGET_UPSTREAM"
+          # Keep the reconstructed old checkout intact; never mutate its shallow boundary.
+          OLD_CHECKOUT="$RUNNER_TEMP/photocraft-v0242-overlay-source"
+          test ! -e "$OLD_CHECKOUT"
+          mv "$UP" "$OLD_CHECKOUT"
+          git clone --depth 1 --single-branch --branch v0.24.3 https://github.com/storytold/photocraft.git "$UP"
+          test "$(git -C "$UP" rev-parse HEAD)" = "$TARGET_UPSTREAM"
+          test -z "$(git -C "$UP" status --porcelain)"
+          # Supply the original blob objects for three-way application, without
+          # fetching into either shallow checkout or importing old working files.
+          OLD_OBJECTS="$(git -C "$OLD_CHECKOUT" rev-parse --absolute-git-dir)/objects"
+          NEW_OBJECTS="$(git -C "$UP" rev-parse --absolute-git-dir)/objects"
+          test -d "$OLD_OBJECTS" && test -d "$NEW_OBJECTS"
+          mkdir -p "$NEW_OBJECTS/info"
+          test ! -e "$NEW_OBJECTS/info/alternates"
+          printf '%s\n' "$OLD_OBJECTS" > "$NEW_OBJECTS/info/alternates"
+          printf 'old=%s\nnew=%s\nstrategy=fresh-pinned-clone-with-local-base-objects\n' "$NEW_UPSTREAM" "$TARGET_UPSTREAM" > "$REPORT/v0243-checkout.txt"
+          echo "PASS independent pinned v0.24.3 checkout; old overlay and base objects retained"
           # Never discard an Android feature to resolve an upstream conflict.
           if ! git -C "$UP" apply --3way --index "$REPORT/v0242-complete-overlay.patch" > "$REPORT/v0243-overlay-apply.log" 2>&1; then
             cat "$REPORT/v0243-overlay-apply.log"

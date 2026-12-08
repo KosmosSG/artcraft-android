@@ -31,6 +31,28 @@ class BackMinimizeTests(unittest.TestCase):
         self.assertIn("event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()", result)
         self.assertIn("ecConsumeDialogKey(event) || ecConsumePhysicalShortcut(event)",result)
         self.assertIn("return super.dispatchKeyEvent(event)",result)
+    def test_physical_keyboard_back_is_escape_not_background(self):
+        result=rewrite(FIXTURE)
+        self.assertIn("event.getScanCode() != 0",result)
+        self.assertIn("event.getDeviceId() >= 0",result)
+        self.assertIn("event.isFromSource(android.view.InputDevice.SOURCE_KEYBOARD)",result)
+        self.assertIn("event.getAction(), KeyEvent.KEYCODE_ESCAPE",result)
+        self.assertIn("if (ecKeyboardBack(event)) {",result)
+        self.assertIn("event = ecBackAsEscape(event);",result)
+        self.assertLess(result.index("event = ecBackAsEscape(event);"),
+                        result.index("ecConsumeDialogKey(event) || ecConsumePhysicalShortcut(event)"))
+        self.assertIn("} else {\n                if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) ecBackgroundTask();",result)
+
+    def test_native_physical_back_reaches_editor(self):
+        result=rewrite_native_queue(NATIVE_ANCHOR)
+        self.assertIn("AKeyEvent_getScanCode(raw)",result)
+        self.assertIn("AInputEvent_getSource(raw)",result)
+        self.assertIn("ec_scan != 0 || (id >= 0 && (ec_source & 0x101) == 0x101)",result)
+        self.assertIn("if code == 4 && !ec_keyboard_back {",result)
+        self.assertLess(result.index("if code == 4 && !ec_keyboard_back {"),
+                        result.index(NATIVE_ANCHOR))
+        self.assertNotIn("if code == 111",result)
+
     def test_fail_closed_on_existing_handler(self):
         with self.assertRaisesRegex(RuntimeError,"existing Back handler"):
             rewrite(rewrite(FIXTURE))

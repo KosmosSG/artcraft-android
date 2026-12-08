@@ -26,7 +26,6 @@ use artcraft_launcher_native::screenshots;
 
 use crate::bridge::{Bridge, SIGNATURE_MISMATCH};
 use crate::catalog::{self, SUITE_ANDROID};
-use crate::owner_releases;
 
 /// The platform the launcher runs on.
 const PLATFORM: Platform = Platform { os: Os::Android, arch: Arch::Arm64 };
@@ -41,7 +40,7 @@ const INSTALL_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 enum Job {
     Detect,
     Check { force: bool },
-    Install { app: String, release: Box<Release>, stop: Arc<Stop> },
+    Install(String),
     Uninstall(String),
 }
 
@@ -69,9 +68,8 @@ struct Shared {
     waker: crate::app::Waker,
     /// The per-app release the install command uses, as last shown to the UI.
     latest: Mutex<HashMap<String, Release>>,
-    options: Mutex<artcraft_launcher_core::protocol::BackendOptions>,
     installed: Mutex<HashMap<String, Installed>>,
-    /// Pause/cancel flags for queued or running installs, per app. Entries also deduplicate jobs.
+    /// Pause/cancel flags of the running download, per app.
     stops: Mutex<HashMap<String, Arc<Stop>>>,
     files_dir: PathBuf,
     /// Posts Android notifications (download progress, available updates).
@@ -191,7 +189,6 @@ impl AndroidBackend {
                 events: Mutex::new(Vec::new()),
                 waker,
                 latest: Mutex::new(HashMap::new()),
-                options: Mutex::new(Default::default()),
                 installed: Mutex::new(HashMap::new()),
                 stops: Mutex::new(HashMap::new()),
                 files_dir,
@@ -220,9 +217,7 @@ impl AndroidBackend {
 
     /// The path a release's APK is downloaded to (finished or partial).
     fn download_path(files_dir: &std::path::Path, asset: &Asset) -> PathBuf {
-        // Bind partial and complete files to the published digest as well as the asset name.
-        let digest = asset.sha256.as_deref().filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit())).unwrap_or("unverified");
-        Paths::under(files_dir).downloads().join(format!("{digest}-{}", asset.name))
+        Paths::under(files_dir).downloads().join(&asset.name)
     }
 }
 
@@ -240,24 +235,7 @@ impl Backend for AndroidBackend {
                 let _ = self.jobs.send(Job::Detect);
             }
             Command::Install { app } => {
-                // Freeze the release selected by the UI; a later release check cannot silently
-                // change an already authorized download. At most one queued/running job per app.
-                let release = self.shared.latest.lock().unwrap_or_else(PoisonError::into_inner).get(&app).cloned();
-                let Some(release) = release else {
-                    self.shared.emit(Event::JobFinished { app, result: Err("No Android release is available. Check for updates first.".into()) });
-                    return;
-                };
-                let mut stops = self.shared.stops.lock().unwrap_or_else(PoisonError::into_inner);
-                if stops.contains_key(&app) {
-                    return;
-                }
-                let stop = Arc::new(Stop::default());
-                stops.insert(app.clone(), stop.clone());
-                self.shared.emit(Event::Progress { app: app.clone(), phase: JobPhase::Waiting });
-                if self.jobs.send(Job::Install { app: app.clone(), release: Box::new(release), stop }).is_err() {
-                    stops.remove(&app);
-                    self.shared.emit(Event::JobFinished { app, result: Err("The download worker is unavailable. Restart the launcher and try again.".into()) });
-                }
+                let _ = self.jobs.send(Job::Install(app));
             }
             Command::Uninstall { app } => {
                 let _ = self.jobs.send(Job::Uninstall(app));
@@ -333,10 +311,8 @@ impl Backend for AndroidBackend {
                     bridge.update_launcher();
                 });
             }
-            Command::Configure(options) => {
-                *self.shared.options.lock().unwrap_or_else(PoisonError::into_inner) = options;
-            }
-            Command::Replace { .. } => {}
+            // No folders to replace, no in-place self-update, no release feed options.
+            Command::Replace { .. } | Command::Configure(_) => {}
         }
     }
 
@@ -378,10 +354,7 @@ fn worker_main(shared: Arc<Shared>, bridge: Bridge, http: Option<Http>, files_di
                     log::info!("Worker: processing CheckForUpdates force={}", force);
                     check_for_updates(&shared, http.as_ref(), &paths, force);
                 }
-                Job::Install { app, release, stop } => {
-                    install(&shared, &bridge, http.as_ref(), &app, &release, &stop);
-                    shared.stops.lock().unwrap_or_else(PoisonError::into_inner).remove(&app);
-                }
+                Job::Install(app) => install(&shared, &bridge, http.as_ref(), &app),
                 Job::Uninstall(app) => uninstall(shared.clone(), &bridge, &app),
             }
         }
@@ -467,7 +440,6 @@ fn cache_key(repo: &str) -> String {
 fn suite_repos() -> Vec<&'static str> {
     let mut repos = Vec::new();
     for app in &SUITE_ANDROID {
-        if owner_releases::managed(app.id) { continue; }
         let repo = catalog::release_source_for(app).repo;
         if !repos.contains(&repo) {
             repos.push(repo);
@@ -622,84 +594,11 @@ fn fallback(paths: &Paths, repo: &str, why: String) -> Answer {
     }
 }
 
-/// Read a bounded set of recent owner releases. A failed or truncated lookup never substitutes
-/// the reference builder for a protected app. Cache is for discovery only on network failure.
-fn check_owner_releases(shared: &Shared, http: Option<&Http>, paths: &Paths) {
-    let options = shared.options.lock().unwrap_or_else(PoisonError::into_inner).clone();
-    let fetched = fetch_owner_items(http, paths);
-    let mut events = Vec::new();
-    let installed = shared.installed.lock().unwrap_or_else(PoisonError::into_inner).clone();
-    let mut latest = shared.latest.lock().unwrap_or_else(PoisonError::into_inner);
-    for app in SUITE_ANDROID.iter().filter(|app| owner_releases::managed(app.id)) {
-        let id = app.id.to_string();
-        let pinned = match options.versions.get(app.id) {
-            Some(artcraft_launcher_core::protocol::VersionTrack::Pinned(tag)) => Some(tag.as_str()),
-            _ => None,
-        };
-        let selected = fetched.as_ref().map_err(Clone::clone).and_then(|items| owner_releases::select(app, items, options.prereleases, pinned));
-        match selected {
-            Ok(Some(release)) => {
-                if let Some(copy) = installed.get(app.id)
-                    && let (Some(old), Some(new)) = (copy.version.as_ref(), release.version.as_ref()) {
-                    events.push(Event::Installable { app: id.clone(), installable: version::is_update(new, old) });
-                }
-                latest.insert(id.clone(), release.clone());
-                events.push(Event::Latest { app: id, latest: LatestRelease::Found(release), from: Origin::GitHub });
-            }
-            other => {
-                let why = match other { Err(why) => why, _ => "No matching owner release in the bounded release scan.".into() };
-                // A failed lookup may leave the UI's previous release visible, but block new jobs
-                // until the correct source/channel has been refreshed successfully.
-                latest.remove(app.id);
-                events.push(Event::Latest { app: id, latest: LatestRelease::Failed(why), from: Origin::GitHub });
-            }
-        }
-    }
-    drop(latest);
-    shared.emit_all(events);
-}
-
-fn fetch_owner_items(http: Option<&Http>, paths: &Paths) -> Result<Vec<serde_json::Value>, String> {
-    let http = http.ok_or("secure connections aren't available")?;
-    let mut items = Vec::new();
-    // Page-level ETags save network bytes. Bound network work and memory; do not use stale
-    // cached release metadata after a failed online validation.
-    for page in 1..=5 {
-        let key = format!("owner-releases-{page}");
-        let cache = paths.cache.join(format!("{key}.json"));
-        let etag_path = paths.cache.join(format!("{key}.etag"));
-        let etag = std::fs::read_to_string(&etag_path).ok();
-        let url = format!("https://api.github.com/repos/{}/releases?per_page=30&page={page}", owner_releases::REPO);
-        let body = match http.get_api(&url, etag.as_deref())? {
-            Fetched::Body { text, etag } => {
-                // Validate before writing cache; save the ETag only if the matching body is saved.
-                let _: Vec<serde_json::Value> = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-                if std::fs::create_dir_all(&paths.cache).is_ok() {
-                    let _ = std::fs::remove_file(&etag_path);
-                    if std::fs::write(&cache, &text).is_ok() && let Some(etag) = etag {
-                        let _ = std::fs::write(&etag_path, etag);
-                    }
-                }
-                text
-            }
-            Fetched::NotModified => std::fs::read_to_string(&cache).map_err(|e| e.to_string())?,
-            Fetched::RateLimited { .. } => return Err("Owner release check rate limited. Try again later.".into()),
-            _ => return Err("Owner release feed is unavailable.".into()),
-        };
-        let page_items: Vec<serde_json::Value> = serde_json::from_str(&body).map_err(|e| e.to_string())?;
-        let finished = page_items.len() < 30;
-        items.extend(page_items);
-        if finished { break; }
-    }
-    Ok(items)
-}
-
 /// Checks every repository the suite uses. Each repository has its own ETag/cache file, so a
 /// rate limit or outage on one doesn't hide the releases of the other.
 fn check_for_updates(shared: &Shared, http: Option<&Http>, paths: &Paths, force: bool) {
     shared.emit(Event::CheckStarted);
     let repos = suite_repos();
-    check_owner_releases(shared, http, paths);
 
     let Some(http) = http else {
         let why = "secure connections aren't available on this system".to_string();
@@ -757,7 +656,7 @@ fn publish(shared: &Shared, answer: Answer, repo: &str) {
                 update_release = Some((release.tag.clone(), release.version_label()));
                 for app in &SUITE_ANDROID {
                     let source = catalog::release_source_for(app);
-                    if owner_releases::managed(app.id) || source.repo != repo {
+                    if source.repo != repo {
                         continue;
                     }
                     let app_id = app.id.to_string();
@@ -798,7 +697,7 @@ fn publish(shared: &Shared, answer: Answer, repo: &str) {
             }
             Outcome::NoRelease => {
                 for app in &SUITE_ANDROID {
-                    if owner_releases::managed(app.id) || catalog::release_source_for(app).repo != repo {
+                    if catalog::release_source_for(app).repo != repo {
                         continue;
                     }
                     latest.remove(app.id);
@@ -808,7 +707,7 @@ fn publish(shared: &Shared, answer: Answer, repo: &str) {
             Outcome::Failed(why) => {
                 // Keep the release we already know about; the UI shows the failure in the tooltip.
                 for app in &SUITE_ANDROID {
-                    if owner_releases::managed(app.id) || catalog::release_source_for(app).repo != repo {
+                    if catalog::release_source_for(app).repo != repo {
                         continue;
                     }
                     events.push(Event::Latest { app: app.id.to_string(), latest: LatestRelease::Failed(why.clone()), from: Origin::GitHub });
@@ -825,15 +724,16 @@ fn publish(shared: &Shared, answer: Answer, repo: &str) {
 }
 
 /// Downloads and installs (or updates) one app's latest APK.
-fn install(shared: &Shared, bridge: &Bridge, http: Option<&Http>, app_id: &str, release: &Release, stop: &Stop) {
+fn install(shared: &Shared, bridge: &Bridge, http: Option<&Http>, app_id: &str) {
     let Some(app) = catalog::app_by_id(app_id) else {
         shared.emit(Event::JobFinished { app: app_id.to_string(), result: Err("this app isn't part of the Android suite".into()) });
         return;
     };
     let app_name = app.name;
-    let version_label = release.version_label();
+    let release = shared.latest.lock().unwrap_or_else(PoisonError::into_inner).get(app_id).cloned();
+    let version_label = release.as_ref().map_or_else(|| "the latest version".to_string(), Release::version_label);
     let notify_id = format!("download-{app_id}");
-    let Some(asset) = release.assets.first() else {
+    let Some(asset) = release.and_then(|release| release.assets.first().cloned()) else {
         shared.emit(Event::JobFinished { app: app_id.to_string(), result: Err(format!("{app_name} has no Android build yet.")) });
         return;
     };
@@ -843,7 +743,7 @@ fn install(shared: &Shared, bridge: &Bridge, http: Option<&Http>, app_id: &str, 
     };
     // GitHub publishes a SHA-256 digest for every release asset; without one there is nothing to
     // verify the download against, so it isn't installed.
-    let Some(sha256) = asset.sha256.as_deref().filter(|hash| hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())) else {
+    let Some(sha256) = asset.sha256.as_deref().filter(|hash| !hash.is_empty()) else {
         shared.emit(Event::JobFinished {
             app: app_id.to_string(),
             result: Err("the release doesn't publish a checksum for this build, so it wasn't installed".into()),
@@ -851,16 +751,9 @@ fn install(shared: &Shared, bridge: &Bridge, http: Option<&Http>, app_id: &str, 
         return;
     };
 
-    let dest = AndroidBackend::download_path(&shared.files_dir, asset);
-    // Cancellation while queued is honored before touching the network or the installer.
-    if let Err(why) = stop.check() {
-        if why == CANCELLED {
-            http::discard(&dest, asset.size);
-            shared.emit(Event::Paused { app: app_id.to_string(), download: None });
-        }
-        shared.emit(Event::JobFinished { app: app_id.to_string(), result: Err(why) });
-        return;
-    }
+    let dest = AndroidBackend::download_path(&shared.files_dir, &asset);
+    let stop = Arc::new(Stop::default());
+    shared.stops.lock().unwrap_or_else(PoisonError::into_inner).insert(app_id.to_string(), stop.clone());
     let done = http::partial_bytes(&dest, asset.size).unwrap_or(0);
     shared.emit(Event::Progress { app: app_id.to_string(), phase: JobPhase::Downloading { done, total: asset.size } });
     bridge.notify(
@@ -896,8 +789,9 @@ fn install(shared: &Shared, bridge: &Bridge, http: Option<&Http>, app_id: &str, 
                 );
             }
         };
-        http.download(&asset.url, &dest, asset.size, sha256, stop, &mut report).and_then(|()| stop.check())
+        http.download(&asset.url, &dest, asset.size, sha256, &stop, &mut report)
     };
+    shared.stops.lock().unwrap_or_else(PoisonError::into_inner).remove(app_id);
 
     match result {
         Ok(()) => {
@@ -906,31 +800,42 @@ fn install(shared: &Shared, bridge: &Bridge, http: Option<&Http>, app_id: &str, 
             let package = catalog::package_for(app_id);
             let outcome = match bridge.install_apk(&package, &dest, INSTALL_TIMEOUT) {
                 Err(why) if why == SIGNATURE_MISMATCH => {
-                    // An update must never initiate an uninstall: that can erase app-private data.
-                    // The installed app and its data remain untouched; only an independently
-                    // verified APK signed by the original permanent certificate may update it.
-                    Err(format!("Update blocked for {app_name}: the installed app uses a different signing certificate. Your installed app and data have been preserved. Obtain an update signed with the original certificate."))
+                    // Older releases (such as v0.6.0 and earlier) used a different signing key.
+                    // Android forbids an in-place upgrade across keys, so prompt an uninstall and
+                    // immediately install the already-downloaded APK once removed.
+                    bridge.notify(
+                        &notify_id,
+                        &format!("Replace {app_name} to update"),
+                        "Existing install uses an older signing key. Confirm uninstall to continue.",
+                        "downloads",
+                        None,
+                        true,
+                    );
+                    match bridge.uninstall(&package, INSTALL_TIMEOUT) {
+                        Ok(true) => {
+                            shared.redetect.store(true, Ordering::SeqCst);
+                            bridge.notify(&notify_id, &format!("Installing {app_name}"), "Confirm the system prompt to finish.", "downloads", None, true);
+                            bridge.install_apk(&package, &dest, INSTALL_TIMEOUT)
+                        }
+                        Ok(false) => Err(INSTALL_CANCELLED.into()),
+                        Err(why) => Err(format!("Installed version uses a different signing key; uninstall it first ({why}).")),
+                    }
                 }
                 other => other,
             };
             match outcome {
                 Ok(()) => {
                     let _ = std::fs::remove_file(&dest);
-                    shared.emit(Event::ReadyToInstall { app: app_id.to_string(), ready: false });
-                    shared.emit(Event::Paused { app: app_id.to_string(), download: None });
                     shared.redetect.store(true, Ordering::SeqCst);
                     bridge.notify(&notify_id, &format!("{app_name} is installed"), &format!("Version {version_label}"), "downloads", None, false);
                     shared.emit(Event::JobFinished { app: app_id.to_string(), result: Ok(format!("{app_name} is installed.")) });
                 }
                 Err(why) if why == INSTALL_CANCELLED => {
                     // The user dismissed the system prompt: the downloaded APK stays for next time.
-                    shared.emit(Event::ReadyToInstall { app: app_id.to_string(), ready: true });
                     bridge.cancel_notification(&notify_id);
                     shared.emit(Event::JobFinished { app: app_id.to_string(), result: Err(INSTALL_CANCELLED.into()) });
                 }
                 Err(why) => {
-                    // Keep the verified file for an explicit retry; never retry the installer automatically.
-                    shared.emit(Event::ReadyToInstall { app: app_id.to_string(), ready: true });
                     bridge.notify(&notify_id, &format!("Couldn't install {app_name}"), &why, "downloads", None, false);
                     shared.emit(Event::JobFinished { app: app_id.to_string(), result: Err(why) });
                 }

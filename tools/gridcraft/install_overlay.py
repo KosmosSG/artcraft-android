@@ -50,11 +50,11 @@ def stage_candidate_android_version(builder: Path):
     revised = source.replace(anchor,
         '        # GRIDCRAFT_ANDROID_VERSION_NAME_V1: app-info display only; keep upstream semver.\n'
         '        build_gradle(android_meta["package"], min_sdk, target_sdk,\n'
-        '                     16782341 if app == "gridcraft" and version == "0.20.0"\n'
-        '                     and android_meta["package"] == "com.artcraft.gridcraft.edgefix.candidate" else code,\n'
-        '                     "0.20.0-android.6-test" if app == "gridcraft"\n'
+        '                     16782342 if app == "gridcraft" and version == "0.20.0"\n'
+        '                     and android_meta["package"] == "com.artcraft.gridcraft.documenticons.candidate" else code,\n'
+        '                     "0.20.0-android.7-test" if app == "gridcraft"\n'
         '                     and version == "0.20.0"\n'
-        '                     and android_meta["package"] == "com.artcraft.gridcraft.edgefix.candidate"\n'
+        '                     and android_meta["package"] == "com.artcraft.gridcraft.documenticons.candidate"\n'
         '                     else "0.19.1-android.8" if app == "gridcraft"\n'
         '                     and version == "0.19.1"\n'
         '                     and android_meta["package"] == "com.artcraft.gridcraft"\n'
@@ -67,9 +67,22 @@ def stage_candidate_android_version(builder: Path):
     if revised.count(exported_anchor) != 1:
         raise RuntimeError("Pinned Android manifest Activity anchor changed")
     revised = revised.replace(exported_anchor,
-        '        if android_meta.get("package") in ("com.artcraft.gridcraft", "com.artcraft.gridcraft.edgefix.candidate"):\n'
+        '        if android_meta.get("package") in ("com.artcraft.gridcraft", "com.artcraft.gridcraft.documenticons.candidate"):\n'
         '            attrs.append(\'android:enableOnBackInvokedCallback="true"\')\n'
         + exported_anchor, 1)
+    # GC_DOCUMENT_ICON_V1: preserve existing VIEW/SEND associations; explicitly
+    # advertise the approved launcher artwork to Android's resolver. Do not
+    # claim extra MIME types, force defaults, or change any other app.
+    filter_anchor = '            lines.append("            <intent-filter>")'
+    if revised.count(filter_anchor) != 1:
+        raise RuntimeError("Pinned intent-filter renderer changed")
+    revised = revised.replace(filter_anchor,
+        '            if android_meta.get("package") == "com.artcraft.gridcraft.documenticons.candidate" and any(\n'
+        '                a in ("android.intent.action.VIEW", "android.intent.action.SEND", "android.intent.action.SEND_MULTIPLE")\n'
+        '                for a in intent_filter.get("actions", [])):\n'
+        '                lines.append(\'            <intent-filter android:icon="@mipmap/ic_launcher" android:label="GridCraft (Test)">\')\n'
+        '            else:\n'
+        + '    ' + filter_anchor, 1)
     compile(revised, str(generator), "exec")
     generator.write_text(revised)
 

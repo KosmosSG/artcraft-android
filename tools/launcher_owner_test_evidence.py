@@ -22,7 +22,7 @@ def test_summary(folder):
         for k in sums:sums[k]+=int(node.attrib.get(k,0))
         names += [x.attrib.get("name","") for x in node.iter("testcase")]
     require(sums["tests"]>=16 and all(sums[k]==0 for k in ("failures","errors","skipped")),"unit tests not all passed")
-    for name in ["roundTripAndExactTag","deduplicatesAndRejectsMalformed","detectsReplacedAssetAndConflictingChecksum","rejectsWrongUrlDuplicateAssetsAndDraft","rejectsMissingDigestAndUnboundedSize","knownPublisherPinsAreIndependent"]:
+    for name in ["roundTripAndExactTag","deduplicatesAndRejectsMalformed","detectsReplacedAssetAndConflictingChecksum","rejectsWrongUrlDuplicateAssetsAndDraft","rejectsMissingDigestAndUnboundedSize","knownPublisherPinsAreIndependent","columnsRespondToWidthAndTextScale","actionsStackOnNarrowOrLargeText"]:
         require(name in names,"missing regression test "+name)
     return sums
 def cert(path):
@@ -89,6 +89,8 @@ require(not any((node.text or "").strip() or (node.tail or "").strip() for node 
 for marker in ['#000000','#30363B','#087F75','"Update All"','"Install All"','moveTaskToBack(true)','foregroundActive=false','ui.removeCallbacks(progressPoll)','stageVerifiedApk','download_preview']:
     require(marker in main,"required native behavior missing: "+marker)
 require("MAX=13" in queue and "MAX_APK_BYTES" in catalog,"resource bounds missing")
+require("button.setMinHeight(dp(48))" in main and "LauncherLayout.columns(" in main and "addQuickActions(page)" in main,"responsive layout changes missing")
+require("new LinearLayout.LayoutParams(-2,dp(34))" not in main,"clipped fixed-height filter restored")
 require("newSingleThreadExecutor()" in main and "getUsableSpace()" in main,"worker/storage safeguards missing")
 # Review identifies source/host evidence; no physical performance, power or input claim.
 test_evidence=f"Unoptimized and optimized JUnit: {after['tests']} tests each, 0 failures/errors/skips; XML retained"

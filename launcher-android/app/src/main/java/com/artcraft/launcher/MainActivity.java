@@ -59,7 +59,10 @@ public final class MainActivity extends Activity {
     private DownloadManager downloads;
     private LinearLayout root, list, filterRow;
     private EditText searchField;
-    private TextView gridToggle, tableToggle;
+    private TextView gridToggle, tableToggle, batchUpdates, batchInstalls, queueAction;
+    private LinearLayout quickActions;
+    private boolean initialCatalogReveal=true;
+    private final Runnable searchRefresh=()->{if(!isDestroyed())updateCards();};
     private String searchQuery = "";
     private int activeFilter = 0; // 0 all, 1 installed, 2 updates, 3 not installed
     private boolean tableView = false;
@@ -124,6 +127,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         ui.removeCallbacks(progressPoll);
+        ui.removeCallbacks(searchRefresh);
         worker.shutdownNow();
         super.onDestroy();
     }
@@ -193,6 +197,7 @@ public final class MainActivity extends Activity {
         TextView t=new TextView(this);
         t.setText(value); t.setTextColor(color); t.setTextSize(sp);
         t.setGravity(Gravity.CENTER_VERTICAL);
+        t.setIncludeFontPadding(true);
         if(bold) t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
         return t;
     }
@@ -206,52 +211,89 @@ public final class MainActivity extends Activity {
         l.setGravity(Gravity.CENTER_VERTICAL);return l;
     }
 
+    /** All text controls measure their content and font scale; no fixed-height label clipping. */
     private TextView action(String label,boolean primary,int color,Runnable click) {
-        int ink=primary?Color.parseColor(dark?"#15181B":"#F5F7F8"):foreground;
-        TextView button=text(label,13,ink,true);
+        TextView button=text(label,14,primary?Color.WHITE:foreground,true);
         button.setGravity(Gravity.CENTER);
-        button.setPadding(dp(13),dp(10),dp(13),dp(10));
-        button.setBackground(shape(primary?buttonFill:Color.TRANSPARENT,
-            primary?Color.TRANSPARENT:buttonOutline,0));
+        button.setMinHeight(dp(48));
+        button.setPadding(dp(12),dp(8),dp(12),dp(8));
+        button.setBackground(new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(dark?0x28ffffff:0x18000000),
+            shape(primary?buttonFill:Color.TRANSPARENT,primary?Color.TRANSPARENT:buttonOutline,12),null));
+        button.setFocusable(true);
         button.setOnClickListener(v->click.run());
         return button;
+    }
+
+    private LinearLayout.LayoutParams wrapAction(float weight) {
+        return new LinearLayout.LayoutParams(weight>0?0:-2,-2,weight);
+    }
+
+    private boolean compactActions() {
+        return LauncherLayout.stackActions(getResources().getConfiguration().screenWidthDp,
+            getResources().getConfiguration().fontScale);
+    }
+
+    private void addResponsiveAction(LinearLayout row,TextView button,boolean first) {
+        LinearLayout.LayoutParams lp=wrapAction(row.getOrientation()==LinearLayout.HORIZONTAL?1f:0f);
+        if(row.getOrientation()==LinearLayout.VERTICAL){lp.width=-1;if(!first)lp.topMargin=dp(8);}
+        else if(!first)lp.leftMargin=dp(8);
+        row.addView(button,lp);
+    }
+
+    private void styleToggle(TextView button,boolean selected) {
+        button.setTextColor(selected?Color.WHITE:muted);
+        button.setBackground(new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x28ffffff),
+            shape(selected?buttonFill:surface,selected?Color.TRANSPARENT:border,12),null));
+        button.setSelected(selected);
     }
 
     private void buildLayout() {
         root=vertical();root.setBackgroundColor(bg);
         setContentView(root);
         LinearLayout head=horizontal();
-        head.setPadding(dp(16),0,dp(16),0);
-        root.addView(head,new LinearLayout.LayoutParams(-1,dp(52)));
+        head.setPadding(dp(20),dp(8),dp(16),dp(8));
+        root.addView(head,new LinearLayout.LayoutParams(-1,-2));
         ImageView emblem=new ImageView(this);
         emblem.setImageResource(R.drawable.ac_brand_icon);
         emblem.setScaleType(ImageView.ScaleType.FIT_CENTER);
         emblem.setContentDescription("ArtCraft Ac logo");
-        head.addView(emblem,new LinearLayout.LayoutParams(dp(30),dp(30)));
+        head.addView(emblem,new LinearLayout.LayoutParams(dp(36),dp(36)));
         LinearLayout heading=vertical();
         heading.setPadding(dp(12),0,0,0);
         head.addView(heading,new LinearLayout.LayoutParams(0,-2,1f));
-        heading.addView(text("Craft App Suite",18,foreground,true));
+        heading.addView(text("Craft App Suite",20,foreground,true));
+        if(getResources().getConfiguration().screenWidthDp>=600)
+            heading.addView(text("App library and updates",11,muted,false));
         TextView refresh=text("↻",21,muted,false);
         refresh.setGravity(Gravity.CENTER);
         refresh.setContentDescription("Check for updates");
-        head.addView(refresh,new LinearLayout.LayoutParams(dp(42),dp(46)));
+        refresh.setMinHeight(dp(48));refresh.setFocusable(true);
+        refresh.setBackground(shape(surface,border,12));
+        head.addView(refresh,new LinearLayout.LayoutParams(dp(48),-2));
         refresh.setOnClickListener(v->refreshCatalog());
         TextView menu=text("⚙",19,muted,false);
         menu.setGravity(Gravity.CENTER);
-        menu.setPadding(dp(9),0,dp(1),0);
-        head.addView(menu,new LinearLayout.LayoutParams(dp(43),dp(48)));
+        menu.setMinHeight(dp(48));menu.setFocusable(true);
+        menu.setContentDescription("Launcher settings and more actions");
+        menu.setBackground(shape(surface,border,12));
+        LinearLayout.LayoutParams menuLp=new LinearLayout.LayoutParams(dp(48),-2);
+        menuLp.leftMargin=dp(8);head.addView(menu,menuLp);
         menu.setOnClickListener(v->openMenu(menu));
 
         scroller=new ScrollView(this);
         scroller.setFillViewport(true);scroller.setClipToPadding(false);
         root.addView(scroller,new LinearLayout.LayoutParams(-1,0,1f));
-        LinearLayout page=vertical();page.setPadding(dp(17),dp(7),dp(17),dp(20));
+        LinearLayout page=vertical();page.setPadding(dp(16),dp(6),dp(16),dp(20));
         scroller.addView(page);
         addCatalogToolbar(page);
-        summary=text("",12,muted,false);
-        summary.setPadding(dp(2),dp(10),dp(2),dp(8));
-        page.addView(summary);
+        summary=text("",13,muted,false);
+        summary.setPadding(dp(14),dp(12),dp(14),dp(12));
+        summary.setBackground(shape(surface,Color.TRANSPARENT,14));
+        LinearLayout.LayoutParams summaryLp=new LinearLayout.LayoutParams(-1,-2);
+        summaryLp.topMargin=dp(8);summaryLp.bottomMargin=dp(8);page.addView(summary,summaryLp);
+        addQuickActions(page);
         list=vertical();page.addView(list);
         downloadPanel=vertical();
         downloadPanel.setPadding(dp(18),dp(12),dp(18),dp(12));
@@ -269,7 +311,7 @@ public final class MainActivity extends Activity {
         downloadText.addView(downloadTitle);
         downloadText.addView(downloadInfo);
         downloadButton=action("Cancel",false,accent,this::cancelDownload);
-        LinearLayout.LayoutParams buttonLp=new LinearLayout.LayoutParams(dp(96),dp(38));
+        LinearLayout.LayoutParams buttonLp=new LinearLayout.LayoutParams(-2,-2);
         buttonLp.setMargins(dp(8),0,0,0);
         downloadRow.addView(downloadButton,buttonLp);
         downloadProgress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
@@ -280,9 +322,10 @@ public final class MainActivity extends Activity {
         downloadPanel.addView(downloadProgress,barLp);
         downloadPanel.setVisibility(View.GONE);
         banner=text("Updates are checked manually. You can enable startup checking in settings.",13,foreground,false);
-        banner.setPadding(dp(18),dp(14),dp(18),dp(14));
-        banner.setBackground(shape(dark?Color.BLACK:Color.parseColor("#E5E9EC"),border,0));
-        root.addView(banner,new LinearLayout.LayoutParams(-1,-2));
+        banner.setPadding(dp(16),dp(10),dp(16),dp(10));
+        banner.setBackground(shape(surface,Color.TRANSPARENT,12));
+        LinearLayout.LayoutParams bannerLp=new LinearLayout.LayoutParams(-1,-2);
+        bannerLp.setMargins(dp(16),dp(4),dp(16),dp(8));root.addView(banner,bannerLp);
         updateCards();
     }
 
@@ -291,41 +334,54 @@ public final class MainActivity extends Activity {
 
     private void addCatalogToolbar(LinearLayout page) {
         LinearLayout controls=horizontal();
-        controls.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams controlsLp=new LinearLayout.LayoutParams(-1,dp(42));
-        controlsLp.setMargins(0,dp(12),0,dp(4));
-        page.addView(controls,controlsLp);
+        LinearLayout.LayoutParams controlsLp=new LinearLayout.LayoutParams(-1,-2);
+        controlsLp.bottomMargin=dp(8);page.addView(controls,controlsLp);
         searchField=new EditText(this);
-        searchField.setSingleLine(true); searchField.setTextSize(14);
-        searchField.setTextColor(foreground); searchField.setHintTextColor(muted);
-        searchField.setHint("Search apps"); searchField.setPadding(dp(13),0,dp(10),0);
-        searchField.setBackground(shape(surface,border,0)); searchField.setText(searchQuery);
-        controls.addView(searchField,new LinearLayout.LayoutParams(0,-1,1f));
+        searchField.setSingleLine(true);searchField.setTextSize(15);searchField.setMinHeight(dp(48));
+        searchField.setTextColor(foreground);searchField.setHintTextColor(muted);
+        searchField.setHint("Search apps");searchField.setContentDescription("Search apps");
+        searchField.setPadding(dp(14),dp(8),dp(12),dp(8));
+        searchField.setBackground(shape(surface,border,12));searchField.setText(searchQuery);
+        controls.addView(searchField,new LinearLayout.LayoutParams(0,-2,1f));
         searchField.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence value,int start,int count,int after) {}
             @Override public void onTextChanged(CharSequence value,int start,int before,int count) {
-                searchQuery=value==null?"":value.toString(); updateCards();
+                searchQuery=value==null?"":value.toString();
+                ui.removeCallbacks(searchRefresh);ui.postDelayed(searchRefresh,100);
             }
             @Override public void afterTextChanged(Editable value) {}
         });
-        gridToggle=text("▦",21,tableView?muted:Color.WHITE,true);
-        gridToggle.setGravity(Gravity.CENTER); gridToggle.setContentDescription("Show apps as cards");
-        gridToggle.setBackground(shape(tableView?Color.TRANSPARENT:buttonFill,border,0));
-        LinearLayout.LayoutParams toggleLp=new LinearLayout.LayoutParams(dp(44),-1);
-        toggleLp.setMargins(dp(7),0,0,0); controls.addView(gridToggle,toggleLp);
-        gridToggle.setOnClickListener(v->{tableView=false;updateCards();});
-        tableToggle=text("☷",21,tableView?Color.WHITE:muted,true);
-        tableToggle.setGravity(Gravity.CENTER); tableToggle.setContentDescription("Show apps as a table");
-        tableToggle.setBackground(shape(tableView?buttonFill:Color.TRANSPARENT,border,0));
-        LinearLayout.LayoutParams tableLp=new LinearLayout.LayoutParams(dp(44),-1);
-        tableLp.setMargins(dp(5),0,0,0); controls.addView(tableToggle,tableLp);
-        tableToggle.setOnClickListener(v->{tableView=true;updateCards();});
+        gridToggle=action("▦",!tableView,accent,()->{tableView=false;updateCards();});
+        gridToggle.setTextSize(21);gridToggle.setContentDescription("Grid view");
+        gridToggle.setPadding(dp(8),dp(6),dp(8),dp(6));
+        LinearLayout.LayoutParams toggleLp=new LinearLayout.LayoutParams(dp(48),-2);
+        toggleLp.leftMargin=dp(8);controls.addView(gridToggle,toggleLp);
+        tableToggle=action("☷",tableView,accent,()->{tableView=true;updateCards();});
+        tableToggle.setTextSize(21);tableToggle.setContentDescription("Table view");
+        tableToggle.setPadding(dp(8),dp(6),dp(8),dp(6));
+        LinearLayout.LayoutParams tableLp=new LinearLayout.LayoutParams(dp(48),-2);
+        tableLp.leftMargin=dp(6);controls.addView(tableToggle,tableLp);
+
         HorizontalScrollView filters=new HorizontalScrollView(this);
         filters.setHorizontalScrollBarEnabled(false);
-        LinearLayout.LayoutParams filtersLp=new LinearLayout.LayoutParams(-1,dp(42));
-        filtersLp.setMargins(0,dp(4),0,dp(7)); page.addView(filters,filtersLp);
-        filterRow=horizontal(); filterRow.setGravity(Gravity.CENTER_VERTICAL);
-        filters.addView(filterRow); updateFilterButtons();
+        filters.setFillViewport(false);
+        LinearLayout.LayoutParams filtersLp=new LinearLayout.LayoutParams(-1,-2);
+        filtersLp.bottomMargin=dp(4);page.addView(filters,filtersLp);
+        filterRow=horizontal();filterRow.setGravity(Gravity.CENTER_VERTICAL);
+        filters.addView(filterRow,new android.widget.FrameLayout.LayoutParams(-2,-2));
+        updateFilterButtons();
+    }
+
+    private void addQuickActions(LinearLayout page) {
+        quickActions=compactActions()?vertical():horizontal();
+        LinearLayout.LayoutParams rowLp=new LinearLayout.LayoutParams(-1,-2);
+        rowLp.bottomMargin=dp(8);page.addView(quickActions,rowLp);
+        batchUpdates=action("Update All",true,accent,()->reviewBatch(true));
+        batchInstalls=action("Install All",false,accent,()->reviewBatch(false));
+        queueAction=action("Downloads",false,accent,this::showQueue);
+        addResponsiveAction(quickActions,batchUpdates,true);
+        addResponsiveAction(quickActions,batchInstalls,false);
+        addResponsiveAction(quickActions,queueAction,false);
     }
 
     private void updateFilterButtons() {
@@ -337,8 +393,9 @@ public final class MainActivity extends Activity {
             TextView chip=action(labels[i],activeFilter==i,accent,()->{
                 activeFilter=selected; updateFilterButtons(); updateCards();
             });
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,dp(34));
-            lp.setMargins(0,0,dp(7),0); filterRow.addView(chip,lp);
+            chip.setSelected(activeFilter==i);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);
+            lp.setMargins(0,0,dp(8),0);filterRow.addView(chip,lp);
         }
     }
 
@@ -360,7 +417,7 @@ public final class MainActivity extends Activity {
         int position=scroller==null?0:scroller.getScrollY();
         list.removeAllViews();
         int width=getResources().getConfiguration().screenWidthDp;
-        int columns=width<680?1:(width<1050?2:3);
+        int columns=LauncherLayout.columns(width,getResources().getConfiguration().fontScale);
         int installedCount=0,updates=0,officialCount=0;
         java.util.ArrayList<CatalogClient.App> official=new java.util.ArrayList<>();
         java.util.ArrayList<CatalogClient.App> community=new java.util.ArrayList<>();
@@ -374,13 +431,12 @@ public final class MainActivity extends Activity {
         }
         int communityCount=CatalogClient.APPS.length-officialCount;
         summary.setText(installedCount+" of "+CatalogClient.APPS.length+" apps installed  ·  "+
-            officialCount+" official  ·  "+communityCount+" community  ·  "+
-            (checking?"Checking releases…":updates+" updates"));
+            (checking?"Checking releases…":!catalogLoaded?"Updates not checked":updates+" updates")+
+            "\n"+officialCount+" official  ·  "+communityCount+" community");
+        if(queueAction!=null)queueAction.setText(queued.isEmpty()?"Downloads":"Downloads ("+queued.size()+")");
         if(gridToggle!=null) {
-            gridToggle.setTextColor(tableView?muted:Color.WHITE);
-            gridToggle.setBackground(shape(tableView?Color.TRANSPARENT:buttonFill,border,0));
-            tableToggle.setTextColor(tableView?Color.parseColor(dark?"#0B0B0C":"#F2F1EE"):muted);
-            tableToggle.setBackground(shape(tableView?buttonFill:Color.TRANSPARENT,border,0));
+            styleToggle(gridToggle,!tableView);
+            styleToggle(tableToggle,tableView);
         }
         addSectionHeader("OFFICIAL ARTCRAFT APPS",official.size(),countInstalled(official),officialExpanded,
             ()->{officialExpanded=!officialExpanded;updateCards();});
@@ -390,6 +446,7 @@ public final class MainActivity extends Activity {
         if(communityExpanded) { if(tableView)addAppTable(community); else addAppGrid(community,columns); }
         if(official.isEmpty() && community.isEmpty())
             list.addView(text("No apps match this search or filter.",13,muted,false));
+        initialCatalogReveal=false;
         if(scroller!=null)scroller.post(()->scroller.scrollTo(0,position));
     }
 
@@ -425,7 +482,7 @@ public final class MainActivity extends Activity {
                 cardLp.setMargins(dp(4),dp(4),dp(4),dp(8));
                 View card=appCard(group.get(idx));
                 row.addView(card,cardLp);
-                animateCatalogItem(card,i+j);
+                if(initialCatalogReveal)animateCatalogItem(card,i+j);
             }
         }
     }
@@ -435,7 +492,7 @@ public final class MainActivity extends Activity {
             PackageInfo pkg=installed(app.packageName);
             CatalogClient.Release remote=available.get(app.key);
             LinearLayout row=horizontal(); row.setPadding(dp(10),dp(9),dp(8),dp(9));
-            row.setBackground(shape(surface,border,0));
+            row.setBackground(shape(surface,Color.TRANSPARENT,12));
             LinearLayout.LayoutParams rowLp=new LinearLayout.LayoutParams(-1,-2);
             rowLp.setMargins(dp(2),dp(3),dp(2),dp(3)); list.addView(row,rowLp);
             row.addView(appIcon(app),new LinearLayout.LayoutParams(dp(38),dp(38)));
@@ -444,28 +501,38 @@ public final class MainActivity extends Activity {
             labels.addView(text(app.name,14,foreground,true));
             String status=pkg==null?"Not installed":"Installed · v"+safe(pkg.versionName);
             if(remote!=null)status+=" · latest v"+remote.version;
-            labels.addView(text(status,10,muted,false));
+            labels.addView(text(status,12,muted,false));
             boolean update=pkg!=null && remote!=null &&
                 ReleaseRules.compareVersions(remote.version,pkg.versionName)>0;
             String label=update?"Update":(pkg!=null?"Open":"Download");
             Runnable click=update && !app.community?()->confirmDownload(app,remote):
                 pkg!=null?()->openApp(app):app.community?()->openCommunityRepo(app):
                 remote!=null?()->confirmDownload(app,remote):()->lookupAppRelease(app,true);
-            row.addView(action(label,true,accent,click),new LinearLayout.LayoutParams(-2,dp(36)));
+            TextView primary=action(label,true,accent,click);
+            if(compactActions()) {
+                row.setOnClickListener(v->showAppDetails(app));row.setFocusable(true);
+                LinearLayout outer=vertical();
+                list.removeView(row);outer.addView(row,new LinearLayout.LayoutParams(-1,-2));
+                outer.addView(primary,new LinearLayout.LayoutParams(-1,-2));
+                list.addView(outer,rowLp);
+            } else row.addView(primary,new LinearLayout.LayoutParams(-2,-2));
         }
     }
 
     private void addSectionHeader(String heading,int total,int installed,boolean expanded,Runnable toggle) {
         LinearLayout header=horizontal();
         header.setPadding(dp(16),dp(12),dp(16),dp(12));
-        header.setBackground(shape(Color.TRANSPARENT,border,0));
+        header.setBackground(shape(surface,Color.TRANSPARENT,14));
+        header.setFocusable(true);
         LinearLayout labels=vertical();
         header.addView(labels,new LinearLayout.LayoutParams(0,-2,1f));
-        labels.addView(text(heading,13,foreground,true));
+        labels.addView(text(heading,14,foreground,true));
         labels.addView(text(installed+" of "+total+" installed",11,muted,false));
         TextView arrow=text(expanded?"−":"+",20,muted,false);
         arrow.setGravity(Gravity.CENTER);
-        header.addView(arrow,new LinearLayout.LayoutParams(dp(32),dp(38)));
+        arrow.setMinHeight(dp(48));
+        header.addView(arrow,new LinearLayout.LayoutParams(dp(40),-2));
+        header.setContentDescription(heading+", "+installed+" of "+total+" installed, "+(expanded?"expanded":"collapsed"));
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
         lp.setMargins(dp(3),dp(12),dp(3),dp(5));
         list.addView(header,lp);
@@ -519,8 +586,8 @@ public final class MainActivity extends Activity {
         PackageInfo installed=installed(app.packageName);
         CatalogClient.Release remote=available.get(app.key);
         LinearLayout card=vertical();
-        card.setPadding(dp(20),dp(18),dp(20),dp(18));
-        card.setBackground(shape(surface,border,0));
+        card.setPadding(dp(16),dp(16),dp(16),dp(16));
+        card.setBackground(shape(surface,Color.TRANSPARENT,16));
         card.setElevation(0f);
         card.setClickable(true);
         card.setFocusable(true);
@@ -532,7 +599,10 @@ public final class MainActivity extends Activity {
         LinearLayout title=vertical();title.setPadding(dp(10),0,0,0);
         row.addView(title,new LinearLayout.LayoutParams(0,-2,1f));
         title.addView(text(app.name,16,foreground,true));
-        title.addView(text(installed!=null?"Installed":"Not installed",11,muted,false));
+        boolean needsUpdate=installed!=null && remote!=null &&
+            ReleaseRules.compareVersions(remote.version,installed.versionName)>0;
+        title.addView(text(needsUpdate?"Update available":installed!=null?"Installed":"Not installed",12,
+            needsUpdate?accent:muted,false));
         String note;
         if(remote==null) {
             if(app.community)note="Community project  ·  "+app.repo;
@@ -540,17 +610,13 @@ public final class MainActivity extends Activity {
                 installed==null?"Tap Download to check latest APK":"Tap Info to check releases";
         } else note=(remote.preview?"Preview ":"Release ")+"v"+remote.version;
         TextView detail=text(note,12,muted,false);
-        detail.setMaxLines(2);
-        detail.setPadding(0,dp(11),0,dp(9));
+        detail.setPadding(0,dp(12),0,dp(6));
         card.addView(detail);
         if(installed!=null) {
             TextView current=text("On device: v"+safe(installed.versionName),12,muted,false);
-            current.setMaxLines(1);current.setEllipsize(android.text.TextUtils.TruncateAt.END);
             card.addView(current);
         }
-        boolean needsUpdate=installed!=null && remote!=null &&
-            ReleaseRules.compareVersions(remote.version,installed.versionName)>0;
-        LinearLayout buttons=horizontal();
+        LinearLayout buttons=compactActions()?vertical():horizontal();
         buttons.setPadding(0,dp(12),0,0);
         card.addView(buttons);
         String label=needsUpdate && !app.community?"Update":(installed!=null?"Open":"Download");
@@ -561,13 +627,11 @@ public final class MainActivity extends Activity {
         else if(remote!=null)onPrimary=()->confirmDownload(app,remote);
         else onPrimary=()->lookupAppRelease(app,true);
         TextView primary=action(label,true,accent,onPrimary);
-        buttons.addView(primary,new LinearLayout.LayoutParams(0,dp(40),1f));
+        addResponsiveAction(buttons,primary,true);
         String secondaryLabel=app.community?"Repository":(installed!=null?"Info":"Details");
         Runnable secondaryAction=app.community?()->openCommunityRepo(app):()->showAppDetails(app);
         TextView secondary=action(secondaryLabel,false,accent,secondaryAction);
-        LinearLayout.LayoutParams secondLp=new LinearLayout.LayoutParams(0,dp(40),1f);
-        secondLp.setMargins(dp(6),0,0,0);
-        buttons.addView(secondary,secondLp);
+        addResponsiveAction(buttons,secondary,false);
         return card;
     }
 
@@ -667,7 +731,7 @@ public final class MainActivity extends Activity {
     private void openMenu(View anchor) {
         LinearLayout content=vertical();
         content.setPadding(dp(7),dp(7),dp(7),dp(7));
-        content.setBackground(shape(bg,border,0));
+        content.setBackground(shape(bg,border,16));
 
         ScrollView scroll=new ScrollView(this);
         scroll.setVerticalScrollBarEnabled(false);
@@ -676,8 +740,8 @@ public final class MainActivity extends Activity {
 
         int maxWidth=(int)(getResources().getDisplayMetrics().widthPixels/dp(1));
         int menuWidth=Math.min(308,Math.max(210,maxWidth-32));
-        int menuHeight=Math.min(dp(500),
-            getResources().getDisplayMetrics().heightPixels-dp(120));
+        int menuHeight=Math.max(dp(96),Math.min(dp(560),
+            getResources().getDisplayMetrics().heightPixels-dp(120)));
         PopupWindow popup=new PopupWindow(scroll,dp(menuWidth),menuHeight,true);
         popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         popup.setOutsideTouchable(true);
@@ -736,7 +800,7 @@ public final class MainActivity extends Activity {
         scroll.setAlpha(0f);
         scroll.setScaleX(0.96f);scroll.setScaleY(0.96f);
         scroll.setTranslationY(-dp(8));
-        popup.showAsDropDown(anchor,0,dp(5),Gravity.RIGHT);
+        popup.showAsDropDown(anchor,0,dp(5),Gravity.END);
         scroll.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
             .setDuration(230L).setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f)).start();
         for(int i=0;i<content.getChildCount();i++) {
@@ -757,7 +821,7 @@ public final class MainActivity extends Activity {
         Dialog dialog=new Dialog(this);
         LinearLayout panel=vertical();
         panel.setPadding(dp(22),dp(20),dp(22),dp(22));
-        panel.setBackground(shape(surface,border,0));
+        panel.setBackground(shape(surface,border,20));
 
         LinearLayout heading=horizontal();
         heading.setGravity(Gravity.CENTER_VERTICAL);
@@ -771,7 +835,8 @@ public final class MainActivity extends Activity {
         heading.addView(names,new LinearLayout.LayoutParams(0,-2,1f));
         TextView close=text("×",28,muted,false);
         close.setGravity(Gravity.CENTER);
-        heading.addView(close,new LinearLayout.LayoutParams(dp(38),dp(42)));
+        close.setMinHeight(dp(48));close.setContentDescription("Close details");close.setFocusable(true);
+        heading.addView(close,new LinearLayout.LayoutParams(dp(48),-2));
         close.setOnClickListener(v->dialog.dismiss());
         panel.addView(heading);
 
@@ -789,24 +854,26 @@ public final class MainActivity extends Activity {
         summary.setPadding(0,0,0,dp(18));
         panel.addView(summary);
 
-        LinearLayout actions=horizontal();
-        String primaryLabel=pkg!=null?"Open":(remote!=null?"Download":"Check releases");
-        Runnable primaryAction=pkg!=null?()->openApp(app):app.community?()->openCommunityRepo(app):
+        LinearLayout actions=compactActions()?vertical():horizontal();
+        boolean update=pkg!=null && remote!=null && !app.community &&
+            ReleaseRules.compareVersions(remote.version,pkg.versionName)>0;
+        String primaryLabel=update?"Update":pkg!=null?"Open":(remote!=null?"Download":"Check releases");
+        Runnable primaryAction=update?()->confirmDownload(app,remote):pkg!=null?()->openApp(app):app.community?()->openCommunityRepo(app):
             remote!=null?()->confirmDownload(app,remote):()->lookupAppRelease(app,true);
         TextView primary=action(primaryLabel,true,accent,()->{dialog.dismiss();primaryAction.run();});
-        actions.addView(primary,new LinearLayout.LayoutParams(0,dp(44),1f));
+        addResponsiveAction(actions,primary,true);
         TextView secondary=action(app.community?"Repository":"Release notes",false,accent,()->{
             dialog.dismiss();
             if(app.community)openCommunityRepo(app);
             else if(remote!=null)openUrl(remote.notesUrl);
             else lookupAppRelease(app,false);
         });
-        LinearLayout.LayoutParams secondaryLp=new LinearLayout.LayoutParams(0,dp(44),1f);
-        secondaryLp.setMargins(dp(8),0,0,0);
-        actions.addView(secondary,secondaryLp);
+        addResponsiveAction(actions,secondary,false);
         panel.addView(actions);
 
-        dialog.setContentView(panel);
+        ScrollView detailsScroll=new ScrollView(this);
+        detailsScroll.setFillViewport(false);detailsScroll.addView(panel);
+        dialog.setContentView(detailsScroll);
         dialog.setOnShowListener(d->panel.post(()->panel.animate().alpha(1f).translationY(0f)
             .scaleX(1f).scaleY(1f).setDuration(280L)
             .setInterpolator(new android.view.animation.DecelerateInterpolator(1.35f)).start()));
@@ -820,7 +887,8 @@ public final class MainActivity extends Activity {
             window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             window.setGravity(Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
             window.setLayout(Math.min(getResources().getDisplayMetrics().widthPixels-dp(28),dp(640)),
-                WindowManager.LayoutParams.WRAP_CONTENT);
+                Math.min(getResources().getDisplayMetrics().heightPixels-dp(80),
+                    Math.max(dp(280),panel.getMeasuredHeight()+dp(32))));
             WindowManager.LayoutParams params=window.getAttributes();
             params.dimAmount=0.42f;window.setAttributes(params);
         }
@@ -829,7 +897,7 @@ public final class MainActivity extends Activity {
     private void menuGroup(LinearLayout content,String label) {
         TextView heading=text(label,10,muted,true);
         heading.setPadding(dp(15),dp(9),dp(12),dp(4));
-        content.addView(heading,new LinearLayout.LayoutParams(-1,dp(33)));
+        content.addView(heading,new LinearLayout.LayoutParams(-1,-2));
     }
 
     private void menuDivider(LinearLayout content) {
@@ -846,16 +914,11 @@ public final class MainActivity extends Activity {
         item.setMinHeight(dp(46));
         item.setPadding(dp(15),dp(10),dp(10),dp(10));
         item.setGravity(Gravity.CENTER_VERTICAL);
-        item.setBackground(shape(highlighted? (dark?Color.argb(20,242,241,238):Color.argb(18,16,16,20)):
-            Color.TRANSPARENT,Color.TRANSPARENT,0));
+        item.setBackground(new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(dark?0x28ffffff:0x18000000),
+            shape(highlighted?(dark?0x14f2f1ee:0x12101014):Color.TRANSPARENT,Color.TRANSPARENT,10),null));
+        item.setFocusable(true);
         item.setOnClickListener(view->{popup.dismiss();onSelect.run();});
-        item.setOnTouchListener((view,event)->{
-            if(event.getAction()==android.view.MotionEvent.ACTION_DOWN)
-                view.setBackground(shape(dark?Color.argb(28,242,241,238):Color.argb(24,16,16,20),Color.TRANSPARENT,0));
-            else if(event.getAction()==android.view.MotionEvent.ACTION_UP || event.getAction()==android.view.MotionEvent.ACTION_CANCEL)
-                view.setBackground(shape(highlighted?(dark?Color.argb(20,242,241,238):Color.argb(18,16,16,20)):Color.TRANSPARENT,Color.TRANSPARENT,0));
-            return false;
-        });
         content.addView(item,new LinearLayout.LayoutParams(-1,-2));
     }
 
@@ -1093,6 +1156,7 @@ public final class MainActivity extends Activity {
 
     private void updateDownloadProgress() {
         if(downloadPanel==null || settings==null || downloads==null)return;
+        if(queueAction!=null)queueAction.setText(queued.isEmpty()?"Downloads":"Downloads ("+queued.size()+")");
         long id=settings.getLong("download_id",-1L);
         if(id<=0 || checkingDownload || readyInstall!=null) {
             if(checkingDownload) {
@@ -1104,7 +1168,8 @@ public final class MainActivity extends Activity {
             } else if(readyInstall!=null) {
                 downloadPanel.setVisibility(View.VISIBLE);
                 downloadTitle.setText("APK verified — ready to install");
-                downloadInfo.setText(readyInstall.getName());
+                downloadInfo.setText(settings.getString("download_package","").replace("com.artcraft.","")+
+                    " · v"+settings.getString("download_version",""));
                 downloadProgress.setIndeterminate(false);
                 downloadProgress.setProgress(100);
                 downloadButton.setVisibility(View.VISIBLE);

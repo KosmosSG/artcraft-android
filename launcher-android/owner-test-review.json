@@ -3,8 +3,8 @@
   "baseline": "artcraft-launcher-v0.1.0-android.10",
   "baseline_source": "6adc2d9168338c3d879ecee422cd79bebe41bf01",
   "native_review_source": "ed9170352e96d1222128bbdfd50e836657a4572f",
-  "reviewed_parent": "e1624d5b2a2fcef6478e50f12de6f3eea659d94c",
-  "review_method": "AI-assisted line-by-line review of native MainActivity, CatalogClient, ReleaseRules, DownloadQueue, TrustedSigners, ApkProvider, manifest, Gradle, baseline native sources and certificate-verification script; repeated unit tests and Android lint in CI. Not independent human or device review. Follow-up review of receiver removal, lifecycle polling, manifest normalization and lint diagnostics after run 48017751106.",
+  "reviewed_parent": "74fa72439bdb40a6f7ce1e7e4ea7689036eb6c7d",
+  "review_method": "AI-assisted line-by-line review of native MainActivity, CatalogClient, ReleaseRules, DownloadQueue, TrustedSigners, ApkProvider, manifest, Gradle, baseline native sources and certificate-verification script; repeated unit tests and Android lint in CI. Not independent human or device review. Follow-up review of receiver removal, lifecycle polling, manifest normalization and lint diagnostics after run 48017751106. Follow-up review of adaptive native UI after owner screenshot showing clipped filter labels.",
   "addressed_findings": [
     "Reconciled separate native production lineage; experimental unrelated Rust launcher changes reverted.",
     "Exact tag, release channel, uploaded ARM64 asset name, published digest and byte count; checksum file must agree with asset digest. Replaced assets and duplicate selections rejected.",
@@ -12,14 +12,16 @@
     "Signer continuity and strictly increasing installed versionCode; generated additional trust pins from exact historical published APK pairs; no automatic uninstall or signing.",
     "Verified APK rehashed in private staging file; provider grants only the authorized read-only file. Background progress callbacks stopped on pause; no installer launch while backgrounded.",
     "Bounded network text and page scan, one active download, one worker, 13 queue entries, storage reservation, and R8 optimization. Community apps remain discovery-only.",
-    "Removed unnecessary broadcast receiver and its legacy unflagged registration; system DownloadManager queried on resume and foreground progress poll. Corrected literal escaped newlines in package visibility manifest, preserving all package queries. Full Android lint report retained and printed even on failure, with nonzero exit preserved."
+    "Removed unnecessary broadcast receiver and its legacy unflagged registration; system DownloadManager queried on resume and foreground progress poll. Corrected literal escaped newlines in package visibility manifest, preserving all package queries. Full Android lint report retained and printed even on failure, with nonzero exit preserved.",
+    "Replaced fixed-height text controls with content-measured wrap-content and 48dp minimum touch targets, white-on-teal primary text, rounded cards and controls, accessible native ripple/focus, responsive column count with font scale, stacked narrow actions, scrollable details, direct batch controls, two-line summary and search debounce. Original icon, palette, catalogue and security flows retained. Added deterministic layout-policy tests; device font scaling and actual view rendering remain to be checked."
   ],
   "scope_limitations": [
     "Native Android launcher restoration, not a merge of the unrelated Rust upstream launcher v0.20.7.",
     "SoundCraft and FigCraft lack verified public stable baseline pairs in this audit. Fresh install fails closed pending independently verified publisher identity and matching published release.",
     "Android DownloadManager handles interruption and resume; no manual byte-range pause, persistent completed history or unattended installation. Batch is sequential with explicit Next after individual system confirmation.",
     "Crash in the narrow window between system DownloadManager enqueue and preference commit can leave an orphaned download; no unrecorded APK can be installed. Device lifecycle and retry behavior require device verification.",
-    "Device-specific measurements and Android installer behavior remain pending; no production publication or device acceptance."
+    "Device-specific measurements and Android installer behavior remain pending; no production publication or device acceptance.",
+    "Owner screenshot exposed clipped label descenders in the prior build. Layout source and responsive breakpoints changed; physical-device clipping, large font scale, portrait and landscape rendering still require owner verification. The UI changes do not add manual download pause or completed history."
   ],
   "owner_approval": "2026-12-08: owner explicitly accepted documented increase from 45,816 to 72,789 bytes to retain functionality; modest additional safety-code growth is assessed below, not an unlimited size waiver.",
   "maximum_candidate_bytes": 80068,

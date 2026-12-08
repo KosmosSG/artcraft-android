@@ -13,7 +13,7 @@ permissions:
   contents: read
 concurrency:
   group: cadcraft-v0210-android5-dwg-test
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   build-arm64-test:
     if: github.repository == 'KosmosSG/artcraft-android' && github.ref_name == 'feature/cadcraft-v0210-android4-files-escape-20261208'

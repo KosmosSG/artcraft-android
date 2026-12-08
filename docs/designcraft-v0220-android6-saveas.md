@@ -1,0 +1,10 @@
+# DesignCraft Android.6 isolated test
+
+Baseline: published designcraft-v0.22.0-android.5, commit 8cc67af19c1ae4ab22724c8f03a0d5e294ec1b54. No production signer or release writes.
+
+- Save As: native DesignCraft and IDML formats, upstream IDML loss warning retained, Android ACTION_CREATE_DOCUMENT with correct MIME.
+- Save acknowledgement before marking the active revision saved; cancellation, failure, wrong extension, and stale revision leave work open. Ctrl+S reuses a supported existing path, otherwise opens the picker.
+- Hardware Escape consumed before Activity Back dispatch and forwarded once to egui. System Back remains the Android.5 background action.
+- Native MIME registration plus preserved existing IDML, INDD, INDT and PDF filters; Android selects defaults through its own UI. Providers with opaque content URI and generic MIME may not offer an extension-specific app. Do not register all octet-stream files.
+- Source anchors are checked during CI; runtime acceptance still needed for both formats, cancellation, reopen, repeated Ctrl+S, file manager cold/warm start, ESC with editor/DCS dialog and system gesture.
+- Lightweight ten-rule evidence; no permanent signing, merge or publication.

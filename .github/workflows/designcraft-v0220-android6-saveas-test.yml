@@ -1,0 +1,322 @@
+name: DesignCraft v0.22.0 Android.6 Save As, native picker, file association and ESC test
+# Engineering-only preflight; isolated package, no production signer or release.
+on:
+  push:
+    branches: [integration/designcraft-v0220-android6-saveas-20261208]
+    paths: [.github/workflows/designcraft-v0220-android6-saveas-test.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: designcraft-v0220-android6-saveas-test
+  cancel-in-progress: false
+jobs:
+  disposable-arm64:
+    if: github.repository == 'KosmosSG/artcraft-android'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      ARTCRAFT_TARGET_SDK: '35'
+      ARTCRAFT_BUILD_TOOLS_VERSION: '35.0.0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_DEV_STRIP: 'debuginfo'
+      CARGO_PROFILE_DEV_OPT_LEVEL: 'z'
+      CARGO_PROFILE_DEV_LTO: 'true'
+      CARGO_PROFILE_DEV_CODEGEN_UNITS: '1'
+      CARGO_BUILD_JOBS: '2'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify official upstream v0.22.0 identity
+        run: |
+          set -euo pipefail
+          git ls-remote https://github.com/storytold/designcraft.git refs/tags/v0.22.0 |
+            awk '{print $1}' | grep -qx d1cedf0989c950dabd1204e6e343b40510f42feb
+          python3 -m py_compile tools/designcraft/stage_v0220_android6_saveas.py tools/designcraft/prepare_v0220_android6_builder.py tools/designcraft/stage_v0201_wheel.py tools/designcraft/stage_v0201_native.py tools/designcraft/dry_run_v0220_source_port.py
+          grep -Fq '#43081F' tools/designcraft/dc_stylus_wheel.rs
+          grep -Fq '#EC4869' tools/designcraft/dc_stylus_wheel.rs
+          rustfmt --edition 2024 --emit stdout tools/designcraft/dc_stylus_wheel.rs >/dev/null
+          test "$(git hash-object tools/designcraft/dc_stylus_wheel.rs)" = 146b0a67e79e094ebc682bb5459dcb1ef72d613e
+          test "$(git hash-object tools/designcraft/support/update_methods.java)" = 63642f1f821f5656c382ade1dea1b9a33459de1e
+          test "$(git hash-object tools/designcraft/install_v017_updater.py)" = 25f72f0a266204d67efc5e97920747efd646249c
+          test "$(git hash-object tools/designcraft/stage_v0201_wheel.py)" = d84ded0f298d7e38c6ffc3b92b810c9a7b89b98c
+          test "$(git hash-object tools/designcraft/stage_v0201_native.py)" = 2725b5b416dcf9c4d0e95be1788d2bf10278e262
+          test "$(git hash-object tools/designcraft/v016_android.rs)" = 7d64b58d135ca69a3a70ed5b23b79c89db01b282
+          grep -Fq 'dc_stylus_native_hover_capture' tools/designcraft/stage_v0201_native.py
+          grep -Fq 'AMotionEvent_getToolType' tools/designcraft/stage_v0201_native.py
+          grep -Fq 'dc_stylus_native_hover_sample' tools/designcraft/v016_android.rs
+          grep -Fq 'Android.10: one 24x24 optical grid' tools/designcraft/dc_stylus_wheel.rs
+          python3 -m py_compile tools/designcraft/repack_v0220_android6_test_versioncode.py
+          # Protect prior native pen capture and verified toolbar icons.
+          grep -Fq 'dc_stylus_native_take' tools/designcraft/dc_stylus_wheel.rs
+          grep -Fq '("Layers", "panel-layers", "window.panel")' tools/designcraft/dc_stylus_wheel.rs
+          # Guard specifically against the two visual regressions reported on-device.
+          grep -Fq 'vec2(radius * 0.4212, radius * 0.2646)' tools/designcraft/dc_stylus_wheel.rs
+          grep -Fq 'Shape::mesh(plate)' tools/designcraft/dc_stylus_wheel.rs
+          grep -Fq 'center - vec2(0.0, radius * 0.052)' tools/designcraft/dc_stylus_wheel.rs
+          grep -Fq 'DeckCraft-inspired return arrows' tools/designcraft/dc_stylus_wheel.rs
+          grep -Fq 'Clean two-shape motif' tools/designcraft/dc_stylus_wheel.rs
+          grep -Fq 'radius * 0.019' tools/designcraft/dc_stylus_wheel.rs
+          grep -Fq 'egui::Frame::window(ctx.style_of(egui::Theme::Dark).as_ref())' tools/designcraft/dc_stylus_wheel.rs
+          grep -Fq 'visuals.selection.bg_fill = ACCENT' tools/designcraft/dc_stylus_wheel.rs
+          grep -Fq 'ui.scope(|ui|' tools/designcraft/dc_stylus_wheel.rs
+          grep -Fq 'dc_undo_action()' tools/designcraft/v016_android.rs
+          grep -Fq 'app.run("edit.undo"' tools/designcraft/v016_android.rs
+          grep -Fq 'dcUndoShortcut' tools/designcraft/stage_v0201_wheel.py
+          grep -Fq 'dcTakeUndoAction' tools/designcraft/stage_v0201_wheel.py
+          grep -Fq 'size: 75.0, opacity: 100.0' tools/designcraft/dc_stylus_wheel.rs
+          grep -Fq 'i % 2 == 0 { dark_a } else { dark_b }' tools/designcraft/dc_stylus_wheel.rs
+          grep -Fq 'Stylus Wheel — Default' tools/designcraft/dc_stylus_wheel.rs
+          grep -Fq 'self.size = 75.0;' tools/designcraft/dc_stylus_wheel.rs
+          grep -Fq 'self.opacity = 100.0;' tools/designcraft/dc_stylus_wheel.rs
+          grep -Fq 'dcDownloadVerifiedApk' tools/designcraft/support/update_methods.java
+          grep -Fq 'dcVerifyDownloadedApk' tools/designcraft/support/update_methods.java
+          grep -Fq 'getApkContentsSigners' tools/designcraft/support/update_methods.java
+          grep -Fq 'getUriForDownloadedFile' tools/designcraft/support/update_methods.java
+          grep -Fq 'REQUEST_INSTALL_PACKAGES' tools/designcraft/install_v017_updater.py
+          grep -Fq 'Three evenly spaced stacked diamond outlines' tools/designcraft/dc_stylus_wheel.rs
+          grep -Fq 'for step in 0..24 {' tools/designcraft/dc_stylus_wheel.rs
+          grep -Fq 'for step in 0..12 {' tools/designcraft/dc_stylus_wheel.rs
+          grep -Fq 'PhotoCraft: compact 12-layer feathered shadow' tools/designcraft/dc_stylus_wheel.rs
+          grep -Fq 'dc-wheel-bottom-feedback' tools/designcraft/dc_stylus_wheel.rs
+          grep -Fq 'FEEDBACK_HOLD: Duration = Duration::from_millis(1900)' tools/designcraft/dc_stylus_wheel.rs
+          grep -Fq 'FEEDBACK_FADE: Duration = Duration::from_millis(500)' tools/designcraft/dc_stylus_wheel.rs
+          grep -Fq 'wheel.paint_feedback(&ctx)' tools/designcraft/dc_stylus_wheel.rs
+          grep -Fq 'Hover to highlight • tap tip to select' tools/designcraft/dc_stylus_wheel.rs
+          grep -Fq 'self.draw(ui, rect.shrink(margin), None);' tools/designcraft/dc_stylus_wheel.rs
+          grep -Fq 'Rect::from_center_size' tools/designcraft/dc_stylus_wheel.rs
+      - name: Prepare disposable builder with upstream source pin and wheel stage
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/designcraft-builder"
+          cp -a "$GITHUB_WORKSPACE/." "$RUNNER_TEMP/designcraft-builder/"
+          python3 tools/designcraft/prepare_v0220_android6_builder.py "$RUNNER_TEMP/designcraft-builder"
+          grep -Fq 'ImportRequest { purpose: "android-font".into(), target: None, wanted: Vec::new() }' "$RUNNER_TEMP/designcraft-builder/tools/designcraft/v016_android.rs"
+          python3 tools/designcraft/test_v0220_android4_feedback.py "$RUNNER_TEMP/designcraft-builder/tools/designcraft/dc_stylus_wheel.rs"
+          python3 - "$RUNNER_TEMP/designcraft-builder/lib/build-common.sh" <<'PY'
+          from pathlib import Path
+          import sys
+          p=Path(sys.argv[1]); s=p.read_text()
+          old='    export CARGO_PROFILE_DEV_OPT_LEVEL=s\n'
+          new=('    export CARGO_PROFILE_DEV_OPT_LEVEL=z\n'
+               '    export CARGO_PROFILE_DEV_LTO=true\n'
+               '    export CARGO_PROFILE_DEV_CODEGEN_UNITS=1\n')
+          assert s.count(old)==1
+          p.write_text(s.replace(old,new,1))
+          PY
+          python3 - "$RUNNER_TEMP/designcraft-builder/tools/designcraft/support/update_methods.java" <<'PY'
+          import sys
+          from pathlib import Path
+          expected = Path("tools/designcraft/support/update_methods.java").read_text()
+          for message in ("No newer published DesignCraft ARM64 release was found.", "Available: ", "Download and verify the APK inside DesignCraft. "):
+              old = r'"\\n' + message
+              new = r'"\n' + message
+              assert expected.count(old) == 1
+              expected = expected.replace(old, new)
+          assert Path(sys.argv[1]).read_text() == expected
+          print("Verified exactly three updater newline escape fixes")
+          PY
+          bash -n "$RUNNER_TEMP/designcraft-builder/lib/build-common.sh"
+          grep -Fq 'stage_v0201_wheel.py' "$RUNNER_TEMP/designcraft-builder/lib/build-common.sh"
+          grep -Fq 'stage_v0201_native.py' "$RUNNER_TEMP/designcraft-builder/lib/build-common.sh"
+          python3 - "$RUNNER_TEMP/designcraft-builder" <<'PY'
+          import json,sys
+          from pathlib import Path
+          obj=json.loads((Path(sys.argv[1])/'configs/upstream/designcraft-v017.json').read_text())
+          assert obj['stable_tag']=='v0.22.0'
+          assert obj['tag_commit']=='d1cedf0989c950dabd1204e6e343b40510f42feb'
+          assert obj['production_release_authorized'] is False
+          assert obj['permanent_signing_authorized'] is False
+          print('Protected release and permanent signing remain disabled')
+          PY
+      - name: Probe v0.22.0 Android overlay compatibility before compilation
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch v0.22.0 https://github.com/storytold/designcraft.git "$RUNNER_TEMP/designcraft"
+          test "$(git -C "$RUNNER_TEMP/designcraft" rev-parse HEAD)" = d1cedf0989c950dabd1204e6e343b40510f42feb
+          python3 tools/designcraft/dry_run_v0220_source_port.py "$RUNNER_TEMP/designcraft"
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '21'}
+      - name: Protected host regression and Java updater policy tests
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tools/designcraft -p 'test_android8_recursive_fonts.py' -v
+          python3 -m unittest discover -s tools/designcraft -p 'test_android7_font_diagnostics.py' -v
+          python3 -m unittest discover -s tools/designcraft -p 'test_v017_published_preservation.py' -v
+          mkdir -p "$RUNNER_TEMP/designcraft-policy-tests"
+          javac -d "$RUNNER_TEMP/designcraft-policy-tests" tools/designcraft/support/DesignCraftUpdatePolicy.java tools/designcraft/DesignCraftUpdatePolicyTest.java
+          java -cp "$RUNNER_TEMP/designcraft-policy-tests" com.artcraft.designcraft.DesignCraftUpdatePolicyTest
+      - uses: dtolnay/rust-toolchain@stable
+        with: {targets: aarch64-linux-android}
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.2.12479018'
+      - name: Confirm Android dependencies
+        run: |
+          python3 -m pip install --user pillow
+          NDK="$ANDROID_HOME/ndk/27.2.12479018"
+          test -d "$NDK" || sdkmanager --install 'ndk;27.2.12479018'
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$NDK" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$NDK" >> "$GITHUB_ENV"
+      - name: Reuse exact dependency probe evidence and stage Back gesture handler
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/$GITHUB_REPOSITORY/actions/runs/47867744075 | jq -e '.head_sha=="4d7e1ac017f2285311ba221b1b737b376e899959" and .conclusion=="success"'
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/16081039019 | jq -e '.workflow_run.id==47867744075 and .expired==false and .digest=="sha256:fc56ca8ac8693fcce43ca3fb8a2d04b05561ad56ce91caca6178e7af9ef956ca"'
+          mkdir -p "$RUNNER_TEMP/dc-dependency-probe"
+          gh run download 47867744075 -R "$GITHUB_REPOSITORY" -n DesignCraft-Android5-dependency-probe -D "$RUNNER_TEMP/dc-dependency-probe"
+          python3 tools/designcraft/test_v0220_android5_back.py -v
+          python3 - "$RUNNER_TEMP/designcraft-builder/lib/build-common.sh" <<'PY'
+          from pathlib import Path
+          import sys
+          p=Path(sys.argv[1]); s=p.read_text()
+          anchor='if needs_apk2 "$APP"; then APK_CMD=(cargo apk2 build); else APK_CMD=(cargo apk build); fi'
+          assert s.count(anchor)==1
+          staged='python3 "$ROOT/tools/designcraft/stage_v0220_android5_back.py" "$ANDROID_DIR/java/com/artcraft/designcraft/test/DesignCraftActivity.java"\n'
+          staged+='python3 "$ROOT/tools/designcraft/apply_android5_reviewed_lock.py" "$RUNNER_TEMP/dc-dependency-probe"\n'
+          staged+='python3 "$ROOT/tools/designcraft/stage_v0220_android6_saveas.py" "$PWD"\n'
+          # At this point the builder is already in the staged launcher directory.
+          staged=staged.replace('$ANDROID_DIR/java','java')
+          staged+='sha256sum ../../Cargo.lock > "$RUNNER_TEMP/dc-cargo-lock.sha256"\n'
+          p.write_text(s.replace(anchor,staged+anchor,1))
+          PY
+          bash -n "$RUNNER_TEMP/designcraft-builder/lib/build-common.sh"
+      - name: Compile optimized isolated .test package with disposable signer
+        timeout-minutes: 110
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/designcraft-builder"
+          bash build-debug.sh -designcraft -designcraft-v017 \
+            -packagename=com.artcraft.designcraft.test \
+            -appname='DesignCraft'
+          (cd source/designcraft/apps/designcraft-android && sha256sum -c "$RUNNER_TEMP/dc-cargo-lock.sha256")
+          grep -Fq 'moveTaskToBack(true)' source/designcraft/apps/designcraft-android/java/com/artcraft/designcraft/test/DesignCraftActivity.java
+          grep -Fq 'registerOnBackInvokedCallback' source/designcraft/apps/designcraft-android/java/com/artcraft/designcraft/test/DesignCraftActivity.java
+          grep -Fq 'dcHandleEscape(event)' source/designcraft/apps/designcraft-android/java/com/artcraft/designcraft/test/DesignCraftActivity.java
+          grep -Fq 'application/x-designcraft' source/designcraft/apps/designcraft-android/java/com/artcraft/designcraft/test/DesignCraftActivity.java
+          grep -Fq 'dcSaveAs' source/designcraft/crates/ui-egui/src/dialogs.rs
+          grep -Fq 'dc_save_replies' source/designcraft/apps/designcraft-android/src/lib.rs
+          cmp tools/designcraft/dc_stylus_wheel.rs source/designcraft/apps/designcraft-android/src/v016_android/dc_stylus_wheel.rs
+          grep -Fq 'dc-wheel-hover-block' source/designcraft/crates/ui-egui/src/canvas/input.rs
+          grep -Fq 'ImportRequest { purpose: "android-font".into(), target: None, wanted: Vec::new() }' source/designcraft/apps/designcraft-android/src/v016_android.rs
+          grep -Fq 'dc_stylus_wheel::ui' source/designcraft/apps/designcraft-android/src/v016_android.rs
+          grep -Fq 'dcTakeWheelAction' source/designcraft/apps/designcraft-android/java/com/artcraft/designcraft/test/DesignCraftActivity.java
+          grep -Fq 'dcStylusDeviceIds' source/designcraft/apps/designcraft-android/java/com/artcraft/designcraft/test/DesignCraftActivity.java
+          grep -Fq 'dcTakeUndoAction' source/designcraft/apps/designcraft-android/java/com/artcraft/designcraft/test/DesignCraftActivity.java
+          grep -Fq 'dcUndoShortcut' source/designcraft/apps/designcraft-android/java/com/artcraft/designcraft/test/DesignCraftActivity.java
+          python3 - <<'PY'
+          from pathlib import Path
+          java=Path("source/designcraft/apps/designcraft-android/java/com/artcraft/designcraft/test/DesignCraftActivity.java").read_text()
+          for message in ("No newer published DesignCraft ARM64 release was found.", "Available: ", "Download and verify the APK inside DesignCraft. "):
+              assert java.count(r'"\n' + message)==1
+              assert r'"\\n' + message not in java
+          print("Generated isolated Java contains real newline escapes")
+          PY
+          grep -Fq 'dcDownloadVerifiedApk' source/designcraft/apps/designcraft-android/java/com/artcraft/designcraft/test/DesignCraftActivity.java
+          grep -Fq 'dcVerifyDownloadedApk' source/designcraft/apps/designcraft-android/java/com/artcraft/designcraft/test/DesignCraftActivity.java
+          grep -Fq 'com.artcraft.designcraft' source/designcraft/apps/designcraft-android/java/com/artcraft/designcraft/test/DesignCraftActivity.java
+          grep -Fq 'android.permission.REQUEST_INSTALL_PACKAGES' source/designcraft/apps/designcraft-android/Cargo.toml
+          grep -Fq 'dc_undo_action' source/designcraft/apps/designcraft-android/src/lib.rs
+          grep -Fq 'app.run("edit.undo"' source/designcraft/apps/designcraft-android/src/v016_android.rs
+          grep -Fq 'dc_stylus_native_capture' source/designcraft/vendor/android-activity/src/native_activity/mod.rs
+          grep -Fq 'dc_stylus_native_take' source/designcraft/vendor/android-activity/src/lib.rs
+          grep -Fq 'dc_stylus_native_hover_capture' source/designcraft/vendor/android-activity/src/lib.rs
+          grep -Fq 'dc_stylus_native_hover_sample' source/designcraft/vendor/android-activity/src/lib.rs
+          grep -Fq 'AMotionEvent_getToolType' source/designcraft/vendor/android-activity/src/native_activity/mod.rs
+          grep -Fq 'dispatchTouchEvent' source/designcraft/apps/designcraft-android/java/com/artcraft/designcraft/test/DesignCraftActivity.java
+          test "$(wc -c < source/designcraft/apps/designcraft-android/src/v016_android/dc_wheel_mark.rgba)" -eq 92160
+          ! grep -Fq 'Show / Hide Wheel' source/designcraft/crates/ui-egui/src/menus/bar.rs
+          grep -Fq '✓ Stylus Wheel On' source/designcraft/crates/ui-egui/src/menus/bar.rs
+          grep -Fq 'artcraftSelectSharedFonts' source/designcraft/crates/ui-egui/src/menus/ui_commands.rs
+      - name: Repackage isolated test APK with monotonic versionCode 16800021 (TEMP signed only)
+        run: |
+          set -euo pipefail
+          BUILDER="$RUNNER_TEMP/designcraft-builder"
+          python3 "$GITHUB_WORKSPACE/tools/designcraft/repack_v0220_android6_test_versioncode.py" "$BUILDER"
+          export CARGO_TARGET_DIR="$BUILDER/build/designcraft/target"
+          export CARGO_APK_DEV_KEYSTORE="$BUILDER/keys/artcraft-builder.jks"
+          export CARGO_APK_DEV_KEYSTORE_PASSWORD="$(cat "$BUILDER/keys/.keystore-password")"
+          echo "::add-mask::$CARGO_APK_DEV_KEYSTORE_PASSWORD"
+          cd "$BUILDER/source/designcraft/apps/designcraft-android"
+          cargo apk2 build
+          sha256sum -c "$RUNNER_TEMP/dc-cargo-lock.sha256"
+          REPACKED="$CARGO_TARGET_DIR/debug/apk/designcraft-0.22.0-android.6.apk"
+          test -s "$REPACKED"
+          cp "$REPACKED" "$BUILDER/output/designcraft-0.22.0-android.6-debug.apk"
+          echo 'Separate .test package, disposable signing only.'
+      - name: Verify isolated package, monotonic version, ARM64, ZIP and temporary signature
+        run: |
+          set -euo pipefail
+          APK="$RUNNER_TEMP/designcraft-builder/output/designcraft-0.22.0-android.6-debug.apk"
+          test -s "$APK"
+          BADGING="$("$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$APK")"
+          grep -q "name='com.artcraft.designcraft.test'" <<<"$BADGING"
+          grep -q "versionName='0.22.0-android.6'" <<<"$BADGING"
+          grep -q "versionCode='16800021'" <<<"$BADGING"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree "$APK" AndroidManifest.xml > "$RUNNER_TEMP/dc-manifest.txt"
+          grep -Fq 'enableOnBackInvokedCallback' "$RUNNER_TEMP/dc-manifest.txt"
+          grep -Fq 'application/x-designcraft' "$RUNNER_TEMP/dc-manifest.txt"
+          grep -Fq 'application/vnd.adobe.indesign-idml-package' "$RUNNER_TEMP/dc-manifest.txt"
+          grep -Fq 'android.intent.action.VIEW' "$RUNNER_TEMP/dc-manifest.txt"
+          grep -Fq "android.permission.REQUEST_INSTALL_PACKAGES" <<<"$BADGING"
+          python3 - "$APK" <<'PY'
+          import sys,zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              libs=[x for x in z.namelist() if x.startswith('lib/') and x.endswith('.so')]
+              assert libs and {x.split('/')[1] for x in libs}=={'arm64-v8a'}, libs
+              assert z.testzip() is None
+          PY
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/cert-check.txt"
+          grep -q 'CN=ArtCraft Android Builder' "$RUNNER_TEMP/cert-check.txt"
+          python3 - "$APK" <<'PY'
+          from pathlib import Path
+          import sys
+          apk=Path(sys.argv[1])
+          old=80877478
+          new=apk.stat().st_size
+          print(f'Published Android.3 APK: {old:,} bytes')
+          print(f'Optimized Android.5 isolated APK: {new:,} bytes')
+          print(f'Size reduction: {old-new:,} bytes ({(old-new)/old*100:.1f}%)')
+          # APK size is best effort; report actual bytes without blocking.
+          PY
+          sha256sum "$APK" > "$RUNNER_TEMP/SHA256SUMS.txt"
+          python3 - "$APK" "$RUNNER_TEMP/golden-preflight-findings.json" <<'PY'
+          import hashlib,json,os,sys,zipfile
+          from pathlib import Path
+          apk=Path(sys.argv[1])
+          with zipfile.ZipFile(apk) as z:
+              largest=[dict(path=e.filename,stored=e.compress_size,uncompressed=e.file_size) for e in sorted(z.infolist(),key=lambda e:e.compress_size,reverse=True)[:25]]
+          report=dict(app="designcraft",source_commit=os.environ["GITHUB_SHA"],baseline="designcraft-v0.22.0-android.3",
+              baseline_bytes=80877478,previous_comparable_test_bytes=154539942,apk_bytes=apk.stat().st_size,
+              apk_sha256=hashlib.sha256(apk.read_bytes()).hexdigest(),largest_apk_entries=largest,owner_ready=False,
+              golden_rules={"code_review":"best-effort guarded source staging; runtime review pending","apk_size":"measured; no size gate","performance":"not benchmarked","memory":"not benchmarked","gpu":"not benchmarked","input":"source checks; physical device pending","battery_thermal":"not benchmarked","security":"reused reviewed dependency lock; no fresh full audit","ui_ux":"source check; device pending","regression":"host checks and compile; device pending"},
+              outstanding=["physical tablet testing"],
+              no_publication_authorized=True)
+          Path(sys.argv[2]).write_text(json.dumps(report,indent=2))
+          PY
+          echo 'Isolated ARM64 test APK. No permanent signing or publication. Runtime tests outstanding.' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: DesignCraft-v0.22.0-android.6-ARM64-TEST
+          path: |
+            ${{ runner.temp }}/designcraft-builder/output/designcraft-0.22.0-android.6-debug.apk
+            ${{ runner.temp }}/SHA256SUMS.txt
+            ${{ runner.temp }}/golden-preflight-findings.json
+            ${{ runner.temp }}/designcraft-builder/source/designcraft/Cargo.lock
+            ${{ runner.temp }}/dc-manifest.txt
+            ${{ runner.temp }}/dc-cargo-lock.sha256
+          retention-days: 10
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: DesignCraft-wheel-build-logs
+          path: ${{ runner.temp }}/designcraft-builder/logs/
+          retention-days: 3
+          if-no-files-found: ignore

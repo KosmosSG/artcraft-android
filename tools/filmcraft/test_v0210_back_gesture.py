@@ -21,7 +21,38 @@ assert "OnBackAnimationCallback" in methods and "SDK_INT >= 34" in methods
 assert "if (!confirmedSwipe)" in methods and "fcCancelEditorFromBack();" in methods
 assert methods.index("if (!confirmedSwipe)") < methods.index("moveTaskToBack(true);")
 assert "boolean confirmed = started && progressed;" in methods
-assert "inward && event.getProgress() >= 0.05f" in methods
+assert "validEdge && event.getProgress() > 0f" in methods
+assert "setSystemGestureExclusionRects" in methods
+assert "TOOL_TYPE_FINGER" in methods and "SOURCE_TOUCHSCREEN" in methods
+assert "if (confirmed) fcCommitNavigation(true);" in methods
+assert "fcInstallEdgeHandles();" in patches["Install touch-only edge handles"]
+# Execute the same pure Java gesture classifier used by the Activity.
+import subprocess
+import tempfile
+classifier = methods[methods.index("    static final class FcEdgeSwipe {"):methods.index("    private void fcInstallEdgeHandles()")]
+fixture_java = "public class FcGestureTest {\n" + classifier + """
+    static void check(boolean value) { if (!value) throw new AssertionError(); }
+    public static void main(String[] args) {
+        FcEdgeSwipe left = new FcEdgeSwipe(true, 2f);
+        FcEdgeSwipe right = new FcEdgeSwipe(false, 2f);
+        left.begin(0, 300); check(left.end(100, 310));
+        right.begin(1000, 300); check(right.end(900, 300));
+        left.begin(0, 300); check(!left.end(20, 300));
+        right.begin(1000, 300); check(!right.end(1100, 300));
+        left.begin(0, 300); left.move(30, 410); check(!left.end(120, 300));
+        left.begin(0, 300); left.cancel(); check(!left.end(120, 300));
+        check(!left.end(120, 300));
+        right.begin(1000, 300); check(!right.end(900, 380));
+        left.begin(0, 300); check(left.end(100, 300)); check(!left.end(100, 300));
+    }
+}
+"""
+with tempfile.TemporaryDirectory() as tmp:
+    source_java = Path(tmp) / "FcGestureTest.java"
+    source_java.write_text(fixture_java)
+    subprocess.run(["javac", str(source_java)], check=True)
+    subprocess.run(["java", "-cp", tmp, "FcGestureTest"], check=True)
+print("PASS: actual Java left/right gesture classifier, short/wrong-direction/vertical/cancelled swipe rejection")
 assert "onBackCancelled() { started = false; progressed = false; }" in methods
 assert "activity.fcCommitNavigation(false)" in methods
 assert "fcCommitNavigation(false);" in methods

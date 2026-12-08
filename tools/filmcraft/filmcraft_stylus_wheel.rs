@@ -20,7 +20,7 @@ pub fn install_hover_wake(ctx: &egui::Context) {
     }
 }
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_artcraft_filmcraft_candidate_1v0211a5_FilmCraftActivity_fcWheelWakeNative(
+pub extern "system" fn Java_com_artcraft_filmcraft_candidate_1v0211a6_FilmCraftActivity_fcWheelWakeNative(
     _env: *mut jni::sys::JNIEnv, _class: jni::sys::jclass,
 ) {
     // Do not hold a lock across eframe's wake callback or unwind over JNI.

@@ -250,8 +250,8 @@ pub extern "system" fn Java_com_artcraft_cadcraft_candidatev0210a6_CadCraftActiv
     anchor = 'GRADLE_JDK="$(find_gradle_jdk || true)"'
     block = '''# CADCRAFT_DWG_WORKER: ship the upstream craft-dwg stdin/stdout worker for offline conversion.
 echo "  -> building the isolated ARM64 DWG conversion worker"
-cargo build --manifest-path "$ROOT/$SRC/Cargo.toml" -p cadcraft-dwg-worker \\
-  --target aarch64-linux-android --release
+cargo ndk -t arm64-v8a -P "$MIN_SDK" build --manifest-path "$ROOT/$SRC/Cargo.toml" \
+  -p cadcraft-dwg-worker --release
 WORKER_BIN="$CARGO_TARGET_DIR/aarch64-linux-android/release/cadcraft-dwg-worker"
 [[ -s "$WORKER_BIN" ]] || fail "CADCraft ARM64 DWG worker was not built"
 ASSET_DIR="$ANDROID_DIR/android/app/src/main/assets"

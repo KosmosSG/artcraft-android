@@ -28,11 +28,31 @@ gates={
 "regression":record("Rerun patch tests, compile official upstream ARM64, verify app identity, signature schemes, payload, branding and permissions.",["regression.log","candidate/badging.txt","candidate/branding-verification.json"],["Exact final APK functional acceptance, document round trips, SAM2 weights and Roto Brush, fonts, SAF, browser updater and production continuity"]),
 }
 blocking=[]
-if size>=reference:
+exception=lock.get("apk_size_exception", {})
+# This owner decision is scoped to the reviewed EffectCraft candidate, not a
+# general release override. Keep the measured size and all other gates intact.
+size_approved=(
+    lock.get("owner_material_growth_approval") is True
+    and lock.get("android_version_name")=="0.26.0-android.6"
+    and exception.get("reference_build")==47997331431
+    and exception.get("reference_commit")=="f85f8c3f179c6c45cc1c3f6cf038715cd11c12ff"
+    and exception.get("owner_instruction")=="Ignore size optimisation, and proceed further"
+    and exception.get("reviewed_candidate_bytes")==44586918
+    and exception.get("maximum_candidate_bytes")==45000000
+    and size<=exception["maximum_candidate_bytes"]
+)
+if size>=reference and not size_approved:
     blocking.append("No measurable reduction against accepted Android.3; owner exception required.")
-if size>previous*1.05 and not lock["owner_material_growth_approval"]:
+if size>previous*1.05 and not size_approved:
     blocking.append("Material growth against published Android.6 requires explicit owner approval.")
+if size_approved:
+    gates["apk_size"]["evidence"].append("Explicit owner size exception for this revision; Build #9 measured 44,586,918 bytes; scoped cap 45,000,000 bytes.")
+    print("PASS: documented owner size exception; all non-size checks remain mandatory.")
 # Do not represent targeted review or hardware-limited observations as complete device verification.
 report=dict(schema_version=1,app="effectcraft",source_commit=sys.argv[1],apk_sha256=digest,apk_size_bytes=size,baseline="effectcraft-v0.24.1-android.6; Android.3 user accepted as functional reference",review_method="Targeted automated Android review, upstream source inventory, tests, artifact verification and RustSec; physical measurements outstanding.",blocking_findings=blocking,gates=gates,optimization=dict(reference_size_bytes=reference,decision="reduced" if size<reference else "retained",reason="Lossless DEFLATE level 9 trial; keep smaller verified signed APK with identical app entries and unchanged optimization profile.",previous_published_size_bytes=previous,change_vs_candidate_percent=round((size/reference-1)*100,3),change_vs_published_percent=round((size/previous-1)*100,3),rebuilt_reference_bytes=repack["rebuilt_reference_bytes"]))
+if size_approved:
+    report["optimization"]["owner_approval"]=exception["owner_instruction"]+" (2026-12-08; EffectCraft 0.26.0-android.6 only)"
+    report["optimization"]["owner_size_exception"]=exception
+    report["optimization"]["reason"]+=" Owner approved retaining the measured size; no further size reduction required within the scoped cap."
 (root/"golden-pretest-evidence.json").write_text(json.dumps(report,indent=2)+"\n")
 print(json.dumps(dict(size=size,reference=reference,previous=previous,blocking=blocking),indent=2))

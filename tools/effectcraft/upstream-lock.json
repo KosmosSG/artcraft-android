@@ -31,10 +31,10 @@
   "play_protect_status": "Android.2 blocked; classification and appeal pending; no production release authorized",
   "optimization_reference_bytes": 44591014,
   "previous_published_bytes": 36087718,
-  "owner_material_growth_approval": false,
+  "owner_material_growth_approval": true,
   "golden_gate": "mandatory all-ten assessment; no release or test handoff on unresolved blocking findings",
   "back_gesture": "Android system Back moves task to background; preserve normal IME dismissal, keyboard Escape/close shortcuts, and native Activity lifecycle; device verification pending",
-  "prior_audit_status": "Build 8: all three patched dependencies resolved; Candle ZIP API E0599 in npy.rs and pickle.rs; compatibility correction pending compiled verification; no waiver",
+  "prior_audit_status": "Build 9: ARM64 compilation passed; 84 tests passed, 4 skipped; RustSec reported zero vulnerabilities; APK size exception explicitly approved by owner; revalidate all checks in next run.",
   "security_dependency_pins": {
     "serde_json": "1.0.157",
     "url": "2.5.9",
@@ -54,5 +54,15 @@
     "RUSTSEC-2026-0548",
     "RUSTSEC-2026-0545",
     "RUSTSEC-2026-0369"
-  ]
+  ],
+  "apk_size_exception": {
+    "scope": "EffectCraft 0.26.0-android.6 isolated candidate only; no authorization to publish or weaken any other gate",
+    "owner_instruction": "Ignore size optimisation, and proceed further",
+    "approval_date": "2026-12-08",
+    "reference_build": 47997331431,
+    "reference_commit": "f85f8c3f179c6c45cc1c3f6cf038715cd11c12ff",
+    "reviewed_candidate_bytes": 44586918,
+    "maximum_candidate_bytes": 45000000,
+    "reason": "Owner accepts the reported 44.59 MB size (23.55% above prior production) and requests no further size reduction. Preserve existing functionality and performance; retain size measurements and compiler optimizations."
+  }
 }

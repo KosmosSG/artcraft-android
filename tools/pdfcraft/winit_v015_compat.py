@@ -89,8 +89,18 @@ def prepare(source: Path, builder_android: Path) -> None:
         anchor = "                    Keycode::VolumeUp | Keycode::VolumeDown"
         if overlay.count(anchor) != 1:
             raise ValueError("NativeActivity system-key route changed")
+        # KEY_ESC has Linux scan code 1. Some keyboard maps emit Android
+        # Back directly for it. Treat that physical key as Escape, not the
+        # system navigation command. Leave real Back unhandled for Activity.
         overlay = overlay.replace(anchor,
-            "                    Keycode::Back => input_status = InputStatus::Unhandled,\n" + anchor)
+            "                    Keycode::Back if key.scan_code() != 1 => input_status = InputStatus::Unhandled,\n" + anchor)
+        escape_anchor = "                    keycode => {\n                        let state = match key.action() {"
+        if overlay.count(escape_anchor) != 1:
+            raise ValueError("NativeActivity keyboard route changed")
+        overlay = overlay.replace(escape_anchor,
+            "                    keycode => {\n"
+            "                        let keycode = if keycode == Keycode::Back { Keycode::Escape } else { keycode };\n"
+            "                        let state = match key.action() {", 1)
     keycodes = (builder_android / "keycodes.rs").read_bytes()
     with tempfile.TemporaryDirectory(prefix=".pdfcraft-winit-", dir=vendor.parent) as temp:
         pinned = Path(temp) / "pinned"

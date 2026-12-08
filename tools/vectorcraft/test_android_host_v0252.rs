@@ -91,6 +91,10 @@ impl AndroidFileBridge {
         self.0.lock().unwrap().launched.push((id, if multiple {"many"} else {"open"}.into(), mime.into()));
         Ok(())
     }
+    fn request_save_formats(&self, id: u64, name: &str, choices: &str) -> Result<(), String> {
+        self.0.lock().unwrap().launched.push((id, name.into(), choices.into()));
+        Ok(())
+    }
     fn request_save(&self, id: u64, name: &str, mime: &str) -> Result<(), String> {
         self.0.lock().unwrap().launched.push((id, name.into(), mime.into()));
         Ok(())
@@ -182,6 +186,40 @@ mod tests {
         }
         assert_eq!(answer, Some(Picked::Saved { path: "/staged/actual-name.svg".into(), file_type: None }));
         assert_eq!(bridge.0.lock().unwrap().written, vec![("/staged/actual-name.svg".into(), vec![1, 2, 3])]);
+    }
+
+    #[test]
+    fn document_save_format_choice_preserves_saf_path_and_filter_index() {
+        let (files, transport, bridge, ctx) = setup();
+        let mut req = request(PickKind::Save);
+        req.purpose = "document".into();
+        req.file_name = Some("Poster.svg".into());
+        req.filters = vec![
+            FileFilter { name: "SVG".into(), extensions: vec!["svg".into()] },
+            FileFilter { name: "VectorCraft".into(), extensions: vec!["vectorcraft".into()] },
+        ];
+        let ticket = files.pick(req.clone());
+        files.pump(&ctx);
+        assert_eq!(bridge.0.lock().unwrap().launched[0].2, "svg\tSVG\nvectorcraft\tVectorCraft");
+        transport.reply(ticket.0, Ok(vec!["/staged/Poster (2).vectorcraft".into()]));
+        files.pump(&ctx);
+        assert_eq!(files.take_answer(ticket), Some(Picked::Saved { path: "/staged/Poster (2).vectorcraft".into(), file_type: Some(1) }));
+        let bad = files.pick(req.clone());
+        files.pump(&ctx);
+        transport.reply(bad.0, Ok(vec!["/staged/Poster.png".into()]));
+        files.pump(&ctx);
+        assert!(matches!(files.take_answer(bad), Some(Picked::Failed(_))));
+        let cancelled = files.pick(req.clone());
+        files.pump(&ctx);
+        transport.reply(cancelled.0, Ok(vec![]));
+        files.pump(&ctx);
+        assert_eq!(files.take_answer(cancelled), Some(Picked::Cancelled));
+        let encoded = files.save(req, vec![1]);
+        files.pump(&ctx);
+        assert_eq!(bridge.0.lock().unwrap().launched.last().unwrap().2, "image/svg+xml");
+        transport.reply(encoded.0, Ok(vec![]));
+        files.pump(&ctx);
+        assert_eq!(files.take_answer(encoded), Some(Picked::Cancelled));
     }
 
     #[test]

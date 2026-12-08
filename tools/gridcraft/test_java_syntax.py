@@ -129,6 +129,39 @@ class GridCraftJavaSyntaxTests(unittest.TestCase):
         self.assertIn("else if native_press", native)
         self.assertIn("eframe::egui::Key::Escape", native)
 
+    def test_only_committed_edge_movement_can_minimize(self):
+        src = JAVA.read_text()
+        gate = src.split("private static final class GcBackGesture {", 1)[1].split("    private void gcUnverifiedBackAsEscape()", 1)[0]
+        test = """
+        public class GestureTest {
+            private static final class GcBackGesture {""" + gate + """
+            static void expect(boolean actual, boolean wanted) {
+                if (actual != wanted) throw new AssertionError("gesture policy mismatch");
+            }
+            public static void main(String[] args) {
+                GcBackGesture g = new GcBackGesture();
+                expect(g.commit(), false);
+                g.start(0, 0); expect(g.commit(), false);
+                g.start(0, 0); g.progress(0, 0, 1f, 8f); expect(g.commit(), false);
+                g.start(0, 1); g.progress(0, 20, .5f, 8f); expect(g.commit(), true);
+                expect(g.commit(), false);
+                g.start(1, 900); g.progress(1, 880, .5f, 8f); expect(g.commit(), true);
+                g.start(0, 0); g.progress(0, 20, .5f, 8f); g.reset(); expect(g.commit(), false);
+                g.start(0, 0); g.progress(1, 20, .5f, 8f); expect(g.commit(), false);
+                g.start(2, 0); g.progress(2, 30, .5f, 8f); expect(g.commit(), false);
+            }
+        }
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "GestureTest.java"
+            p.write_text(test)
+            subprocess.run(["javac", str(p)], check=True)
+            subprocess.run(["java", "-cp", tmp, "GestureTest"], check=True)
+        self.assertIn("if (gcBackGesture.commit()) gcMinimizeForSystemBack();", src)
+        self.assertEqual(src.count("gcMinimizeForSystemBack();"), 1)
+        self.assertIn("this::gcUnverifiedBackAsEscape", src)
+        self.assertIn("onKeyPreIme", (JAVA.parent / "overlay.py").read_text())
+
     def test_java_fragment_is_valid_java_syntax_before_full_android_build(self):
         java_bin, javac_bin = shutil.which("java"), shutil.which("javac")
         self.assertIsNotNone(java_bin, "JDK must be present for build-source preflight")

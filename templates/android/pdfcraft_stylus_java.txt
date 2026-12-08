@@ -177,7 +177,8 @@ public synchronized int pdfDcsExchange(long session) {
 }
 private synchronized boolean pdfDcsIntercept(KeyEvent event) {
     if (pdfDcsSession < 0L) return false;
-    final int code = event.getKeyCode();
+    final int code = event.getKeyCode() == KeyEvent.KEYCODE_BACK && pdfKeyboardBack(event)
+        ? KeyEvent.KEYCODE_ESCAPE : event.getKeyCode();
     final boolean choice = code == KeyEvent.KEYCODE_D || code == KeyEvent.KEYCODE_C
         || code == KeyEvent.KEYCODE_S || code == KeyEvent.KEYCODE_ESCAPE;
     if (!choice) {

@@ -123,8 +123,16 @@ with tempfile.TemporaryDirectory() as folder:
     assert 'controller.hide(WindowInsets.Type.systemBars());' not in java
     assert 'View.SYSTEM_UI_FLAG_HIDE_NAVIGATION' not in java
     assert 'event.getKeyCode() == KeyEvent.KEYCODE_BACK' in java
-    assert '(event.getFlags() & KeyEvent.FLAG_FALLBACK) != 0 || event.getScanCode() == 1' in java
-    assert java.index('event.getFlags() & KeyEvent.FLAG_FALLBACK') < java.index('if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) pdfMoveTaskToBackground();')
+    assert 'event.getFlags() & KeyEvent.FLAG_FALLBACK' in java and 'event.getScanCode() == 1' in java
+    assert 'KEYBOARD_TYPE_ALPHABETIC' in java
+    assert 'if (pdfKeyboardBack(event)) {' in java
+    assert 'new android.window.OnBackAnimationCallback()' in java
+    assert 'event.getTouchX() != 0f || event.getTouchY() != 0f' in java
+    assert 'boolean commit = edgeGesture;' in java and 'if (commit) pdfMoveTaskToBackground();' in java
+    assert 'android.os.Build.VERSION.SDK_INT < 34 && !pdfRecentKeyboardBack()' in java
+    assert 'pdfBackCallback = this::pdfMoveTaskToBackground' not in java
+    assert 'onBackCancelled()' in java and 'edgeGesture = false;' in java
+    assert 'KeyEvent.KEYCODE_BACK && pdfKeyboardBack(event)' in java
     assert 'inner.android_attach_settings(dir);' in native
     assert 'inner.android_flush_settings();' in native
     assert 'self.attach_settings(store);' in (dst/'crates/ui-egui/src/app/prefs.rs').read_text()

@@ -2,10 +2,11 @@
 """Repair the 11 Build #7 RustSec findings without removing the SAM2 Roto Brush.
 
 Use the exact upstream-locked Candle 0.9.2 registry source, and change only
-its normalized Cargo manifest's zip dependency. Cargo resolves and verifies
+its ZIP dependency plus three fallible archive-name call sites. Cargo resolves and verifies
 registry packages normally; the full built lock must pass RustSec again.
 """
 import hashlib
+import difflib
 from pathlib import Path
 import re
 import sys
@@ -31,6 +32,23 @@ def patch_candle(text):
     old["dependencies"]["zip"]["version"] = "=9.1.3"
     assert tomllib.loads(result) == old, "unexpected Candle manifest changes"
     return result
+
+def patch_npy(text):
+    # ZIP 9 names are Result<Cow<str>, ZipError>. Preserve the original
+    # suffix stripping and propagate malformed archive names, never unwrap.
+    for binding in ("reader", "file"):
+        old = f"let name = {binding}.name();"
+        assert text.count(old) == 1, f"NPY ZIP name anchor drift: {binding}"
+        text = text.replace(old, f"let name = {binding}.name()?;", 1)
+    old = "name.strip_suffix(NPY_SUFFIX).unwrap_or(name).to_owned()"
+    assert text.count(old) == 2, "NPY suffix anchor drift"
+    return text.replace(old, "name.strip_suffix(NPY_SUFFIX).unwrap_or(&name).to_owned()")
+
+def patch_pickle(text):
+    old = ".file_names()\n        .map(|f| f.to_string())\n        .collect::<Vec<String>>();"
+    new = ".file_names()\n        .map(|f| f.map(|name| name.into_owned()))\n        .collect::<std::result::Result<Vec<String>, _>>()?;"
+    assert text.count(old) == 1, "pickle ZIP name collection anchor drift"
+    return text.replace(old, new, 1)
 
 def stage(workspace, archive):
     workspace, archive = Path(workspace).resolve(), Path(archive)
@@ -60,10 +78,17 @@ def stage(workspace, archive):
         import shutil
         dest.parent.mkdir(parents=True,exist_ok=True)
         shutil.copytree(Path(temp)/"candle-core-0.9.2",dest)
-    path=dest/"Cargo.toml"
-    path.write_text(patch_candle(path.read_text()))
+    edits = {"Cargo.toml": patch_candle, "src/npy.rs": patch_npy, "src/pickle.rs": patch_pickle}
+    diffs = []
+    for name, transform in edits.items():
+        path = dest/name
+        old = path.read_text()
+        new = transform(old)
+        diffs.extend(difflib.unified_diff(old.splitlines(keepends=True), new.splitlines(keepends=True), fromfile="original/"+name, tofile="patched/"+name))
+        path.write_text(new)
+    (dest/".artcraft-zip9-compat.diff").write_text("".join(diffs))
     root.write_text(updated)
-    print("PASS: original Candle source verified by upstream registry SHA256; only ZIP dependency declaration patched")
+    print("PASS: original Candle registry source checksum verified; ZIP manifest and three fallible archive-name sites patched")
     print("PASS: serde_json workspace floor pinned; preserve all native SAM2 features")
 
 def verify(lockpath):

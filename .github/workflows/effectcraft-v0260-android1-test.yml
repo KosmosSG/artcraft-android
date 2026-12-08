@@ -211,7 +211,7 @@ jobs:
         run: |
           set -euo pipefail
           # Fetch the exact registry crate already pinned in the official upstream lock.
-          # Only Candle's ZIP dependency declaration is modified; no SAM2 code is removed.
+          # Only Candle's ZIP dependency and three fallible archive-name call sites are modified; no SAM2 code is removed.
           curl --fail --silent --show-error --location --retry 4 --proto '=https' --proto-redir '=https' \
             https://static.crates.io/crates/candle-core/candle-core-0.9.2.crate \
             -o "$RUNNER_TEMP/candle-core-0.9.2.crate"
@@ -227,6 +227,8 @@ jobs:
           git -C source/effectcraft diff -- Cargo.toml Cargo.lock > evidence/security-dependency.diff
           # Keep the exact dependency declaration change for review.
           cp source/effectcraft/vendor/candle-core-0.9.2/Cargo.toml evidence/candle-core-patched-Cargo.toml
+          # Preserve a reviewable exact diff of the three fallible ZIP API fixes.
+          cp source/effectcraft/vendor/candle-core-0.9.2/.artcraft-zip9-compat.diff evidence/candle-zip9-compat.diff
           cp source/effectcraft/Cargo.lock evidence/prebuild-Cargo.lock
 
       - name: Install Android SDK 35, build tools 35 and NDK 27

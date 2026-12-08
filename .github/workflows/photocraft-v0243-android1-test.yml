@@ -459,10 +459,7 @@ jobs:
             "Security hardening":{"status":"partial","detail":"Isolated package and disposable signer verified; dependency audit not completed"},
             "UI/UX optimization":{"status":"partial","detail":"Approved branding checked; visual/device validation pending"},
             "Regression and feature verification":{"status":"partial","detail":"Overlay applied and ARM64 compiled; behavioral/device checks pending"}
-                      let filter = r#"<intent-filter><action android:name=\"android.intent.action.VIEW\"/><category android:name=\"android.intent.category.DEFAULT\"/><category android:name=\"android.intent.category.BROWSABLE\"/><data android:scheme=\"content\"/><data android:scheme=\"file\"/><data android:mimeType=\"image/*\"/><data android:mimeType=\"application/x-photocraft\"/><data android:mimeType=\"application/vnd.adobe.photoshop\"/><data android:mimeType=\"application/octet-stream\"/><data android:mimeType=\"application/pdf\"/></intent-filter>"#;
-                      assert_eq!(buf.matches("</activity>").count(), 1, "expected one PhotoCraft activity");
-                      buf = buf.replacen("</activity>", &format!("{}</activity>", filter), 1);
-                  }
+          }
           Path("verified/golden-pretest-evidence.json").write_text(json.dumps({"rules":rules,"device_tested":False},indent=2)+"\n")
           PY
       - name: Upload verified test APK (not production or device verified)

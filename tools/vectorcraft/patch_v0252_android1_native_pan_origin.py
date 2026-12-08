@@ -76,15 +76,23 @@ def patch(winit: Path) -> None:
     button_anchor = "                    MotionAction::ButtonPress | MotionAction::ButtonRelease if pointer_class => {"
     assert generated.count(button_anchor) == 1
     generated = generated.replace(button_anchor, """                    MotionAction::ButtonPress | MotionAction::ButtonRelease
-                        if vc_pen_button && crate::platform::android::vc_pen_hovering() => {}
+                        if vc_pen_button && crate::platform::android::vc_pen_hovering() && crate::platform::android::vc_pen_wheel_enabled() => {}
 """ + button_anchor, 1)
     pen_api = """
 // VectorCraft: native hover and side-button state (no synthetic key or click).
+static VC_PEN_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn vc_pen_set_enabled(enabled: bool) {
+    VC_PEN_ENABLED.store(enabled, std::sync::atomic::Ordering::Release);
+    if !enabled { let _ = vc_pen_motion_take(); }
+}
+pub fn vc_pen_wheel_enabled() -> bool {
+    VC_PEN_ENABLED.load(std::sync::atomic::Ordering::Acquire)
+}
 static VC_PEN: std::sync::Mutex<(bool, bool, bool)> = std::sync::Mutex::new((false, false, false));
 pub(crate) fn vc_pen_observe(hover: bool, held: bool) {
     if let Ok(mut state) = VC_PEN.lock() {
         state.0 |= hover;
-        if state.0 && held && !state.1 { state.2 = true; }
+        if state.0 && held && !state.1 && vc_pen_wheel_enabled() { state.2 = true; }
         state.1 = held;
     }
 }

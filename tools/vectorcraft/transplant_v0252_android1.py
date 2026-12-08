@@ -339,6 +339,148 @@ pub fn paint_android_wheel(ui: &egui::Ui, name: &str, rect: egui::Rect, tint: eg
     host.write_text(once(host.read_text(), anchor, anchor + "\n            vectorcraft_ui_egui::icons::install_android_wheel_loaders(ctx);"))
 
 
+def device_regressions(root):
+    """Android-only corrections from the owner's build #9 device feedback."""
+    activity = root / "adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java"
+    java = activity.read_text()
+    # Immersive sticky hides navigation and makes the first edge swipe reveal
+    # system bars instead of delivering Back. Keep the status bar hidden but
+    # let Android own the system navigation gesture area.
+    java = once(java, "controller.hide(WindowInsets.Type.systemBars());",
+        "controller.hide(WindowInsets.Type.statusBars());\n                controller.show(WindowInsets.Type.navigationBars());")
+    java = once(java, "WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE",
+        "WindowInsetsController.BEHAVIOR_DEFAULT")
+    java = once(java, "View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY\n                            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE\n                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION\n                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN\n                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION\n                            | View.SYSTEM_UI_FLAG_FULLSCREEN",
+        "View.SYSTEM_UI_FLAG_LAYOUT_STABLE\n                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN\n                            | View.SYSTEM_UI_FLAG_FULLSCREEN")
+    activity.write_text(java)
+
+    chrome = root / "source/vectorcraft/crates/ui-egui/src/chrome.rs"
+    src = chrome.read_text()
+    src = once(src, '        let mark = ui.add(egui::Image::new((texture.id(), egui::vec2(18.,18.))).sense(egui::Sense::click()));',
+        '''        let (rect, mark) = ui.allocate_exact_size(egui::vec2(26., 32.), egui::Sense::click());
+        let icon_rect = egui::Rect::from_center_size(rect.center(), egui::vec2(18., 18.));
+        egui::Image::new((texture.id(), egui::vec2(18., 18.))).paint_at(ui, icon_rect);''')
+    chrome.write_text(src)
+
+    # D/C/S button hints, not a change to the existing modal answer routing.
+    dcs = root / "source/craft-libs/crates/ui-panels/src/dialog/unsaved.rs"
+    src = dcs.read_text()
+    src = once(src, '                let reply = match answer {',
+        '''                let reply = if cfg!(target_os = "android") && self.document_wording && self.scope != CloseScope::Revert {
+                    match answer {
+                        CloseAnswer::Save => Reply::new(Label::from("(S) Save"), DialogRole::Accept),
+                        CloseAnswer::DontSave => Reply::new(Label::from("(D) Don't Save"), DialogRole::Alternate).chord(Chord::new(Mods::CMD, Key::D)),
+                        CloseAnswer::Cancel => Reply::new(Label::from("(C) Cancel"), DialogRole::Cancel),
+                    }
+                } else { match answer {''')
+    src = once(src, '                };\n                (answer, reply)', '                } };\n                (answer, reply)')
+    dcs.write_text(src)
+
+    host = root / "adapters/vectorcraft/src/lib.rs"
+    src = host.read_text()
+    # Native pen hover is observed even when the Java view is bypassed by
+    # NativeActivity. Keep the existing Java route as a compatibility fallback.
+    src = once(src, 'if self.bridge.vc_stylus_hovering().unwrap_or(false)',
+        'if (winit::platform::android::vc_pen_hovering() || self.bridge.vc_stylus_hovering().unwrap_or(false))')
+    # The indicator is passive; unlike the wheel it need not be suppressed by
+    # merely selecting the Type tool.
+    src = once(src, '            && !self.inner.session.tool_wants_text()\n            && !self.inner.android_dialog_open()',
+        '            && !self.inner.android_dialog_open()')
+    src = once(src, '        for code in android_activity::vc_stylus_native_take() {',
+        '''        let vc_motion_signal = winit::platform::android::vc_pen_motion_take();
+        let mut vc_key_signal = false;
+        for code in android_activity::vc_stylus_native_take() { 
+            vc_key_signal = true;''')
+    src = once(src, 'Ok(Some(signal)) => if !wheel_blocked { self.stylus_wheel.signal(&signal, ctx); },',
+        'Ok(Some(signal)) => { vc_key_signal = true; if !wheel_blocked { self.stylus_wheel.signal(&signal, ctx); } },')
+    src = once(src, '        self.stylus_wheel.capture(ctx, raw, wheel_blocked);',
+        '''        if vc_motion_signal && !vc_key_signal && !wheel_blocked {
+            self.stylus_wheel.signal("S", ctx);
+        }
+        self.stylus_wheel.capture(ctx, raw, wheel_blocked);''')
+    # Touch-menu capture runs before wheel/command dispatch. It never converts
+    # a canvas contact or a mouse/trackpad gesture.
+    src = once(src, '        self.inner.raw_input(ctx, raw);',
+        '        vc_menu_touch(ctx, raw);\n        self.inner.raw_input(ctx, raw);')
+    src += """
+// Candidate-only one-finger menu gesture, owned from contact start to end.
+// A tap retains the ordinary menu click; a drag becomes vertical wheel input
+// anchored to the popup that owned the contact, never the canvas.
+fn vc_menu_touch(ctx: &egui::Context, raw: &mut egui::RawInput) {
+    use egui::{Event, Id, Pos2, TouchDeviceId, TouchId, TouchPhase};
+    use craft::ui::runtime::overlay;
+    type Contact = (TouchDeviceId, TouchId, Pos2, Pos2, bool);
+    let key = Id::new("vc-menu-finger-contact").with(ctx.viewport_id());
+    let mut contact = ctx.data(|d| d.get_temp::<Contact>(key));
+    if raw.events.iter().any(|e| matches!(e, Event::WindowFocused(false))) {
+        ctx.data_mut(|d| d.remove::<Contact>(key));
+        return;
+    }
+    let mut owned = contact.is_some();
+    let mut output = Vec::new();
+    let modifiers = raw.modifiers;
+    for event in &raw.events {
+        let Event::Touch { device_id, id, phase, pos, .. } = event else { continue };
+        match phase {
+            TouchPhase::Start if contact.is_none() && craft::menu::bar::is_open(ctx) => {
+                let mut layer = overlay::top(ctx);
+                while let Some(layer_id) = layer {
+                    let Some(entry) = overlay::entry(ctx, layer_id) else { break };
+                    if entry.rank == overlay::Rank::Popup && entry.rect.contains(*pos) {
+                        contact = Some((*device_id, *id, *pos, *pos, false));
+                        owned = true;
+                        break;
+                    }
+                    layer = entry.parent;
+                }
+            }
+            TouchPhase::Move => {
+                if let Some((dev, touch, start, last, dragging)) = contact.as_mut() {
+                    if *dev != *device_id || *touch != *id { continue; }
+                    let dy = if *dragging { pos.y - last.y } else { pos.y - start.y };
+                    *dragging |= (pos.y - start.y).abs() >= 7.0;
+                    if *dragging && dy.is_finite() && dy != 0.0 {
+                        output.push(Event::PointerMoved(*start));
+                        output.push(Event::MouseWheel {
+                            unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, dy),
+                            phase: TouchPhase::Move, source: egui::MouseWheelSource::Unknown,
+                            modifiers,
+                        });
+                    }
+                    *last = *pos;
+                }
+            }
+            TouchPhase::End | TouchPhase::Cancel => {
+                if let Some((dev, touch, start, _, dragging)) = contact {
+                    if dev != *device_id || touch != *id { continue; }
+                    if matches!(phase, TouchPhase::End) && !dragging && (pos.y - start.y).abs() < 7.0 {
+                        output.push(Event::PointerMoved(*pos));
+                        for pressed in [true, false] {
+                            output.push(Event::PointerButton { pos: *pos, button: egui::PointerButton::Primary, pressed, modifiers });
+                        }
+                    }
+                    contact = None;
+                }
+            }
+            _ => {}
+        }
+    }
+    if owned {
+        raw.events.retain(|event| !matches!(event, Event::Touch { .. } | Event::PointerMoved(_)
+            | Event::PointerButton { button: egui::PointerButton::Primary, .. } | Event::PointerGone));
+        raw.events.extend(output);
+        ctx.request_repaint();
+    }
+    ctx.data_mut(|d| {
+        if let Some(contact) = contact { d.insert_temp(key, contact); }
+        else { d.remove::<Contact>(key); }
+    });
+}
+"""
+    host.write_text(src)
+    print("PASS: Vc icon inset, navigation gestures, native pen route, touch menu and DCS hints staged")
+
+
 def main(root, baseline):
     host(root)
     ui(root, baseline)
@@ -349,6 +491,7 @@ def main(root, baseline):
     bind_craft(root)
     back_to_background(root)
     stylus_wheel(root, baseline)
+    device_regressions(root)
     print("PASS: combined protected-baseline transplant source stage")
 
 if __name__ == "__main__":

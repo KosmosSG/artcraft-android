@@ -89,7 +89,7 @@ impl AndroidHostFiles {
             let answer = match &active.progress {
                 Progress::Picking(rx) => match rx.try_recv() {
                     Ok(Ok(paths)) => {
-                        let picked = picked_paths(&active.ticket.request, paths);
+                        let picked = picked_paths(&active.ticket.request, paths, active.ticket.bytes.is_none());
                         if !active.forgotten {
                             if let (Picked::Saved { path, .. }, Some(bytes)) = (&picked, active.ticket.bytes.take()) {
                                 let path = path.clone();
@@ -200,7 +200,7 @@ fn suggested_name(request: &PickRequest) -> String {
     name.to_string_lossy().into_owned()
 }
 
-fn picked_paths(request: &PickRequest, paths: Vec<String>) -> Picked {
+fn picked_paths(request: &PickRequest, paths: Vec<String>, choose_format: bool) -> Picked {
     let mut paths = paths.into_iter().filter(|p| !p.is_empty()).map(PathBuf::from);
     let Some(first) = paths.next() else { return Picked::Cancelled };
     match request.kind {
@@ -209,7 +209,7 @@ fn picked_paths(request: &PickRequest, paths: Vec<String>) -> Picked {
         PickKind::Save => {
             // Preserve the exact staging path/URI mapping. Returning the matching
             // filter index lets upstream select its actual document encoder.
-            let file_type = if save_format_choices(request).is_empty() {
+            let file_type = if !choose_format || save_format_choices(request).is_empty() {
                 None
             } else {
                 let ext = first.extension().and_then(|e| e.to_str()).unwrap_or("");

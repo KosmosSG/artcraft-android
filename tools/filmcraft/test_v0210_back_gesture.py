@@ -21,7 +21,17 @@ assert "@Override public void onBackPressed()" in methods
 assert "SDK_INT >= 33" in patches["Register modern Android Back"]
 assert "SDK_INT >= 33" in patches["Unregister modern Android Back"]
 assert "FcBackApi33.unregister" in patches["Unregister modern Android Back"]
-assert "KEYCODE_BACK" in patches["Keep system Back separate from editor shortcuts"]
+route = patches["Keep system Back separate from editor shortcuts"]
+for marker in ("KEYCODE_BACK", "KEYCODE_ESCAPE", "SOURCE_KEYBOARD", "FLAG_SOFT_KEYBOARD",
+               "getScanCode() == 1", "!device.isVirtual()", "KEYBOARD_TYPE_ALPHABETIC",
+               "if (!keyboardBack) return super.dispatchKeyEvent(event)",
+               "event.getAction()", "event.getRepeatCount()", "event.getMetaState()",
+               "event.getFlags() & ~android.view.KeyEvent.FLAG_FALLBACK"):
+    assert marker in route, marker
+assert "moveTaskToBack" not in route
+assert "fcDialogActive" in patches["FilmCraft modal dispatch"]
+assert "super.onKeyDown(event.getKeyCode(), event)" in patches["Escape release Android IME focus"]
+assert "super.onKeyUp(event.getKeyCode(), event)" in patches["Escape release Android IME focus"]
 assert "super.dispatchKeyEvent(event)" in patches["Keep system Back separate from editor shortcuts"]
 assert "KEYCODE_ESCAPE" in patches["Escape release Android IME focus"]
 assert "fcDialogActive" in patches["FilmCraft modal dispatch"]

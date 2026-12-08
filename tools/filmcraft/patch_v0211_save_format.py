@@ -14,6 +14,11 @@ def patch_ui(root):
     s = p.read_text()
     s = once(s, "    RevertConfirm,\n", "    RevertConfirm,\n    #[cfg(target_os = \"android\")]\n    AndroidSaveFormat,\n")
     p.write_text(s)
+    # Existing busy predicate is private to native_dialogs; allow the menu guard to reuse it.
+    p = ui / "native_dialogs.rs"
+    s = p.read_text()
+    s = once(s, "    fn dialog_busy(&self) -> bool {", "    pub(crate) fn dialog_busy(&self) -> bool {")
+    p.write_text(s)
     p = ui / "menus.rs"
     s = p.read_text()
     anchor = "    // File dialogs for commands that need a path.\n"

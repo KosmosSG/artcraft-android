@@ -38,14 +38,14 @@ def patch_text(rust: str, java: str, manifest: str, java_overlay: str) -> tuple[
         raise RuntimeError("Refusing to patch an unknown FilmCraft Android launcher")
     if 'public final class FilmCraftActivity extends GameActivity' not in java:
         raise RuntimeError("Expected FilmCraft's own SAF/IME Java activity")
-    if "package com.artcraft.filmcraft.candidate_v0211a4;" not in java:
+    if "package com.artcraft.filmcraft.candidate_v0211a5;" not in java:
         raise RuntimeError("Generated FilmCraft Java package differs from the isolated candidate")
-    if "com.artcraft.filmcraft.test" in java_overlay or "com.artcraft.filmcraft.candidate_v0211a4" not in java_overlay:
+    if "com.artcraft.filmcraft.test" in java_overlay or "com.artcraft.filmcraft.candidate_v0211a5" not in java_overlay:
         raise RuntimeError("FilmCraft updater overlay does not recognize the candidate package")
     for bridge in ('safRequestOpen(', 'safRequestSave(', 'imeShow(', 'imeHide('):
         if bridge not in java:
             raise RuntimeError(f"FilmCraft SAF/IME bridge is missing: {bridge}")
-    if 'package = "com.artcraft.filmcraft.candidate_v0211a4"' not in manifest:
+    if 'package = "com.artcraft.filmcraft.candidate_v0211a5"' not in manifest:
         raise RuntimeError("FilmCraft package identity differs; inspect before porting features")
     if 'java_sources = "java"' not in manifest:
         raise RuntimeError("FilmCraft Java SAF bridge is missing")
@@ -218,7 +218,7 @@ def patch_text(rust: str, java: str, manifest: str, java_overlay: str) -> tuple[
         '\n    private final java.util.concurrent.atomic.AtomicInteger fcDialogAction = new java.util.concurrent.atomic.AtomicInteger();\n    private volatile boolean fcDialogActive;\n    private final java.util.HashSet<Integer> fcDialogKeys = new java.util.HashSet<>();\n    private final java.util.HashSet<Integer> fcCtrlKeys = new java.util.HashSet<>();\n    public int fcUnsavedDialog(boolean active) {\n        fcDialogActive = active;\n        int action = fcDialogAction.getAndSet(0);\n        return active ? action : 0;\n    }\n    @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {\n        if (event != null && (event.getFlags() & android.view.KeyEvent.FLAG_SOFT_KEYBOARD) == 0) {\n            int code = event.getKeyCode();\n            if (fcDialogKeys.contains(code)) {\n                if (event.getAction() == android.view.KeyEvent.ACTION_UP) fcDialogKeys.remove(code);\n                return true;\n            }\n            int action = code == android.view.KeyEvent.KEYCODE_D ? 1 : (code == android.view.KeyEvent.KEYCODE_C || code == android.view.KeyEvent.KEYCODE_ESCAPE) ? 2 : code == android.view.KeyEvent.KEYCODE_S ? 3 : 0;\n            if (fcDialogActive && !event.isSystem()) {\n                if (event.getAction() == android.view.KeyEvent.ACTION_DOWN) {\n                    fcDialogKeys.add(code);\n                    if (action != 0 && event.hasNoModifiers() && event.getRepeatCount() == 0) fcDialogAction.compareAndSet(0, action);\n                }\n                return true;\n            }\n        }\n\n', 'FilmCraft modal dispatch')
     # Back belongs to the Android task; keep keyboard Escape and modal routes.
     java = require_once(java, "    @Override\n    protected void onCreate(Bundle savedInstanceState) {",
-        "    // Android system Back backgrounds the current task, not the editor.\n    // Do not route it to Rust Escape or trigger the close/save-project path.\n    private void fcBackgroundTask() {\n        if (!isFinishing() && !isDestroyed()) {\n            moveTaskToBack(true);\n        }\n    }\n    @Override public void onBackPressed() {\n        fcBackgroundTask();\n    }\n    // Isolate the API 33 type references from legacy Android class loading.\n    private Object fcBackCallback;\n    private static final class FcBackApi33 {\n        static Object register(FilmCraftActivity activity) {\n            android.window.OnBackInvokedCallback callback = activity::fcBackgroundTask;\n            activity.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(\n                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback);\n            return callback;\n        }\n        static void unregister(FilmCraftActivity activity, Object callback) {\n            activity.getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(\n                    (android.window.OnBackInvokedCallback) callback);\n        }\n    }\n    @Override\n    protected void onCreate(Bundle savedInstanceState) {", "Background task Back callbacks")
+        "    // Only a committed, visibly progressed edge swipe may background the task.\n    private void fcCancelEditorFromBack() {\n        if (fcDialogActive) fcDialogAction.compareAndSet(0, 2);\n        else fcEscapePending.set(true);\n        if (imeWanted) { if (imeView != null) imeView.clearFocus(); imeHide(); artcraftRestoreCanvasFocus(); }\n        try { fcWheelWakeNative(); } catch (UnsatisfiedLinkError ignored) {}\n    }\n    private void fcCommitNavigation(boolean confirmedSwipe) {\n        if (!confirmedSwipe) {\n            fcCancelEditorFromBack();\n            return;\n        }\n        if (!isFinishing() && !isDestroyed()) {\n            moveTaskToBack(true);\n        }\n    }\n    @Override public void onBackPressed() {\n        fcCommitNavigation(false);\n    }\n    private Object fcBackCallback;\n    private static final class FcBackApi33 {\n        static Object register(FilmCraftActivity activity) {\n            android.window.OnBackInvokedCallback callback;\n            if (android.os.Build.VERSION.SDK_INT >= 34) {\n                callback = FcBackApi34.create(activity);\n            } else {\n                callback = () -> activity.fcCommitNavigation(false);\n            }\n            activity.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(\n                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback);\n            return callback;\n        }\n        static void unregister(FilmCraftActivity activity, Object callback) {\n            activity.getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(\n                    (android.window.OnBackInvokedCallback) callback);\n        }\n    }\n    private static final class FcBackApi34 {\n        static android.window.OnBackInvokedCallback create(FilmCraftActivity activity) {\n            return new android.window.OnBackAnimationCallback() {\n                private boolean started, progressed;\n                private float startX;\n                private int edge;\n                @Override public void onBackStarted(android.window.BackEvent event) {\n                    started = true;\n                    progressed = false;\n                    startX = event.getTouchX();\n                    edge = event.getSwipeEdge();\n                }\n                @Override public void onBackProgressed(android.window.BackEvent event) {\n                    if (!started || event.getSwipeEdge() != edge) return;\n                    float displacement = event.getTouchX() - startX;\n                    float minTravel = 8f * activity.getResources().getDisplayMetrics().density;\n                    boolean inward = edge == android.window.BackEvent.EDGE_LEFT ? displacement >= minTravel\n                        : edge == android.window.BackEvent.EDGE_RIGHT && displacement <= -minTravel;\n                    if (inward && event.getProgress() >= 0.05f) progressed = true;\n                }\n                @Override public void onBackCancelled() { started = false; progressed = false; }\n                @Override public void onBackInvoked() {\n                    boolean confirmed = started && progressed;\n                    started = false;\n                    progressed = false;\n                    activity.fcCommitNavigation(confirmed);\n                }\n            };\n        }\n    }\n    @Override\n    protected void onCreate(Bundle savedInstanceState) {", "Background task Back callbacks")
     java = require_once(java, "        super.onCreate(savedInstanceState);",
         "        super.onCreate(savedInstanceState);\n"
         "        if (android.os.Build.VERSION.SDK_INT >= 33) fcBackCallback = FcBackApi33.register(this);",
@@ -254,16 +254,20 @@ def patch_text(rust: str, java: str, manifest: str, java_overlay: str) -> tuple[
         "    }\n"
         "    @Override public boolean onKeyDown(int code, android.view.KeyEvent event) {\n"
         "        if (fcConsumeEditorEscape(event)) return true;\n"
+        "        if (code == android.view.KeyEvent.KEYCODE_BACK) { if (event.getRepeatCount() == 0) fcCancelEditorFromBack(); return true; }\n"
         "        return super.onKeyDown(code, event);\n"
         "    }\n"
         "    @Override public boolean onKeyUp(int code, android.view.KeyEvent event) {\n"
         "        if (fcConsumeEditorEscape(event)) return true;\n"
+        "        if (code == android.view.KeyEvent.KEYCODE_BACK) return true;\n"
         "        return super.onKeyUp(code, event);\n"
         "    }\n"
         "    @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {\n"
         "        if (fcConsumeEditorEscape(event)) return true;\n"
-        "        if (event != null && event.getKeyCode() == android.view.KeyEvent.KEYCODE_BACK)\n"
-        "            return super.dispatchKeyEvent(event);\n", "Keep system Back separate from editor shortcuts")
+        "        if (event != null && event.getKeyCode() == android.view.KeyEvent.KEYCODE_BACK) {\n"
+        "            if (event.getAction() == android.view.KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) fcCancelEditorFromBack();\n"
+        "            return true;\n"
+        "        }\n", "Keep system Back separate from editor shortcuts")
     rust = require_once(rust, "        self.handle_clipboard_shortcuts(raw);",
         "        if self.features.take_editor_escape() {\n"
         "            for pressed in [true, false] {\n"
@@ -307,7 +311,7 @@ def main() -> None:
             assert name in rust, name
         assert 'filmcraft-v[0-9]+' in overlay
         assert "com.artcraft.filmcraft.test" not in overlay
-        assert overlay.count('"com.artcraft.filmcraft.candidate_v0211a4".equals(getPackageName())') == 6
+        assert overlay.count('"com.artcraft.filmcraft.candidate_v0211a5".equals(getPackageName())') == 6
         assert 'private static final String FC_PUBLIC_PACKAGE = "com.artcraft.filmcraft";' in overlay
         assert 'Test APK cannot install an update to the published FilmCraft package' in overlay
         # Fail before making any writes when given a wrong Java package.
@@ -347,7 +351,7 @@ def main() -> None:
     if not (project / ".artcraft-android-builder-generated").is_file():
         raise SystemExit("Not a builder-owned generated FilmCraft crate")
     src = project / "src" / "lib.rs"
-    java = project / "java" / Path(*"com.artcraft.filmcraft.candidate_v0211a4".split(".")) / "FilmCraftActivity.java"
+    java = project / "java" / Path(*"com.artcraft.filmcraft.candidate_v0211a5".split(".")) / "FilmCraftActivity.java"
     manifest = project / "Cargo.toml"
     if not all(path.is_file() for path in (src, java, manifest)):
         raise SystemExit("Incomplete FilmCraft SAF launcher; no changes made")

@@ -2,3 +2,4 @@
 2026-12-08: candidate Save As native format selector and SAF path validation; run compiled regression gates and isolated ARM64 APK.
 2026-12-08: build 16 adds targeted VectorCraft file-manager ACTION_VIEW associations, native MIME handling and generated-manifest verification; retains Save As selector.
 2026-12-08: Build 17 fixes Save As Rust poll_result source anchor, keeps native file associations and records nonblocking 10 Golden Rules review evidence with isolated ARM64 test APK.
+2026-12-09: Build 18 validates the method-scoped Save As cleanup against the reconstructed Android source before cached ARM64 test compilation.

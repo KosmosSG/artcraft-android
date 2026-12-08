@@ -51,13 +51,18 @@ jobs:
           findings=[]
           counts=collections.Counter()
           # Only app-owned files of explicitly unrelated sibling applications are excluded.
-          other={"deckcraft","designcraft","vectorcraft","photocraft","effectcraft","lightcraft","filmcraft","gridcraft","cadcraft","pdfcraft","launcher","artcraft-launcher"}
+          other={"deckcraft","designcraft","vectorcraft","photocraft","effectcraft","lightcraft","filmcraft","gridcraft","cadcraft","pdfcraft","anicraft","bimcraft","launcher","artcraft-launcher"}
           def classify(path):
               path=unquote(path).replace("\\","/").lower()
               path=re.sub(r"^(?:file://)?(?:/home/runner/work/artcraft-android/artcraft-android/|/github/workspace/|\./)+","",path)
               parts=path.strip("/").split("/")
               if parts and parts[0] in other:
                   return "other-app"
+              if len(parts)>2 and parts[0]=="adapters" and parts[1] in other:
+                  return "other-app-adapter"
+              # Standalone vendor test Go module is not a WordCraft Android build input.
+              if path=="vendor/rustls-platform-verifier/src/tests/verification_mock/go.mod":
+                  return "vendor-test-only"
               return "review-required"
           def record(tool,rule,level,path,line,source):
               scope=classify(path)
@@ -106,8 +111,12 @@ jobs:
           for row in report["counts"]:
               print(row)
           # Do not print scanner message bodies (they may include sensitive values).
-          for f in relevant[:160]:
-              print(f'{f["tool"]}: {f["rule"]} ({f["level"]}) {f["path"]}:{f["line"]}')
+          # Report all grouped paths/rules rather than truncating before app-specific results.
+          grouped=collections.defaultdict(list)
+          for f in relevant:
+              grouped[(f["path"],f["tool"],f["rule"],f["level"])].append(f["line"])
+          for (path,tool,rule,level),lines in sorted(grouped.items(), key=lambda item: (0 if "wordcraft" in item[0][0].lower() else 1, item[0])):
+              print(f"{tool}: {rule} ({level}) {path} lines={sorted(set(str(x) for x in lines))}")
           print("Relevant or unclassified findings:",len(relevant))
           if relevant or not report["alerts_api_available"]:
               sys.exit("Publication held: review applicable/unclassified findings or unavailable open-alert evidence.")

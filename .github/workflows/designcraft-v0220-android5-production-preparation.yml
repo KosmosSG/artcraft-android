@@ -190,6 +190,7 @@ jobs:
           echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=$NDK" >> "$GITHUB_ENV"
           echo "NDK_HOME=$NDK" >> "$GITHUB_ENV"
+      # ZIP 9 compatibility: adapt reviewed EPUB, PPTX, native format and IDML test accessors together.
       - name: Reuse exact dependency probe evidence and stage Back gesture handler
         env:
           GH_TOKEN: ${{ github.token }}

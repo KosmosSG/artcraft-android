@@ -1029,6 +1029,260 @@ jobs:
           print('PASS: Save As selector, acknowledged native copy, D/C/S frame, physical Escape route staged')
           PY
           bash -n builder/lib/build-common.sh
+      - name: Fix device-reported Escape minimisation and Save As shortcut
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          root=Path('builder')
+          ui=root/'source/deckcraft/crates/ui-egui/src'
+          def edit(p,a,b):
+              s=p.read_text()
+              assert s.count(a)==1,(str(p),a[:100],s.count(a))
+              p.write_text(s.replace(a,b,1))
+          
+          # Only a positively identified Android Back event may background the task.
+          # Ambiguous native BrowserBack events are Escape, never a background request.
+          java=root/'templates/android/SafActivity.java'
+          s=java.read_text()
+          anchor='    private final java.util.concurrent.atomic.AtomicBoolean dkEscapeKeyHeld ='
+          assert s.count(anchor)==1
+          helper='''
+              private final java.util.concurrent.atomic.AtomicBoolean dkBackKeyHeld =
+                  new java.util.concurrent.atomic.AtomicBoolean(false);
+              private final java.util.concurrent.atomic.AtomicBoolean dkSaveAsKeyHeld =
+                  new java.util.concurrent.atomic.AtomicBoolean(false);
+          
+              private void dkQueueNavigation(int action) {
+                  if (!dkHistoryActions.offer(action)) {
+                      android.util.Log.w("DeckCraftKeys", "Navigation queue full");
+                      return;
+                  }
+                  try {
+                      super.onKeyDown(KeyEvent.KEYCODE_UNKNOWN,
+                          new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_UNKNOWN));
+                      super.onKeyUp(KeyEvent.KEYCODE_UNKNOWN,
+                          new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_UNKNOWN));
+                  } catch (Exception ex) {
+                      android.util.Log.w("DeckCraftKeys", "Native navigation wake failed", ex);
+                  }
+              }
+          
+              private boolean dkCaptureBackKey(KeyEvent event) {
+                  if (event == null || event.getKeyCode() != KeyEvent.KEYCODE_BACK) return false;
+                  if (event.getAction() == KeyEvent.ACTION_UP) {
+                      dkBackKeyHeld.set(false);
+                      return true;
+                  }
+                  if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                      if (!dkBackKeyHeld.getAndSet(true) && event.getRepeatCount() == 0) {
+                          android.view.InputDevice device = event.getDevice();
+                          // A hardware keyboard may label Escape as BACK. Require system
+                          // provenance and no physical scan code before minimising.
+                          boolean systemBack = (event.getFlags() & KeyEvent.FLAG_FROM_SYSTEM) != 0
+                              && event.getScanCode() == 0
+                              && (device == null || device.isVirtual()
+                                  || device.getKeyboardType() != android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC)
+                              && !event.isCtrlPressed() && !event.isAltPressed()
+                              && !event.isShiftPressed() && !event.isMetaPressed();
+                          dkQueueNavigation(systemBack ? 5 : 3);
+                          android.util.Log.i("DeckCraftKeys", systemBack ? "confirmed_android_back" : "keyboard_back_as_escape");
+                      }
+                      return true;
+                  }
+                  return true;
+              }
+          
+              private boolean dkCaptureSaveAs(KeyEvent event) {
+                  if (event == null || event.getKeyCode() != KeyEvent.KEYCODE_S) return false;
+                  if (event.getAction() == KeyEvent.ACTION_UP && dkSaveAsKeyHeld.getAndSet(false)) return true;
+                  if (dkDialogActive || !event.isCtrlPressed() || !event.isShiftPressed()
+                          || event.isAltPressed() || event.isMetaPressed()) return false;
+                  if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                      if (!dkSaveAsKeyHeld.getAndSet(true) && event.getRepeatCount() == 0) {
+                          dkQueueNavigation(4);
+                          android.util.Log.i("DeckCraftKeys", "ctrl_shift_s_queued");
+                      }
+                      return true;
+                  }
+                  return false;
+              }
+          
+              // Android's system Back callback is distinct from a physical Escape key.
+              // Do not call super: it may finish the activity or move the task itself.
+              @Override public void onBackPressed() {
+                  dkQueueNavigation(5);
+              }
+          
+              @Override public boolean onKeyDown(int keyCode, KeyEvent event) {
+                  if (dkCaptureBackKey(event) || dkCaptureEscape(event) || dkCaptureSaveAs(event)) return true;
+                  return super.onKeyDown(keyCode, event);
+              }
+          
+              @Override public boolean onKeyUp(int keyCode, KeyEvent event) {
+                  if (dkCaptureBackKey(event) || dkCaptureEscape(event) || dkCaptureSaveAs(event)) return true;
+                  return super.onKeyUp(keyCode, event);
+              }
+          
+          '''
+          assert 'public void onBackPressed()' not in s
+          s=s.replace(anchor,helper+anchor,1)
+          # All five pre-existing entry points: Activity, key shortcut, InputConnection,
+          # focused IME view down/up. The Activity overrides above cover fallback paths.
+          s,n=re.subn(r'(?m)^([ \t]*)if \(dkCaptureEscape\(event\)\) return true;',
+              r'\1if (dkCaptureBackKey(event) || dkCaptureEscape(event) || dkCaptureSaveAs(event)) return true;',s)
+          assert n==5,n
+          # IME pre-dispatch may otherwise consume hardware Escape / Back or Save As.
+          anchor='                public boolean onKeyDown(int keyCode, KeyEvent event) {'
+          assert s.count(anchor)==1
+          s=s.replace(anchor,'''                public boolean onKeyPreIme(int keyCode, KeyEvent event) {
+                              // Leave real Back to the IME when it is visible.
+                              if (dkCaptureEscape(event) || dkCaptureSaveAs(event)) return true;
+                              return super.onKeyPreIme(keyCode, event);
+                          }
+          
+                          @Override
+          '''+anchor,1)
+          java.write_text(s)
+          
+          bridge=root/'templates/android/dcs_bridge.rs'
+          edit(bridge,'pub fn editor_history(&self, raw_input: &mut egui::RawInput) {',
+              'pub fn editor_history(&self, raw_input: &mut egui::RawInput) -> bool {\n        let mut confirmed_back = false;')
+          edit(bridge,'if !(1..=3).contains(&action) { break; }','if !(1..=5).contains(&action) { break; }')
+          # Insert at a unique semantic anchor, independent of generated whitespace.
+          p=bridge
+          s=p.read_text()
+          m=re.search(r'(?m)^([ \t]*)if action == 3 \{',s)
+          assert m and len(re.findall(r'(?m)^[ \t]*if action == 3 \{',s))==1
+          indent=m.group(1)
+          extra='''if action == 5 {
+              confirmed_back = true;
+              continue;
+          }
+          if action == 4 {
+              // Use a synthetic key only if the native path did not deliver it.
+              let already = raw_input.events.iter().any(|e| matches!(e,
+                  egui::Event::Key { key: egui::Key::S, pressed: true, modifiers, .. }
+                      if (modifiers.ctrl || modifiers.command) && modifiers.shift && !modifiers.alt));
+              if !already {
+                  let modifiers = egui::Modifiers { ctrl: true, command: true, shift: true, ..Default::default() };
+                  for pressed in [true, false] {
+                      raw_input.events.push(egui::Event::Key { key: egui::Key::S,
+                          physical_key: Some(egui::Key::S), pressed, repeat: false, modifiers });
+                  }
+              }
+              continue;
+          }
+          '''
+          s=s[:m.start()]+''.join(indent+line+'\n' for line in extra.splitlines())+s[m.start():]
+          # Add return to the end of editor_history, not the following editor_close.
+          a=s.index('pub fn editor_history('); b=s.index('pub fn editor_close(',a)
+          part=s[a:b]; pos=part.rfind('}')
+          assert pos>=0
+          part=part[:pos]+'    confirmed_back\n    '+part[pos:]
+          s=s[:a]+part+s[b:]
+          p.write_text(s)
+          
+          shell=root/'lib/build-common.sh'
+          s=shell.read_text()
+          a=s.index('    fn map_android_back(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {{')
+          b=s.index('\n    /// The user asked to leave',a)
+          s=s[:a]+'''    fn map_android_back(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput, confirmed_back: bool) {{
+                  // Never infer Android task backgrounding from a raw key name alone:
+                  // MagicOS / external keyboards may report physical Escape as BrowserBack.
+                  let transient = self.inner.android_back_has_transient_ui(ctx);
+                  if confirmed_back {{
+                      raw.events.retain(|event| !matches!(event,
+                          egui::Event::Key {{ key: egui::Key::BrowserBack, .. }}));
+                      if transient {{
+                          for pressed in [true, false] {{
+                              raw.events.push(egui::Event::Key {{ key: egui::Key::Escape,
+                                  physical_key: Some(egui::Key::Escape), pressed, repeat: false,
+                                  modifiers: egui::Modifiers::NONE }});
+                          }}
+                      }} else {{
+                          self.back_pending = true;
+                      }}
+                  }} else {{
+                      for event in &mut raw.events {{
+                          if let egui::Event::Key {{ key, physical_key, .. }} = event {{
+                              if *key == egui::Key::BrowserBack {{
+                                  *key = egui::Key::Escape;
+                                  *physical_key = Some(egui::Key::Escape);
+                              }}
+                          }}
+                      }}
+                  }}
+              }}
+          '''+s[b:]
+          shell.write_text(s)
+          edit(shell,'        self.dk.editor_history(raw);\n        self.map_android_back(ctx, raw);',
+              '        let confirmed_back = self.dk.editor_history(raw);\n        self.map_android_back(ctx, raw, confirmed_back);')
+          
+          # The upstream shortcut table is below the focused editor early return.
+          # Route Save As before that guard, but never through a D/C/S modal or palette.
+          keys=ui/'app/keys.rs'
+          s=keys.read_text()
+          anchor='        let modal = self.dialog.as_ref().is_some_and(|d| d.modal()) || self.palette.is_some();'
+          assert s.count(anchor)==1
+          early='''
+                  #[cfg(any(target_os = "android", test))]
+                  if !modal && events.iter().any(|e| matches!(e,
+                      egui::Event::Key { key: egui::Key::S, pressed: true, repeat: false, modifiers, .. }
+                          if (modifiers.ctrl || modifiers.command) && modifiers.shift && !modifiers.alt))
+                  {
+                      self.note_settled_composition(ctx);
+                      self.suspend_ime_reset(viewport);
+                      self.route_ime_controls_only(ctx, &events);
+                      self.open_backstage(backstage::Page::SaveAs);
+                      self.drain_requests();
+                      ctx.request_repaint();
+                      return;
+                  }
+          '''
+          s=s.replace(anchor,anchor+early,1)
+          keys.write_text(s)
+          p=ui/'tests.rs'
+          s=p.read_text()
+          s+='''
+          #[test]
+          fn android_ctrl_shift_s_opens_format_selector_repeatedly() {
+              let mut h = egui_kittest::Harness::builder()
+                  .with_context_setup(crate::framework::install_headless)
+                  .with_size(egui::vec2(1280.0, 800.0))
+                  .build_ui_state(
+                      |ui, app: &mut SlideApp| { app.logic(ui.ctx()); app.ui(ui); },
+                      SlideApp::new(Session::with_new(), Services::default()),
+                  );
+              h.run_steps(3);
+              let shortcut = egui::Modifiers { ctrl: true, command: true, shift: true, ..Default::default() };
+              for _ in 0..2 {
+                  h.key_press_modifiers(shortcut, egui::Key::S);
+                  h.run_steps(3);
+                  assert_eq!(h.state().backstage.as_ref().map(|b| b.page), Some(crate::backstage::Page::SaveAs));
+                  assert!(h.query_by_label("Save as type").is_some());
+                  h.state_mut().close_backstage();
+                  h.run_steps(2);
+              }
+              h.state_mut().dialog = Some(crate::dialogs::Dialog::new("close"));
+              h.run_steps(2);
+              h.key_press_modifiers(shortcut, egui::Key::S);
+              h.run_steps(2);
+              assert!(h.state().dialog.is_some());
+              assert!(!h.state().backstage_open());
+          }
+          '''
+          p.write_text(s)
+          assert 'confirmed_back: bool' in shell.read_text()
+          assert 'let confirmed_back = self.dk.editor_history(raw);' in shell.read_text()
+          assert java.read_text().count('if (dkCaptureBackKey(event) || dkCaptureEscape(event) || dkCaptureSaveAs(event)) return true;')==7
+          assert 'dkQueueNavigation(systemBack ? 5 : 3)' in java.read_text()
+          assert 'self.open_backstage(backstage::Page::SaveAs);' in keys.read_text()
+          print('PASS: confirmed system Back only, ambiguous BrowserBack as Escape, early native Ctrl+Shift+S selector, repeated-shortcut test staged')
+          PY
+          bash -n builder/lib/build-common.sh
       - name: Install headless GPU and CJK test prerequisites
         id: regression_setup
         continue-on-error: true

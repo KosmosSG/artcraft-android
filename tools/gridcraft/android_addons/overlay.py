@@ -108,6 +108,13 @@ def apply_overlay(staging_dir: Path, package_name: str, addon_dir: Path) -> None
                          '        if (lower.endsWith(".tsv")) return "text/tab-separated-values";\n'
                          '        if (lower.endsWith(".pdf")) return "application/pdf";')
     assert "Intent.ACTION_CREATE_DOCUMENT" in java
+    # Intercept hardware Escape before the hidden IME can translate it to Back.
+    java = replace_exact(java, "            imeView = new EditText(this) {",
+                         "            imeView = new EditText(this) {\n"
+                         "                @Override public boolean onKeyPreIme(int keyCode, KeyEvent event) {\n"
+                         "                    if (gcHandleEscape(event)) return true;\n"
+                         "                    return super.onKeyPreIme(keyCode, event);\n"
+                         "                }")
     # Register OS Back after Activity initialization; unregister before teardown.
     java = replace_exact(java, "        handleIncomingFiles(getIntent());",
                          "        handleIncomingFiles(getIntent());\n        gcInstallSystemBackMinimize();")

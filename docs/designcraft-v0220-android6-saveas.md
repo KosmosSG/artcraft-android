@@ -16,3 +16,7 @@ The first run 48079574674 stopped before native compilation because the reviewed
 ## Device feedback / Build 3
 
 Owner reports ESC still backgrounds app and File Manager asks again after Always. NativeActivity now consumes Escape before pre-dispatch, with narrowly guarded keyboard BACK fallback and matching Java policy. Native and Java signals are delivered as editor Escape. Genuine system Back remains unchanged. Preferred file registration now separates each MIME and each extension/scheme, with exact octet-stream extension matches and restricted wildcard fallback. Android/OEM resolver still owns defaults; the isolated package coexists with production and may compete. IDML is the supported InDesign extension (not ADML). Test native policy plus manifest; owner device verification required. Monotonic versionCode 16800022, no signing or publication.
+
+## Build 4 device feedback
+
+ESC still backgrounds the app on device after native interception. Replace unconditional Android Back backgrounding with API 34+ predictive gesture confirmation (valid touch coordinates, edge, inward movement, progress, committed callback). All unclassified Back callbacks and raw Back keys become editor Escape. API 33 and older cannot prove gesture origin: fall back to editor Escape instead of backgrounding, so edge-to-background requires API 34+ and OEM delivery of predictive events. No global key remapping. Retain Build 3 file associations and Save As. Log gesture classification for diagnosis. Device acceptance remains needed; no permanent signing or release.

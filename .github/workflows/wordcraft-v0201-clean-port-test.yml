@@ -1,4 +1,4 @@
-name: WordCraft v0.20.2 Android.4 Clean Runtime Port ARM64 INTERNAL VALIDATION ONLY
+name: WordCraft v0.20.2 Android.5 Clean Runtime Port ARM64 INTERNAL VALIDATION ONLY
 
 on:
   workflow_dispatch:
@@ -25,17 +25,17 @@ jobs:
     timeout-minutes: 110
     env:
       ARTCRAFT_UPDATER_TEST_ONLY: 'true'
-      TAG: wordcraft-v0.20.2-android.4
-      APK: WordCraft-v0.20.2-android.4-arm64-v8a.apk
+      TAG: wordcraft-v0.20.2-android.5
+      APK: WordCraft-v0.20.2-android.5-arm64-v8a.apk
       APP: wordcraft
-      PACKAGE: com.artcraft.wordcraft.candidate_v0202clean4
-      VERSION: 0.20.2-android.4
-      VERSION_CODE: '100020204'
+      PACKAGE: com.artcraft.wordcraft.candidate_v0202clean5
+      VERSION: 0.20.2-android.5
+      VERSION_CODE: '100020205'
       WORDCRAFT_UPSTREAM_COMMIT: 683cf4f8c89b7cad951f6189aa57696f8acd20a4
       WORDCRAFT_BUILDER_COMMIT: ac54d62d9d2d6f663295a4afd8972a7a3e79f9af
-      WORDCRAFT_VERSION_NAME: 0.20.2-android.4
-      WORDCRAFT_CANDIDATE_VERSION_CODE: "100020204"
-      WORDCRAFT_PACKAGE: com.artcraft.wordcraft.candidate_v0202clean4
+      WORDCRAFT_VERSION_NAME: 0.20.2-android.5
+      WORDCRAFT_CANDIDATE_VERSION_CODE: "100020205"
+      WORDCRAFT_PACKAGE: com.artcraft.wordcraft.candidate_v0202clean5
 
     steps:
       - name: Checkout WordCraft-only candidate
@@ -218,7 +218,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$WORDCRAFT_PACKAGE" = "com.artcraft.wordcraft.candidate_v0202clean4"
+          test "$WORDCRAFT_PACKAGE" = "com.artcraft.wordcraft.candidate_v0202clean5"
           python3 - <<'PY'
           from pathlib import Path
           workflow = Path(".github/workflows/wordcraft-v0152-android11-pan-first-test.yml").read_text()
@@ -292,7 +292,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$WORDCRAFT_PACKAGE" = "com.artcraft.wordcraft.candidate_v0202clean4"
+          test "$WORDCRAFT_PACKAGE" = "com.artcraft.wordcraft.candidate_v0202clean5"
           test "$WORDCRAFT_UPSTREAM_COMMIT" = "683cf4f8c89b7cad951f6189aa57696f8acd20a4"
           test -f wordcraft/android/test_wordcraft_android11_panfirst.py
           test -f wordcraft/android/patch_builder.py
@@ -548,13 +548,13 @@ jobs:
           s = source.read_text()
           old = 'version = "0.20.2"'
           assert s.count(old) == 1, 'Review new upstream manifest before changing version'
-          source.write_text(s.replace(old, 'version = "0.20.2-android.4"', 1))
+          source.write_text(s.replace(old, 'version = "0.20.2-android.5"', 1))
           project = Path('builder/lib/android_project.py')
           p = project.read_text()
           formula = 'return (1 << 24) | (major << 16) | (minor << 8) | patch'
           assert p.count(formula) == 1, 'Version-code override location changed: stop'
-          project.write_text(p.replace(formula, 'return 100020204', 1))
-          print('Candidate metadata set: 0.20.2-android.4 / 100020204')
+          project.write_text(p.replace(formula, 'return 100020205', 1))
+          print('Candidate metadata set: 0.20.2-android.5 / 100020205')
           PY
           git -C builder/source/wordcraft diff -- Cargo.toml
           git -C builder diff -- lib/android_project.py
@@ -644,9 +644,9 @@ jobs:
           old_package = '.replace("__TARGET_PACKAGE__", "com.artcraft." + app)'
           assert script.count(old_tag) == 1, "Old installed-tag anchor changed"
           assert script.count(old_package) == 1, "Old production-package anchor changed"
-          script = script.replace(old_tag, '"wordcraft": "wordcraft-v0.20.2-android.4",')
+          script = script.replace(old_tag, '"wordcraft": "wordcraft-v0.20.2-android.5",')
           script = script.replace(old_package, '.replace("__TARGET_PACKAGE__", java_package)')
-          assert '"wordcraft": "wordcraft-v0.20.2-android.4",' in script
+          assert '"wordcraft": "wordcraft-v0.20.2-android.5",' in script
           assert '.replace("__TARGET_PACKAGE__", java_package)' in script
           p.write_text(script)
           print("Updater isolated: installed tag v0.20.2 Android.4; target is the disposable candidate package")
@@ -896,6 +896,52 @@ jobs:
           PY
           bash -n builder/lib/build-common.sh
 
+      - name: Locate a passing remediation run for exactly these regression inputs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          trial=.github/workflows/wordcraft-v0202-dependency-remediation.yml
+          patch=patches/wordcraft/v0.20.2-zip9-validate.patch
+          successful="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/wordcraft-v0202-dependency-remediation.yml/runs" -f branch="$GITHUB_REF_NAME" -f status=success -f per_page=10 --jq '.workflow_runs[].head_sha')"
+          for head in $successful; do
+            matches=true
+            for path in "$trial" "$patch"; do
+              remote_blob="$(gh api --method GET "repos/$GITHUB_REPOSITORY/contents/$path" -f ref="$head" --jq .sha)"
+              if [[ "$remote_blob" != "$(git rev-parse "HEAD:$path")" ]]; then matches=false; break; fi
+            done
+            if [[ "$matches" == true ]]; then
+              echo "WORDCRAFT_REGRESSION_HEAD=$head" >> "$GITHUB_ENV"
+              break
+            fi
+          done
+
+      - name: Prepare the ZIP migration and enforce the generated Android lock audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -C builder/source/wordcraft apply "$GITHUB_WORKSPACE/patches/wordcraft/v0.20.2-zip9-validate.patch"
+          python3 - <<'PY'
+          from pathlib import Path
+          manifest = Path("builder/source/wordcraft/Cargo.toml")
+          old = 'zip = { version = "3", default-features = false, features = ["deflate"] }'
+          new = 'zip = { version = "=9.1.0", default-features = false, features = ["deflate-flate2"] }'
+          source = manifest.read_text()
+          assert source.count(old) == 1
+          manifest.write_text(source.replace(old, new))
+          shell = Path("builder/lib/build-common.sh")
+          source = shell.read_text()
+          anchor = 'rm -rf "$ANDROID_DIR/jniLibs"'
+          assert source.count(anchor) == 1
+          source = source.replace(anchor, 'bash "$GITHUB_WORKSPACE/patches/wordcraft/audit-android-lock.sh" || fail "WordCraft generated lock audit failed"\n' + anchor)
+          command = 'build --release 2>&1 | tee "$ROOT/$LOG"'
+          assert source.count(command) == 1
+          shell.write_text(source.replace(command, 'build --release --locked 2>&1 | tee "$ROOT/$LOG"'))
+          PY
+          cargo install cargo-audit --locked --version 0.22.1
+          bash -n builder/lib/build-common.sh
+
       - name: Compile candidate with per-run temporary builder key
         shell: bash
         timeout-minutes: 80
@@ -909,14 +955,31 @@ jobs:
           set -euo pipefail
           python3 wordcraft/android/adaptive_safe.py builder wordcraft
           cd builder
-          bash build.sh -wordcraft -packagename=com.artcraft.wordcraft.candidate_v0202clean4 -appicon="$GITHUB_WORKSPACE/wordcraft/android/icon/wordcraft-approved-192.png"
-          test -s output/wordcraft-0.20.2-android.4.apk
+          bash build.sh -wordcraft -packagename=com.artcraft.wordcraft.candidate_v0202clean5 -appicon="$GITHUB_WORKSPACE/wordcraft/android/icon/wordcraft-approved-192.png"
+          test -s output/wordcraft-0.20.2-android.5.apk
+
+      - name: Verify the compiled Android workspace retained the audited lockfile
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd builder/source/wordcraft/apps/wordcraft-android
+          lock="$(dirname "$(cargo locate-project --workspace --message-format plain)")/Cargo.lock"
+          cmp "$lock" "$GITHUB_WORKSPACE/wordcraft-dependency-evidence/Cargo.lock"
+
+      - name: Retain generated Android lockfile, target graph and security audit
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: wordcraft-android5-dependency-evidence
+          path: wordcraft-dependency-evidence/
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Check compiled APK package, ARM64, version, icon, signature and hash
         shell: bash
         run: |
           set -euo pipefail
-          apk="$GITHUB_WORKSPACE/builder/output/wordcraft-0.20.2-android.4.apk"
+          apk="$GITHUB_WORKSPACE/builder/output/wordcraft-0.20.2-android.5.apk"
           test -s "$apk"
           python3 - "$apk" <<'PY'
           import sys, zipfile
@@ -946,9 +1009,9 @@ jobs:
           grep -F "mipmap/ic_launcher" /tmp/wordcraft-packed-resources.txt
           grep -F "drawable/ic_launcher_foreground" /tmp/wordcraft-packed-resources.txt
           badging="$("$aapt2" dump badging "$apk")"
-          printf '%s\n' "$badging" | grep -F "name='com.artcraft.wordcraft.candidate_v0202clean4'"
-          printf '%s\n' "$badging" | grep -F "versionCode='100020204'"
-          printf '%s\n' "$badging" | grep -F "versionName='0.20.2-android.4'"
+          printf '%s\n' "$badging" | grep -F "name='com.artcraft.wordcraft.candidate_v0202clean5'"
+          printf '%s\n' "$badging" | grep -F "versionCode='100020205'"
+          printf '%s\n' "$badging" | grep -F "versionName='0.20.2-android.5'"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk"
           du -b "$apk"
           sha256sum "$apk"
@@ -960,15 +1023,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          apk="builder/output/wordcraft-0.20.2-android.4.apk"
+          apk="builder/output/wordcraft-0.20.2-android.5.apk"
           aapt2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
           apksigner="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          "$aapt2" dump badging "$apk" | grep -F "name='com.artcraft.wordcraft.candidate_v0202clean4'"
+          "$aapt2" dump badging "$apk" | grep -F "name='com.artcraft.wordcraft.candidate_v0202clean5'"
           "$apksigner" verify --verbose --print-certs "$apk" > /tmp/word-updater-cert.txt
           ! grep -qi "C05372EA57ECF5571A7AC27716179606A2A1A8E57F213D1E3E8BEB41F4360B65" /tmp/word-updater-cert.txt
           # The generated Java source directory follows the candidate package;
           # never carry forward old candidate package paths from other builds.
-          test "$WORDCRAFT_PACKAGE" = "com.artcraft.wordcraft.candidate_v0202clean4"
+          test "$WORDCRAFT_PACKAGE" = "com.artcraft.wordcraft.candidate_v0202clean5"
           java_pkg="$(printf '%s' "$WORDCRAFT_PACKAGE" | tr '.' '/')"
           test -f "builder/source/wordcraft/apps/wordcraft-android/java/$java_pkg/ArtCraftUpdater.java"
           grep -F 'mod updater;' builder/source/wordcraft/apps/wordcraft-android/src/lib.rs
@@ -982,7 +1045,7 @@ jobs:
           grep -F 'dispatchKeyShortcutEvent' "builder/source/wordcraft/apps/wordcraft-android/java/$java_pkg/"*Activity.java
           grep -F 'WC_HISTORY_DELIVERY_V2' builder/source/wordcraft/apps/wordcraft-android/src/wordcraft_android.rs
           mkdir -p candidate
-          cp "$apk" candidate/WordCraft-v0.20.2-android.4-ARM64-SEPARATE-TEMP-TEST.apk
+          cp "$apk" candidate/WordCraft-v0.20.2-android.5-ARM64-SEPARATE-TEMP-TEST.apk
           grep -F 'Rejected unauthenticated install callback' "builder/source/wordcraft/apps/wordcraft-android/java/$java_pkg/ArtCraftUpdater.java"
           (cd candidate && sha256sum *.apk > SHA256SUMS.txt)
 
@@ -1052,9 +1115,9 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           compression-level: 0
-          name: WordCraft-v0.20.2-android.4-ARM64-INTERNAL-VALIDATION
+          name: WordCraft-v0.20.2-android.5-ARM64-INTERNAL-VALIDATION
           path: |
-            candidate/WordCraft-v0.20.2-android.4-ARM64-SEPARATE-TEMP-TEST.apk
+            candidate/WordCraft-v0.20.2-android.5-ARM64-SEPARATE-TEMP-TEST.apk
             candidate/SHA256SUMS.txt
             candidate/golden-pretest-evidence.json
           if-no-files-found: error
@@ -1065,7 +1128,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           compression-level: 0
-          name: WordCraft-v0.20.2-android.4-ARM64-OWNER-READY
+          name: WordCraft-v0.20.2-android.5-ARM64-OWNER-READY
           path: |
             candidate/*.apk
             candidate/SHA256SUMS.txt

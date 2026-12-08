@@ -50,11 +50,11 @@ def stage_candidate_android_version(builder: Path):
     revised = source.replace(anchor,
         '        # GRIDCRAFT_ANDROID_VERSION_NAME_V1: app-info display only; keep upstream semver.\n'
         '        build_gradle(android_meta["package"], min_sdk, target_sdk,\n'
-        '                     16782338 if app == "gridcraft" and version == "0.20.0"\n'
-        '                     and android_meta["package"] == "com.artcraft.gridcraft.edgeback.candidate" else code,\n'
-        '                     "0.20.0-android.3-test" if app == "gridcraft"\n'
+        '                     16782339 if app == "gridcraft" and version == "0.20.0"\n'
+        '                     and android_meta["package"] == "com.artcraft.gridcraft.saveas.candidate" else code,\n'
+        '                     "0.20.0-android.4-test" if app == "gridcraft"\n'
         '                     and version == "0.20.0"\n'
-        '                     and android_meta["package"] == "com.artcraft.gridcraft.edgeback.candidate"\n'
+        '                     and android_meta["package"] == "com.artcraft.gridcraft.saveas.candidate"\n'
         '                     else "0.19.1-android.8" if app == "gridcraft"\n'
         '                     and version == "0.19.1"\n'
         '                     and android_meta["package"] == "com.artcraft.gridcraft"\n'
@@ -67,7 +67,7 @@ def stage_candidate_android_version(builder: Path):
     if revised.count(exported_anchor) != 1:
         raise RuntimeError("Pinned Android manifest Activity anchor changed")
     revised = revised.replace(exported_anchor,
-        '        if android_meta.get("package") in ("com.artcraft.gridcraft", "com.artcraft.gridcraft.edgeback.candidate"):\n'
+        '        if android_meta.get("package") in ("com.artcraft.gridcraft", "com.artcraft.gridcraft.saveas.candidate"):\n'
         '            attrs.append(\'android:enableOnBackInvokedCallback="true"\')\n'
         + exported_anchor, 1)
     compile(revised, str(generator), "exec")
@@ -144,6 +144,9 @@ def install(builder: Path, additions: Path):
         save_port["port"](builder / "source/gridcraft")
         selection_port = runpy.run_path(str(Path(__file__).with_name("port_v0150_touch_selection.py")))
         selection_port["port"](builder / "source/gridcraft")
+        if source_version == "0.20.0":
+            saveas_port = runpy.run_path(str(Path(__file__).with_name("port_v0200_saveas.py")))
+            saveas_port["port"](builder / "source/gridcraft")
         print("GridCraft 0.20.0 menu/font, D/C/S, Esc, acknowledged SAF and Android touch-selection sources staged")
     else:
         if ribbon.is_file():

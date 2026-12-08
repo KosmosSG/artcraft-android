@@ -70,7 +70,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo +1.95.0 test --locked -p wordcraft-docx -p wordcraft-formats -p wordcraft-validate --no-fail-fast 2>&1 | tee evidence/patched-format-tests.log
+          cargo +1.95.0 test --locked -p wordcraft-docx -p wordcraft-formats --no-fail-fast 2>&1 | tee evidence/patched-format-tests.log
+          cargo +1.95.0 test --locked -p wordcraft-validate --lib 2>&1 | tee evidence/patched-validator-unit-tests.log
+          cargo +1.95.0 test --locked -p wordcraft-validate --tests --no-fail-fast 2>&1 | tee evidence/patched-validator-integration-tests.log
       - name: Record Android target dependency graph and residual advisories
         if: always()
         env:

@@ -93,6 +93,11 @@ require("button.setMinHeight(dp(48))" in main and "LauncherLayout.columns(" in m
 require("new LinearLayout.LayoutParams(-2,dp(34))" not in main,"clipped fixed-height filter restored")
 require("buildSidebar(workspace)" in main and "LauncherLayout.useSidebar(" in main and "LauncherLayout.stackCardFooter(" in main and "onSaveInstanceState(" in main,"hybrid adaptive layout missing")
 require("newSingleThreadExecutor()" in main and "getUsableSpace()" in main,"worker/storage safeguards missing")
+require("R.drawable.ic_workspace_settings" in main and "R.drawable.ic_workspace_chevron" in main and 'expanded?"Collapse":"Expand"' in main,"minimal pictograph/disclosure changes missing")
+require('text("⚙"' not in main and 'expanded?"−":"' not in main,"legacy emoji or tiny disclosure restored")
+for icon in ("ic_workspace_settings","ic_workspace_chevron"):
+    drawable=ET.parse(ROOT/"launcher-android/app/src/main/res/drawable"/(icon+".xml")).getroot()
+    require(drawable.tag=="vector" and drawable.find("path") is not None,"missing vector icon "+icon)
 # Review identifies source/host evidence; no physical performance, power or input claim.
 test_evidence=f"Unoptimized and optimized JUnit: {after['tests']} tests each, 0 failures/errors/skips; XML retained"
 source_evidence=f"Reviewed native source parent {R['reviewed_parent']}; final commit {SOURCE}; baseline diff retained"

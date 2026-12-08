@@ -299,14 +299,19 @@ public final class MainActivity extends Activity {
         refresh.setBackground(shape(Color.TRANSPARENT,Color.TRANSPARENT,8));
         head.addView(refresh,new LinearLayout.LayoutParams(dp(48),-2));
         refresh.setOnClickListener(v->refreshCatalog());
-        TextView menu=text("⚙",19,muted,false);
-        menu.setGravity(Gravity.CENTER);
-        menu.setMinHeight(dp(48));menu.setFocusable(true);
+        android.widget.ImageButton menu=new android.widget.ImageButton(this);
+        menu.setImageResource(R.drawable.ic_workspace_settings);
+        menu.setImageTintList(android.content.res.ColorStateList.valueOf(foreground));
+        menu.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        menu.setPadding(dp(12),dp(12),dp(12),dp(12));
+        menu.setMinimumHeight(dp(48));menu.setMinimumWidth(dp(48));menu.setFocusable(true);
         menu.setContentDescription("Launcher settings and more actions");
-        menu.setBackground(shape(Color.TRANSPARENT,Color.TRANSPARENT,8));
-        LinearLayout.LayoutParams menuLp=new LinearLayout.LayoutParams(dp(48),-2);
+        menu.setBackground(new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x22808080),
+            shape(Color.TRANSPARENT,Color.TRANSPARENT,8),shape(Color.WHITE,Color.TRANSPARENT,8)));
+        LinearLayout.LayoutParams menuLp=new LinearLayout.LayoutParams(dp(48),dp(48));
         menuLp.leftMargin=dp(8);head.addView(menu,menuLp);
-        menu.setOnClickListener(v->openMenu(menu));
+        menu.setOnClickListener(view->openMenu(menu));
 
         LinearLayout workspace=horizontal();workspace.setGravity(Gravity.TOP);
         root.addView(workspace,new LinearLayout.LayoutParams(-1,0,1f));
@@ -381,6 +386,9 @@ public final class MainActivity extends Activity {
             @Override public void beforeTextChanged(CharSequence value,int start,int count,int after) {}
             @Override public void onTextChanged(CharSequence value,int start,int before,int count) {
                 searchQuery=value==null?"":value.toString();
+                if(!searchQuery.trim().isEmpty()) {
+                    officialExpanded=true;communityExpanded=true;
+                }
                 ui.removeCallbacks(searchRefresh);ui.postDelayed(searchRefresh,100);
             }
             @Override public void afterTextChanged(Editable value) {}
@@ -542,13 +550,13 @@ public final class MainActivity extends Activity {
         }
         boolean searching=!searchQuery.trim().isEmpty();
         if(activeFilter!=4 && (!official.isEmpty() || activeFilter==0 && !searching)) {
-            boolean expanded=officialExpanded || searching;
+            boolean expanded=officialExpanded;
             addSectionHeader("Official ArtCraft apps",official.size(),countInstalled(official),expanded,
                 ()->{officialExpanded=!officialExpanded;updateCards();});
             if(expanded) {if(tableView)addAppTable(official);else addAppGrid(official,columns);}
         }
         if(!community.isEmpty() || activeFilter==0 && !searching) {
-            boolean expanded=communityExpanded || searching || activeFilter==4;
+            boolean expanded=communityExpanded;
             addSectionHeader("Community apps",community.size(),countInstalled(community),expanded,
                 ()->{communityExpanded=!communityExpanded;updateCards();});
             if(expanded) {if(tableView)addAppTable(community);else addAppGrid(community,columns);}
@@ -637,11 +645,24 @@ public final class MainActivity extends Activity {
         LinearLayout labels=vertical();
         header.addView(labels,new LinearLayout.LayoutParams(0,-2,1f));
         labels.addView(text(heading+"  ·  "+installed+"/"+total,13,foreground,true));
-        TextView arrow=text(expanded?"−":"+",20,muted,false);
-        arrow.setGravity(Gravity.CENTER);
-        arrow.setMinHeight(dp(48));
-        header.addView(arrow,new LinearLayout.LayoutParams(dp(40),-2));
-        header.setContentDescription(heading+", "+installed+" of "+total+" installed, "+(expanded?"expanded":"collapsed"));
+        // The entire section header is the 48dp+ interactive target; the visible
+        // label and chevron advertise its action without a second accessibility stop.
+        header.setMinimumHeight(dp(48));
+        LinearLayout indicator=horizontal();
+        indicator.setPadding(dp(10),dp(6),dp(10),dp(6));
+        indicator.setMinimumHeight(dp(40));
+        indicator.setBackground(shape(surface,border,8));
+        indicator.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        TextView stateLabel=text(expanded?"Collapse":"Expand",12,foreground,false);
+        indicator.addView(stateLabel,new LinearLayout.LayoutParams(-2,-2));
+        ImageView chevron=new ImageView(this);
+        chevron.setImageResource(R.drawable.ic_workspace_chevron);
+        chevron.setImageTintList(android.content.res.ColorStateList.valueOf(accent));
+        chevron.setRotation(expanded?90f:0f);
+        LinearLayout.LayoutParams arrowLp=new LinearLayout.LayoutParams(dp(20),dp(20));
+        arrowLp.leftMargin=dp(6);indicator.addView(chevron,arrowLp);
+        header.addView(indicator,new LinearLayout.LayoutParams(-2,-2));
+        header.setContentDescription(heading+", "+installed+" of "+total+" installed, "+(expanded?"expanded, collapse":"collapsed, expand"));
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
         lp.setMargins(dp(3),dp(6),dp(3),0);
         list.addView(header,lp);

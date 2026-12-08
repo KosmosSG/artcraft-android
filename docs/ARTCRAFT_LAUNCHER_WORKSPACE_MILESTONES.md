@@ -54,3 +54,6 @@ Implemented Studio Minimal + Desktop Workspace directly in native launcher. Land
 
 ## Premium hybrid layout retry
 Run 48025679961 compiled sources but failed compactFooterProtectsTextAtLargeScale at 800dp and 2.0 font scale: the adaptive single-column card was wider than the prior breakpoint, even though its footer still needed to stack. Corrected layout policy to always stack at font scale >=1.5 and account for page and card padding/margins. Kept the existing test and added six assertions in a new regression test. No installer, security, artwork, signing or release changes. Host compilation, full tests, lint, exact artifact evidence and device rendering remain pending.
+
+## Owner-tested hybrid UI refinements
+Owner screenshot after run 48030084788 identifies the mismatched gear emoji and low-visibility section collapse control. Replaced the gear with a monochrome native vector, theme tint, 48dp hit target and ripple. Section header now displays a labeled Expand/Collapse indicator with a tinted rotating chevron; the full header remains clickable and exposes its state to accessibility. Search and Community selection initially expand matching groups without forcing them open on subsequent rendering. Re-run exact APK golden gate; physical appearance remains to be checked. No changes to approved logos, queue security or production signing.

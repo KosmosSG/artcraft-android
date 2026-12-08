@@ -20,3 +20,7 @@ Owner reports ESC still backgrounds app and File Manager asks again after Always
 ## Build 4 device feedback
 
 ESC still backgrounds the app on device after native interception. Replace unconditional Android Back backgrounding with API 34+ predictive gesture confirmation (valid touch coordinates, edge, inward movement, progress, committed callback). All unclassified Back callbacks and raw Back keys become editor Escape. API 33 and older cannot prove gesture origin: fall back to editor Escape instead of backgrounding, so edge-to-background requires API 34+ and OEM delivery of predictive events. No global key remapping. Retain Build 3 file associations and Save As. Log gesture classification for diagnosis. Device acceptance remains needed; no permanent signing or release.
+
+## Build 5 workflow repair
+
+Run 48105971850 failed before creating jobs. The Build 4 workflow title contained an unquoted colon followed by a space, invalid in a YAML plain scalar. Quote the entire workflow name. Retain the exact gesture-confirmed Back staging code, source checks, reviewed dependency lock and lightweight ten-rule reporting. Reserve versionCode 16800024 and distinct Build5 artifact. No permanent signing or public release.

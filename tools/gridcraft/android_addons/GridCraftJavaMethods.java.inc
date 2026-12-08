@@ -478,6 +478,7 @@
         }
     }
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+        gcObserveEdgeTouch(event);
         gcObserveStylusContact(event);
         // Always forward to GameActivity; never steal stylus drawing or
         // touch / trackpad input from the spreadsheet.
@@ -713,56 +714,127 @@
         android.view.InputDevice device = event.getDevice();
         boolean mappedEscape = code == android.view.KeyEvent.KEYCODE_BACK
                 && (event.getScanCode() == 1
-                    || event.isFromSource(android.view.InputDevice.SOURCE_KEYBOARD)
                     || (device != null && device.isExternal()));
         if (code != android.view.KeyEvent.KEYCODE_ESCAPE && !mappedEscape) return false;
         gcLastHardwareEscape = android.os.SystemClock.uptimeMillis();
         gcBackGesture.reset();
+        gcEdgeTouch.reset();
         if (event.getAction() == android.view.KeyEvent.ACTION_DOWN
                 && event.getRepeatCount() == 0 && event.hasNoModifiers()) {
             gcEscapePending.set(true);
         }
         return true; // consume both down and up, never trigger system Back
     }
-    // GC_SYSTEM_BACK_MINIMIZE_V1 / GC_GESTURE_ONLY_BACK_V3:
-    // A bare Back invocation has no trustworthy input provenance.
+    // GC_SYSTEM_BACK_MINIMIZE_V1 / GC_EDGE_FALLBACK_V4:
+    // Never background for an unqualified key or bare Back callback.
     private android.window.OnBackInvokedCallback gcSystemBackCallback;
     private volatile long gcLastHardwareEscape = -10000L;
     private final GcBackGesture gcBackGesture = new GcBackGesture();
+    private final GcEdgeTouch gcEdgeTouch = new GcEdgeTouch();
 
-    // Pure state machine, exercised in host JDK tests.
     private static final class GcBackGesture {
+        private boolean physical;
         private int edge = -1;
-        private float startX;
-        private boolean moved;
-        synchronized void reset() { edge = -1; startX = 0; moved = false; }
-        synchronized void start(int swipeEdge, float x) {
+        synchronized void reset() { physical = false; edge = -1; }
+        synchronized void start(int swipeEdge, float x, float y, float width, float height, float band) {
             reset();
-            if ((swipeEdge == 0 || swipeEdge == 1) && Float.isFinite(x)) {
+            if ((swipeEdge == 0 || swipeEdge == 1) && Float.isFinite(x) && Float.isFinite(y)
+                    && y > 0 && y < height && x >= 0 && x <= width
+                    && (swipeEdge == 0 ? x <= band : x >= width - band)) {
                 edge = swipeEdge;
-                startX = x;
+                physical = true;
             }
         }
-        synchronized void progress(int swipeEdge, float x, float progress, float threshold) {
-            if (edge < 0 || swipeEdge != edge || !Float.isFinite(x)
-                    || !Float.isFinite(progress) || progress <= 0) return;
-            float inward = edge == 0 ? x - startX : startX - x;
-            if (inward >= threshold) moved = true;
+        synchronized void progress(int swipeEdge, float x, float y, float progress,
+                float width, float height, float band) {
+            // Some OEMs keep touchX fixed or omit onBackStarted entirely.
+            if (!physical && Float.isFinite(progress) && progress > 0) {
+                start(swipeEdge, x, y, width, height, band);
+            }
         }
         synchronized boolean commit() {
-            boolean accepted = edge >= 0 && moved;
+            boolean accepted = physical && edge >= 0;
             reset();
             return accepted;
         }
     }
 
-    private void gcUnverifiedBackAsEscape() {
-        gcBackGesture.reset();
-        // Avoid double dispatch when the OEM delivers both a key and callback.
-        if (android.os.SystemClock.uptimeMillis() - gcLastHardwareEscape > 350L) {
-            gcEscapePending.set(true);
+    // Passive single-finger evidence for OEMs that omit predictive Back progress.
+    // A raw gesture is only used together with a committed OS Back callback.
+    private static final class GcEdgeTouch {
+        private int edge = -1;
+        private float x0, y0;
+        private long downAt, evidenceAt = -1;
+        synchronized void reset() { edge = -1; evidenceAt = -1; }
+        synchronized void down(float x, float y, float width, float band, long now) {
+            reset();
+            if (!Float.isFinite(x) || !Float.isFinite(y)) return;
+            if (x >= 0 && x <= band) edge = 0;
+            else if (x <= width && x >= width - band) edge = 1;
+            if (edge >= 0) { x0 = x; y0 = y; downAt = now; }
         }
-        android.util.Log.d(TAG, "GridCraft Back: no confirmed edge swipe; task retained");
+        synchronized void motion(float x, float y, float slop, long now) {
+            if (edge < 0 || now - downAt > 1600 || !Float.isFinite(x) || !Float.isFinite(y)) {
+                reset(); return;
+            }
+            float inward = edge == 0 ? x - x0 : x0 - x;
+            float vertical = Math.abs(y - y0);
+            if (vertical > slop * 3 && vertical > inward) { reset(); return; }
+            if (inward >= slop && inward >= vertical * 1.4f) evidenceAt = now;
+        }
+        synchronized void end(boolean systemCancel, long now) {
+            // The OS may cancel delivery immediately at its own gesture slop.
+            // A fresh edge down followed by CANCEL is accepted only if the OS
+            // also commits Back. A normal tap/up never manufactures evidence.
+            if (systemCancel && edge >= 0 && now - downAt <= 1600) evidenceAt = now;
+            edge = -1;
+        }
+        synchronized boolean take(long now) {
+            boolean accepted = evidenceAt >= 0 && now >= evidenceAt && now - evidenceAt <= 1000;
+            reset();
+            return accepted;
+        }
+    }
+
+    private void gcObserveEdgeTouch(android.view.MotionEvent event) {
+        if (event == null) return;
+        int action = event.getActionMasked();
+        if (action == android.view.MotionEvent.ACTION_CANCEL) {
+            gcEdgeTouch.end(true, android.os.SystemClock.uptimeMillis()); return;
+        }
+        if (event.getPointerCount() != 1
+                || event.getToolType(0) != android.view.MotionEvent.TOOL_TYPE_FINGER
+                || !event.isFromSource(android.view.InputDevice.SOURCE_TOUCHSCREEN)) {
+            gcEdgeTouch.reset(); return;
+        }
+        android.view.View decor = getWindow().getDecorView();
+        float density = getResources().getDisplayMetrics().density;
+        long now = android.os.SystemClock.uptimeMillis();
+        int[] origin = {0, 0};
+        decor.getLocationOnScreen(origin);
+        float x = event.getRawX() - origin[0], y = event.getRawY() - origin[1];
+        if (action == android.view.MotionEvent.ACTION_DOWN) {
+            gcEdgeTouch.down(x, y, decor.getWidth(), 24f * density, now);
+        } else if (action == android.view.MotionEvent.ACTION_MOVE) {
+            gcEdgeTouch.motion(x, y, 8f * density, now);
+        } else if (action == android.view.MotionEvent.ACTION_UP) {
+            gcEdgeTouch.motion(x, y, 8f * density, now);
+            gcEdgeTouch.end(false, now);
+        }
+    }
+
+    private void gcCommitSystemBack() {
+        long now = android.os.SystemClock.uptimeMillis();
+        boolean predictive = gcBackGesture.commit();
+        boolean touch = gcEdgeTouch.take(now);
+        // Only actual touch evidence can authorize backgrounding.
+        if (now - gcLastHardwareEscape > 350L && (predictive || touch)) {
+            android.util.Log.d(TAG, "GridCraft Back: confirmed finger edge gesture");
+            gcMinimizeForSystemBack();
+        } else {
+            if (now - gcLastHardwareEscape > 350L) gcEscapePending.set(true);
+            android.util.Log.d(TAG, "GridCraft Back: no confirmed edge swipe; task retained");
+        }
     }
 
     private void gcInstallSystemBackMinimize() {
@@ -770,21 +842,25 @@
         if (android.os.Build.VERSION.SDK_INT >= 34) {
             gcSystemBackCallback = new android.window.OnBackAnimationCallback() {
                 @Override public void onBackStarted(android.window.BackEvent event) {
-                    gcBackGesture.start(event.getSwipeEdge(), event.getTouchX());
+                    android.view.View decor = getWindow().getDecorView();
+                    gcBackGesture.start(event.getSwipeEdge(), event.getTouchX(), event.getTouchY(),
+                            decor.getWidth(), decor.getHeight(),
+                            96f * getResources().getDisplayMetrics().density);
                 }
                 @Override public void onBackProgressed(android.window.BackEvent event) {
-                    gcBackGesture.progress(event.getSwipeEdge(), event.getTouchX(),
-                            event.getProgress(), 8f * getResources().getDisplayMetrics().density);
+                    android.view.View decor = getWindow().getDecorView();
+                    gcBackGesture.progress(event.getSwipeEdge(), event.getTouchX(), event.getTouchY(),
+                            event.getProgress(), decor.getWidth(), decor.getHeight(),
+                            96f * getResources().getDisplayMetrics().density);
                 }
-                @Override public void onBackCancelled() { gcBackGesture.reset(); }
-                @Override public void onBackInvoked() {
-                    if (gcBackGesture.commit()) gcMinimizeForSystemBack();
-                    else gcUnverifiedBackAsEscape();
+                @Override public void onBackCancelled() {
+                    gcBackGesture.reset();
+                    gcEdgeTouch.reset();
                 }
+                @Override public void onBackInvoked() { gcCommitSystemBack(); }
             };
         } else if (android.os.Build.VERSION.SDK_INT >= 33) {
-            // API 33 cannot prove a gesture versus an OEM-remapped key.
-            gcSystemBackCallback = this::gcUnverifiedBackAsEscape;
+            gcSystemBackCallback = this::gcCommitSystemBack;
         }
         if (android.os.Build.VERSION.SDK_INT >= 33 && gcSystemBackCallback != null) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
@@ -816,8 +892,8 @@
     }
 
     @Override public void onBackPressed() {
-        // Legacy Back has no swipe provenance. Keep the workbook foreground.
-        gcUnverifiedBackAsEscape();
+        // Legacy Back must also have fresh finger-edge evidence.
+        gcCommitSystemBack();
     }
 
     @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {

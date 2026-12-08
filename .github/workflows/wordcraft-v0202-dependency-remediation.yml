@@ -11,9 +11,17 @@ jobs:
     if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/wordcraft-v0201-clean-port-20261207'
     runs-on: ubuntu-24.04
     timeout-minutes: 70
+    defaults:
+      run:
+        working-directory: upstream
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          path: integration
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: upstream
           repository: storytold/wordcraft
           ref: 683cf4f8c89b7cad951f6189aa57696f8acd20a4
           persist-credentials: false
@@ -25,6 +33,7 @@ jobs:
           set -euo pipefail
           mkdir -p evidence
           test "$(git rev-parse HEAD)" = 683cf4f8c89b7cad951f6189aa57696f8acd20a4
+          git apply "../integration/patches/wordcraft/v0.20.2-zip9-validate.patch"
           rustup toolchain install 1.95.0 --profile minimal
           rustup target add --toolchain 1.95.0 aarch64-linux-android
           cargo +1.95.0 update -p serde_json --precise 1.0.157
@@ -96,6 +105,6 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: wordcraft-dependency-remediation-trial
-          path: evidence/
+          path: upstream/evidence/
           if-no-files-found: error
           retention-days: 14

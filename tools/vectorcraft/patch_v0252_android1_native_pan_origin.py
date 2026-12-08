@@ -50,8 +50,59 @@ def patch(winit: Path) -> None:
     helper = Path(__file__).with_name("native_pan_origin_v0252.rs").read_text()
     module.parent.mkdir(parents=True, exist_ok=True)
     module.write_text(helper)
+    # NativeActivity may deliver pen packets only to its native input queue.
+    # Observe genuine stylus hover and barrel-button edges there, independently
+    # of the Java SurfaceView listener. Do not classify fingers or mice as pens.
+    pen_anchor = "                let device = device_kind::classify("
+    assert generated.count(pen_anchor) == 1
+    generated = generated.replace(pen_anchor, """                let vc_pen = matches!(tool_type, ToolType::Stylus | ToolType::Eraser);
+                let vc_action = motion_event.action();
+                let vc_pen_button = vc_pen && matches!(motion_event.action_button(),
+                    Button::StylusPrimary | Button::StylusSecondary);
+                if vc_pen {
+                    let buttons = motion_event.button_state();
+                    let held = buttons.stylus_primary() || buttons.stylus_secondary();
+                    let hover = matches!(vc_action, MotionAction::HoverEnter | MotionAction::HoverMove);
+                    let edge = matches!(vc_action, MotionAction::ButtonPress | MotionAction::ButtonRelease);
+                    if hover || edge {
+                        crate::platform::android::vc_pen_observe(hover, held || (vc_pen_button && vc_action == MotionAction::ButtonPress));
+                    } else if matches!(vc_action, MotionAction::HoverExit | MotionAction::Down | MotionAction::Cancel) {
+                        crate::platform::android::vc_pen_clear();
+                    }
+                } else {
+                    crate::platform::android::vc_pen_clear();
+                }
+""" + pen_anchor, 1)
+    button_anchor = "                    MotionAction::ButtonPress | MotionAction::ButtonRelease if pointer_class => {"
+    assert generated.count(button_anchor) == 1
+    generated = generated.replace(button_anchor, """                    MotionAction::ButtonPress | MotionAction::ButtonRelease
+                        if vc_pen_button && crate::platform::android::vc_pen_hovering() => {}
+""" + button_anchor, 1)
+    pen_api = """
+// VectorCraft: native hover and side-button state (no synthetic key or click).
+static VC_PEN: std::sync::Mutex<(bool, bool, bool)> = std::sync::Mutex::new((false, false, false));
+pub(crate) fn vc_pen_observe(hover: bool, held: bool) {
+    if let Ok(mut state) = VC_PEN.lock() {
+        state.0 |= hover;
+        if state.0 && held && !state.1 { state.2 = true; }
+        state.1 = held;
+    }
+}
+pub(crate) fn vc_pen_clear() {
+    if let Ok(mut state) = VC_PEN.lock() {
+        state.0 = false;
+        state.1 = false;
+    }
+}
+pub fn vc_pen_hovering() -> bool {
+    VC_PEN.lock().map(|state| state.0).unwrap_or(false)
+}
+pub fn vc_pen_motion_take() -> bool {
+    VC_PEN.lock().map(|mut state| std::mem::take(&mut state.2)).unwrap_or(false)
+}
+"""
     native.write_text(generated)
-    platform.write_text(api + API)
+    platform.write_text(api + API + pen_api)
     print("PASS: glass and trackpad pan callbacks have independent scoped provenance")
 
 

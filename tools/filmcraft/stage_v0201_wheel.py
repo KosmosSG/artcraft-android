@@ -25,6 +25,26 @@ JAVA_STYLUS_BRIDGE = '''    // FilmCraft-only Magic-Pencil 4s input bridge. Neve
         fcWheelEnabled = enabled;
         if (!enabled) fcWheelSignal.set(0);
     }
+    // Wake egui directly on genuine hardware hover, including before touch.
+    // At most one immediate wake per display frame, even when both the
+    // SurfaceView listener and Activity dispatch see the same MotionEvent.
+    private static native void fcWheelWakeNative();
+    private boolean fcWheelWakePending;
+    private void fcWheelRequestFrame() {
+        if (fcWheelWakePending || getWindow() == null) return;
+        fcWheelWakePending = true;
+        try { fcWheelWakeNative(); } catch (UnsatisfiedLinkError ignored) {
+            // First lifecycle events can precede loading the native library.
+            // The existing 80 ms Rust fallback remains in place.
+        }
+        getWindow().getDecorView().postOnAnimation(() -> {
+            fcWheelWakePending = false;
+            // A new sample might have arrived after the immediate wake.
+            if (fcWheelHover.get() != 0L || fcWheelSignal.get() != 0) {
+                try { fcWheelWakeNative(); } catch (UnsatisfiedLinkError ignored) {}
+            }
+        });
+    }
     public int fcWheelTakeSignal() { return fcWheelSignal.getAndSet(0); }
     public long fcWheelTakeHover() { return fcWheelHover.getAndSet(0L); }
     private void fcWheelButton() {
@@ -35,6 +55,7 @@ JAVA_STYLUS_BRIDGE = '''    // FilmCraft-only Magic-Pencil 4s input bridge. Neve
         if (now-fcWheelLastButton < 350L) return;
         fcWheelLastButton = now;
         fcWheelSignal.set(1);
+        fcWheelRequestFrame();
     }
     private boolean fcWheelKey(android.view.KeyEvent event) {
         if (!fcWheelEnabled || event == null || !fcWheelHovering)
@@ -61,6 +82,7 @@ JAVA_STYLUS_BRIDGE = '''    // FilmCraft-only Magic-Pencil 4s input bridge. Neve
         if (action == android.view.MotionEvent.ACTION_HOVER_EXIT) {
             fcWheelHovering = false;
             fcWheelHover.set(-1L);
+            fcWheelRequestFrame();
         } else if (action == android.view.MotionEvent.ACTION_HOVER_MOVE
                 || action == android.view.MotionEvent.ACTION_HOVER_ENTER) {
             float x = e.getX(0), y = e.getY(0);
@@ -69,7 +91,10 @@ JAVA_STYLUS_BRIDGE = '''    // FilmCraft-only Magic-Pencil 4s input bridge. Neve
                 fcWheelHoverAt = android.os.SystemClock.uptimeMillis();
                 long packed = (((long)Float.floatToRawIntBits(x)) << 32)
                     | (Float.floatToRawIntBits(y) & 0xffffffffL);
-                if (packed != 0L && packed != -1L) fcWheelHover.set(packed);
+                if (packed != 0L && packed != -1L) {
+                    fcWheelHover.set(packed);
+                    fcWheelRequestFrame();
+                }
             }
         } else if (action == android.view.MotionEvent.ACTION_BUTTON_PRESS
                 && (e.getActionButton() & android.view.MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
@@ -117,12 +142,15 @@ JAVA_STYLUS_BRIDGE = '''    // FilmCraft-only Magic-Pencil 4s input bridge. Neve
         // The surface needs initial keyboard/hover focus without first touch.
         // Never steal focus from an IME edit box or an active text editor.
         android.view.View focused=getCurrentFocus();
-        if (focused == null || focused == decor || focused == surface) {
+        if (!imeWanted && hasWindowFocus()
+                && (focused == null || focused == decor || focused == surface
+                    || !(focused instanceof android.widget.EditText))) {
             surface.setFocusable(true);
             surface.setFocusableInTouchMode(true);
             if (!surface.hasFocus()) surface.requestFocus();
         }
     }
+    private long fcWheelRearmGeneration;
     private void fcWheelPrepareEarlyHover() {
         if (getWindow() == null) return;
         android.view.View decor=getWindow().getDecorView();
@@ -132,6 +160,18 @@ JAVA_STYLUS_BRIDGE = '''    // FilmCraft-only Magic-Pencil 4s input bridge. Neve
                 () -> fcWheelAttachHoverSurface());
         }
         decor.post(() -> fcWheelAttachHoverSurface());
+        // Native SurfaceView creation and window focus can settle after resume.
+        // A bounded rebind sequence covers that transition without perpetual
+        // Java polling or requiring a touch to establish the target.
+        final long generation = ++fcWheelRearmGeneration;
+        for (long delay : new long[] { 80L, 240L, 650L }) {
+            decor.postDelayed(() -> {
+                if (generation != fcWheelRearmGeneration || isFinishing()
+                        || !hasWindowFocus() || imeWanted) return;
+                fcWheelHoverTarget = null;
+                fcWheelAttachHoverSurface();
+            }, delay);
+        }
     }
     // FilmCraft's engine increments session.document_epoch whenever a
     // different project document is installed. A project switch can leave

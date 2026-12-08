@@ -86,6 +86,14 @@ jobs:
           mv builder/source/vectorcraft builder/source/vectorcraft-v0241-reference
           mv latest builder/source/vectorcraft
           python3 candidate/tools/vectorcraft/transplant_v0252_android1.py builder builder/source/vectorcraft-v0241-reference
+          # Fail cheaply if the actual candidate sources lack the device fixes.
+          grep -Fq 'controller.show(WindowInsets.Type.navigationBars());' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
+          grep -Fq 'vc_menu_touch(ctx, raw);' builder/adapters/vectorcraft/src/lib.rs
+          grep -Fq 'vc_pen_motion_take()' builder/adapters/vectorcraft/src/lib.rs
+          grep -Fq 'vec2(26., 32.)' builder/source/vectorcraft/crates/ui-egui/src/chrome.rs
+          grep -Fq '(D) Don' builder/source/craft-libs/crates/ui-panels/src/dialog/unsaved.rs
+          grep -Fq '(C) Cancel' builder/source/craft-libs/crates/ui-panels/src/dialog/unsaved.rs
+          grep -Fq '(S) Save' builder/source/craft-libs/crates/ui-panels/src/dialog/unsaved.rs
           test "$(git -C builder/source/vectorcraft rev-parse HEAD)" = "$UPSTREAM_SHA"
           grep -q '^version = "0.25.2"' builder/source/vectorcraft/Cargo.toml
           bash -n builder/lib/build-common.sh
@@ -313,6 +321,8 @@ jobs:
           mkdir -p candidate-build-diagnostics
           bash builder/build.sh -vectorcraft --noupdate "-appicon=$RUNNER_TEMP/vectorcraft-test-icon.png" 2>&1 | tee candidate-build-diagnostics/build.log
           grep -Fq 'VcPanOrigin::Glass' builder/source/vectorcraft/vendor/winit/src/platform_impl/android/mod.rs
+          grep -Fq 'vc_pen_observe' builder/source/vectorcraft/vendor/winit/src/platform_impl/android/mod.rs
+          grep -Fq 'pub fn vc_pen_motion_take()' builder/source/vectorcraft/vendor/winit/src/platform/android.rs
           grep -Fq 'vc_pan_gain' builder/source/vectorcraft/vendor/egui-winit/src/lib.rs
           grep -Fq 'self.vc_ime_reset.retire(retired_ime_resets);' builder/source/vectorcraft/vendor/egui-winit/src/lib.rs
           test -f builder/source/vectorcraft/vendor/egui-winit/src/vc_ime_reset.rs
@@ -405,6 +415,11 @@ jobs:
           6. From Vc > Check for Updates and About VectorCraft > Updates, confirm Android's bottom app-icon notification "Checking for updates…" and final result toast; startup update checks remain quiet.
           7. In-app Download & Install must retain verified GitHub APK download progress, Android's install approval, and signature/package security gates. Disposable test package must never replace production VectorCraft.
           8. Confirm 2-finger canvas pan directions, trackpad pan, dialogs and imported .ai typing remain usable.
+          ## Build 9 device regression checks
+          1. Vc icon has visible inset from the top and left; tap opens the approved menu.
+          2. Finger-drag the long Window and Effect menus and nested submenus; verify no command or canvas gesture fires on release. Check ordinary touch taps and trackpad scrolling.
+          3. Hover the HONOR pencil over canvas without contact, then press the side button. Verify the wheel opens, its single/double signals are not duplicated, and wheel OFF still works.
+          4. Check Unsaved changes dialog button hints (D) Don't Save, (C) Cancel and (S) Save; test all three keys and retain modal protection.
           ## Back gesture device checks
           1. Edit a document without saving; swipe Back from each screen edge separately.
           2. Confirm task remains in Recents and reopening preserves the live document and undo history.

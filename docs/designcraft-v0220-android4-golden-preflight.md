@@ -1,0 +1,9 @@
+# DesignCraft Android.4 Golden Rules preflight
+
+Protected Android.3 source 5222f0f943005707467829160b171857cd1ebb21; published 80,877,478 bytes; upstream v0.22.0 d1cedf0989c950dabd1204e6e343b40510f42feb. Preserve production package, release assets, original signing identity and all features. Engineering-only .test package Android.4 code 16800019. No production publication.
+
+Scoped code review identified redundant 50ms repaint requests during the 1.9s static wheel feedback hold. Schedule next visible change instead, keep 0.5s fade, geometry, colors, 60% wheel and 80/100ms input polling unchanged. This reduces requests, not a measured FPS or battery claim. Test exact staged source and Rust timing boundaries.
+
+Ten-rule preflight: (1) code review of scoped diff and protected overlays; full integration review outstanding; (2) performance: feedback redraw scheduling, benchmark startup and large docs; (3) memory: bounded font scanning and staged cache, measure PSS; (4) GPU: cached logo texture and unchanged render geometry, measure frame times; (5) input: preserve native hover/button and keyboard/SAF checks, verify device; (6) battery/thermal: reduced repaint requests, actual measurements pending; (7) security: host Java updater identity/rejection tests, dependency/security review pending; (8) UI/UX: preserve branding, fade, newline, review theme/orientation/preview channel; (9) size: retain z/full LTO/one codegen unit, compare measured APK to published Android.3 and older comparable 154.54 MB test, inspect top entries; (10) regression: source/host tests and ARM64 identity, physical tests pending.
+
+Internal artifact is not owner-ready. No fabricated pass report: emit measured preflight findings, finish outstanding applicable checks and validate a real commit/APK-bound golden-pretest-evidence.json using central pinned validator before handing off. Never publish or sign production from this workflow.

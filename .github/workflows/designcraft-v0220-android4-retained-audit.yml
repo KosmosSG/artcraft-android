@@ -1,0 +1,68 @@
+name: DesignCraft Android.4 retained APK security and composition audit (NO BUILD)
+on:
+  push:
+    branches: [integration/designcraft-v0220-android1-20261207]
+    paths: [.github/workflows/designcraft-v0220-android4-retained-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: designcraft-v0220-android4-retained-audit
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/designcraft-v0220-android1-20261207'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify exact build provenance and download unchanged candidate
+        run: |
+          set -euo pipefail
+          gh api repos/$GITHUB_REPOSITORY/actions/runs/47846019136 > run.json
+          jq -e '.head_sha == "3eede08424dbd2c900e656522e6d6794ed86c5f6" and .status == "completed" and .conclusion == "success" and .head_branch == "integration/designcraft-v0220-android1-20261207"' run.json
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/16074041173 > artifact.json
+          jq -e '.workflow_run.id == 47846019136 and .expired == false and .digest == "sha256:f60322301630160a58bd16459485b8cfe2903b15643d7f3bf4ee12680ba622ad"' artifact.json
+          mkdir -p retained stable audit
+          gh run download 47846019136 -R "$GITHUB_REPOSITORY" -n INTERNAL-DesignCraft-v0.22.0-android.4-GOLDEN-PREFLIGHT-NOT-OWNER-READY -D retained
+          gh release download designcraft-v0.22.0-android.3 -R "$GITHUB_REPOSITORY" -p DesignCraft-v0.22.0-android.3-arm64-v8a.apk -D stable
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'build-tools;35.0.0'
+      - name: Independently verify both APKs, signer, identity and permissions
+        run: |
+          set -euo pipefail
+          SDK="$ANDROID_HOME/build-tools/35.0.0"
+          test -x "$SDK/apksigner" && test -x "$SDK/aapt" && test -x "$SDK/aapt2"
+          APK="$(find retained -name '*.apk' -type f)"
+          BASE=stable/DesignCraft-v0.22.0-android.3-arm64-v8a.apk
+          "$SDK/apksigner" verify --verbose --print-certs "$BASE" > audit/stable-signature.txt
+          "$SDK/apksigner" verify --verbose --print-certs "$APK" > audit/candidate-signature.txt
+          grep -Fq c45236b436cbfbfbeade716b11cb24a50a795a6af3f147132ce6f19753fea394 audit/stable-signature.txt
+          grep -Fq 'CN=ArtCraft Android Builder' audit/candidate-signature.txt
+          "$SDK/aapt2" dump badging "$APK" > audit/candidate-badging.txt
+          grep -Fq "name='com.artcraft.designcraft.test'" audit/candidate-badging.txt
+          grep -Fq "versionName='0.22.0-android.4'" audit/candidate-badging.txt
+          grep -Fq "versionCode='16800019'" audit/candidate-badging.txt
+          "$SDK/aapt" dump permissions "$BASE" | grep '^uses-permission' | sort > audit/stable-permissions.txt
+          "$SDK/aapt" dump permissions "$APK" | grep '^uses-permission' | sort > audit/candidate-permissions.txt
+          diff -u audit/stable-permissions.txt audit/candidate-permissions.txt
+      - name: Analyze APK contents and scan observed compiled dependencies against OSV
+        run: python3 tools/designcraft/audit_v0220_android4_retained.py retained stable/DesignCraft-v0.22.0-android.3-arm64-v8a.apk audit tools/designcraft/android4-compiled-dependencies.json
+      - name: Retain audit reports even if advisory triage is required
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: DesignCraft-Android4-retained-preflight-audit
+          path: audit/
+          if-no-files-found: ignore
+          retention-days: 14

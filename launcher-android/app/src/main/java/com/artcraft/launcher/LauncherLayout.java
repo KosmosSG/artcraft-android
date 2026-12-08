@@ -18,7 +18,12 @@ final class LauncherLayout {
         return widthDp/Math.max(1f,fontScale)<530 || fontScale>=1.5f;
     }
     static boolean stackCardFooter(int widthDp,float fontScale) {
-        float cardWidth=(widthDp-32f)/columns(widthDp,fontScale);
-        return cardWidth/Math.max(1f,fontScale)<290;
+        // Large accessibility text must never share the version label's row with
+        // an action, even if the column calculation has already widened the card.
+        if(fontScale>=1.5f)return true;
+        // The page has 32dp horizontal padding; each card has 8dp outer
+        // margins and 24dp inner padding in MainActivity.appCard.
+        float contentWidth=(widthDp-32f)/columns(widthDp,fontScale)-32f;
+        return contentWidth/Math.max(1f,fontScale)<258;
     }
 }

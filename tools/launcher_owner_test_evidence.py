@@ -22,7 +22,7 @@ def test_summary(folder):
         for k in sums:sums[k]+=int(node.attrib.get(k,0))
         names += [x.attrib.get("name","") for x in node.iter("testcase")]
     require(sums["tests"]>=16 and all(sums[k]==0 for k in ("failures","errors","skipped")),"unit tests not all passed")
-    for name in ["roundTripAndExactTag","deduplicatesAndRejectsMalformed","detectsReplacedAssetAndConflictingChecksum","rejectsWrongUrlDuplicateAssetsAndDraft","rejectsMissingDigestAndUnboundedSize","knownPublisherPinsAreIndependent","columnsRespondToWidthAndTextScale","actionsStackOnNarrowOrLargeText","sidebarAdaptsToOrientationAndFontScale","compactFooterProtectsTextAtLargeScale"]:
+    for name in ["roundTripAndExactTag","deduplicatesAndRejectsMalformed","detectsReplacedAssetAndConflictingChecksum","rejectsWrongUrlDuplicateAssetsAndDraft","rejectsMissingDigestAndUnboundedSize","knownPublisherPinsAreIndependent","columnsRespondToWidthAndTextScale","actionsStackOnNarrowOrLargeText","sidebarAdaptsToOrientationAndFontScale","compactFooterProtectsTextAtLargeScale","footerReservesCardPaddingAndAccessibilitySpace"]:
         require(name in names,"missing regression test "+name)
     return sums
 def cert(path):

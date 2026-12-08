@@ -30,4 +30,12 @@ public final class LauncherLayoutTest {
         assertTrue(LauncherLayout.stackCardFooter(800,2f));
         assertFalse(LauncherLayout.stackCardFooter(1015,1f));
     }
+    @Test public void footerReservesCardPaddingAndAccessibilitySpace() {
+        assertTrue(LauncherLayout.stackCardFooter(1200,1.5f));
+        assertTrue(LauncherLayout.stackCardFooter(1440,2f));
+        assertTrue(LauncherLayout.stackCardFooter(320,1f));
+        assertFalse(LauncherLayout.stackCardFooter(390,1f));
+        assertFalse(LauncherLayout.stackCardFooter(1015,1.25f));
+        assertTrue(LauncherLayout.stackCardFooter(390,1.5f));
+    }
 }

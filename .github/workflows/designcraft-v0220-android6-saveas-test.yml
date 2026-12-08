@@ -93,6 +93,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/designcraft-builder"
           cp -a "$GITHUB_WORKSPACE/." "$RUNNER_TEMP/designcraft-builder/"
           python3 tools/designcraft/prepare_v0220_android6_builder.py "$RUNNER_TEMP/designcraft-builder"
+          python3 tools/designcraft/test_android6_file_associations.py "$RUNNER_TEMP/designcraft-builder"
           grep -Fq 'ImportRequest { purpose: "android-font".into(), target: None, wanted: Vec::new() }' "$RUNNER_TEMP/designcraft-builder/tools/designcraft/v016_android.rs"
           python3 tools/designcraft/test_v0220_android4_feedback.py "$RUNNER_TEMP/designcraft-builder/tools/designcraft/dc_stylus_wheel.rs"
           python3 - "$RUNNER_TEMP/designcraft-builder/lib/build-common.sh" <<'PY'
@@ -178,7 +179,7 @@ jobs:
           anchor='if needs_apk2 "$APP"; then APK_CMD=(cargo apk2 build); else APK_CMD=(cargo apk build); fi'
           assert s.count(anchor)==1
           staged='python3 "$ROOT/tools/designcraft/stage_v0220_android5_back.py" "$ANDROID_DIR/java/com/artcraft/designcraft/test/DesignCraftActivity.java"\n'
-          staged+='python3 "$ROOT/tools/designcraft/apply_android5_reviewed_lock.py" "$RUNNER_TEMP/dc-dependency-probe"\n'
+          staged+='python3 "$ROOT/tools/designcraft/apply_android6_reviewed_lock.py" "$RUNNER_TEMP/dc-dependency-probe"\n'
           staged+='python3 "$ROOT/tools/designcraft/stage_v0220_android6_saveas.py" "$PWD"\n'
           # At this point the builder is already in the staged launcher directory.
           staged=staged.replace('$ANDROID_DIR/java','java')
@@ -263,6 +264,12 @@ jobs:
           grep -Fq 'application/x-designcraft' "$RUNNER_TEMP/dc-manifest.txt"
           grep -Fq 'application/vnd.adobe.indesign-idml-package' "$RUNNER_TEMP/dc-manifest.txt"
           grep -Fq 'android.intent.action.VIEW' "$RUNNER_TEMP/dc-manifest.txt"
+          grep -Fq 'android.intent.category.DEFAULT' "$RUNNER_TEMP/dc-manifest.txt"
+          grep -Fq 'application/x-indesign' "$RUNNER_TEMP/dc-manifest.txt"
+          grep -Fq 'application/pdf' "$RUNNER_TEMP/dc-manifest.txt"
+          for ext in designcraft idml indd indt pdf; do
+            grep -Fq ".$ext" "$RUNNER_TEMP/dc-manifest.txt"
+          done
           grep -Fq "android.permission.REQUEST_INSTALL_PACKAGES" <<<"$BADGING"
           python3 - "$APK" <<'PY'
           import sys,zipfile

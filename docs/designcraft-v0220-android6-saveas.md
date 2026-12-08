@@ -8,3 +8,7 @@ Baseline: published designcraft-v0.22.0-android.5, commit 8cc67af19c1ae4ab22724c
 - Native MIME registration plus preserved existing IDML, INDD, INDT and PDF filters; Android selects defaults through its own UI. Providers with opaque content URI and generic MIME may not offer an extension-specific app. Do not register all octet-stream files.
 - Source anchors are checked during CI; runtime acceptance still needed for both formats, cancellation, reopen, repeated Ctrl+S, file manager cold/warm start, ESC with editor/DCS dialog and system gesture.
 - Lightweight ten-rule evidence; no permanent signing, merge or publication.
+
+## Build #2 follow-up
+
+The first run 48079574674 stopped before native compilation because the reviewed dependency lock still named the local Android.5 launcher. The Android.6 copy changes only that local version and retains exact reviewed dependency versions and --locked validation. Added scoped source contracts for all five file extensions, both content/file URI schemes, MIME and default chooser filters, and cold/warm intent routing, plus compiled manifest checks. The system default remains an Android user choice; actual HONOR File Manager behavior needs device testing.

@@ -590,7 +590,7 @@ def save_format_selector(root):
     indent_match = re.match(r"[ \t]*", save_method[line_start:callback])
     indent = indent_match.group(0) if indent_match else ""
     cleanup = (
-        "vcSelectedSaveExtensions.remove(id);\n" + indent
+        indent + "vcSelectedSaveExtensions.remove(id);\n" + indent
         + "suggestedNames.remove(id);\n" + indent
         + "requestIds.remove(REQ_SAVE);\n" + indent
     )

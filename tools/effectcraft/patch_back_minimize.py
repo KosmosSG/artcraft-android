@@ -2,8 +2,9 @@
 """EffectCraft-only Android Back: move the task to background, never finish it.
 
 Apply to the disposable generated Activity template after all existing overlays.
-Native dialogs and IME retain system priority; physical Escape and editor
-shortcuts are unaffected. NativeActivity AInputQueue Back is intercepted before winit maps it to BrowserBack.
+Native dialogs and IME retain system priority. Physical keyboard Back aliases
+are routed to editor Escape; only system Back backgrounds the task. The NDK
+queue makes the same distinction before winit maps Back to BrowserBack.
 No swipe recognizer or background service is added.
 """
 from pathlib import Path
@@ -31,6 +32,22 @@ METHODS = r'''
         if (!moveTaskToBack(true)) {
             Log.w(TAG, "Back: task could not move to background; editor kept open");
         }
+    }
+
+    // Hardware keyboards may report Esc as KEYCODE_BACK. A real key has
+    // a scan code or a non-virtual keyboard device; the system gesture is
+    // normally injected as virtual Back with scan code zero.
+    private static boolean ecKeyboardBack(KeyEvent event) {
+        return event.getScanCode() != 0 ||
+            (event.getDeviceId() >= 0 &&
+             event.isFromSource(android.view.InputDevice.SOURCE_KEYBOARD));
+    }
+
+    private static KeyEvent ecBackAsEscape(KeyEvent event) {
+        return new KeyEvent(event.getDownTime(), event.getEventTime(),
+            event.getAction(), KeyEvent.KEYCODE_ESCAPE, event.getRepeatCount(),
+            event.getMetaState(), event.getDeviceId(), event.getScanCode(),
+            event.getFlags(), event.getSource());
     }
 
     // NativeActivity's NDK queue can bypass Java dispatchKeyEvent entirely.
@@ -83,8 +100,12 @@ def rewrite(source):
     source = once(source, "    @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {",
         "    @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {\n"
         "        if (event != null && event.getKeyCode() == KeyEvent.KEYCODE_BACK) {\n"
-        "            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) ecBackgroundTask();\n"
-        "            return true;\n"
+        "            if (ecKeyboardBack(event)) {\n"
+        "                event = ecBackAsEscape(event);\n"
+        "            } else {\n"
+        "                if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) ecBackgroundTask();\n"
+        "                return true;\n"
+        "            }\n"
         "        }")
     if not source.rstrip().endswith("}"):
         raise RuntimeError("STOP: expected Activity class closing brace")
@@ -92,9 +113,13 @@ def rewrite(source):
 
 # Existing stylus overlay supplies the raw key code/action/repeat variables.
 # Android KEYCODE_BACK=4, ACTION_UP=1, FLAG_CANCELED=0x20 and
-# FLAG_CANCELED_LONG_PRESS=0x100. Do not touch Escape or real browser keys.
+# FLAG_CANCELED_LONG_PRESS=0x100. SOURCE_KEYBOARD=0x101. Physical Back
+# aliases reach the existing EffectCraft BrowserBack-to-Escape input hook.
 NATIVE_ANCHOR = "                    if crate::ec_stylus_native_capture(id, code, action, repeat) {"
-NATIVE_INSERT = r'''                    if code == 4 {
+NATIVE_INSERT = r'''                    let ec_scan = unsafe { ndk_sys::AKeyEvent_getScanCode(raw) };
+                    let ec_source = unsafe { ndk_sys::AInputEvent_getSource(raw) } as u32;
+                    let ec_keyboard_back = ec_scan != 0 || (id >= 0 && (ec_source & 0x101) == 0x101);
+                    if code == 4 && !ec_keyboard_back {
                         let flags = unsafe { ndk_sys::AKeyEvent_getFlags(raw) } as u32;
                         if action == 1 && repeat == 0 && (flags & (0x20 | 0x100)) == 0 {
                             crate::EC_NATIVE_BACK_PENDING.store(true, std::sync::atomic::Ordering::Release);
@@ -166,7 +191,7 @@ def apply(root):
     }
     for path, content in updates.items():
         path.write_text(content,encoding="utf-8")
-    print("PASS: system Back intercepted in Java and native AInputQueue; acknowledged before asynchronous task minimisation; Escape, pen and touch unchanged")
+    print("PASS: virtual system Back backgrounds task; physical keyboard Back aliases follow editor Escape; pen and touch unchanged")
 
 if __name__ == "__main__":
     apply(sys.argv[1])

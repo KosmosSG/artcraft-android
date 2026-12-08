@@ -93,13 +93,21 @@ def apply_overlay(staging_dir: Path, package_name: str, addon_dir: Path) -> None
         "public boolean onKeyUp(int keyCode, KeyEvent event) {",
     ):
         java = replace_exact(java, signature,
-                             signature + "\n                    if (gcHandleQuitShortcut(event)) return true;" +
+                             signature + "\n                    if (gcHandleEscape(event)) return true;" +
+                             "\n                    if (gcHandleQuitShortcut(event)) return true;" +
                              "\n                    if (gcHandleSaveAsShortcut(event)) return true;" +
                              "\n                    if (gcHandleUndoShortcut(event)) return true;" +
                              "\n                    if (gcStylusWheelIntercept(event)) return true;")
 
     java = replace_exact(java, "super.onActivityResult(requestCode, resultCode, data);",
                          "super.onActivityResult(requestCode, resultCode, data);\n        if (gcHandleActivityResult(requestCode, resultCode, data)) return;")
+    # The existing native SAF picker chooses its MIME type from the encoded extension.
+    java = replace_exact(java, '        if (lower.endsWith(".pdf")) return "application/pdf";',
+                         '        if (lower.endsWith(".xlsx")) return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";\n'
+                         '        if (lower.endsWith(".csv")) return "text/csv";\n'
+                         '        if (lower.endsWith(".tsv")) return "text/tab-separated-values";\n'
+                         '        if (lower.endsWith(".pdf")) return "application/pdf";')
+    assert "Intent.ACTION_CREATE_DOCUMENT" in java
     # Register OS Back after Activity initialization; unregister before teardown.
     java = replace_exact(java, "        handleIncomingFiles(getIntent());",
                          "        handleIncomingFiles(getIntent());\n        gcInstallSystemBackMinimize();")

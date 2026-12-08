@@ -39,6 +39,40 @@ def patch(src: Path, *, test_harness: bool = False) -> None:
         path.write_text(new)
     elif replacement not in old or helper not in old:
         raise SystemExit("Incomplete PDFCraft runtime bootstrap")
+    # Use the live stack entry and its monotonically assigned opening serial.
+    # Completing through DialogHost restores focus and preserves the close guard.
+    close = src / "crates/ui-egui/src/editing/close.rs"
+    code = close.read_text()
+    anchor = "    /// Takes the answer of the unsaved-changes dialog"
+    methods = """    pub fn android_dcs_session(&self) -> Option<u64> {
+        let id = self.close_guard_dialog?;
+        if self.close_guard.as_ref()?.scope() == CloseScope::Revert || !self.dialogs.stack().is_top(id) {
+            return None;
+        }
+        self.dialogs.open_serial(id)
+    }
+
+    pub fn android_answer_dcs(&mut self, ctx: &egui::Context, serial: u64, key: egui::Key) {
+        if self.android_dcs_session() != Some(serial) { return; }
+        let Some(id) = self.close_guard_dialog else { return };
+        let answer = match key {
+            egui::Key::C | egui::Key::Escape => CloseAnswer::Cancel,
+            egui::Key::S => CloseAnswer::Save,
+            egui::Key::D => CloseAnswer::DontSave,
+            _ => return,
+        };
+        if let Some(dialog) = self.dialogs.get_mut_by_id::<UnsavedChangesDialog>(id) {
+            dialog.set_answer(answer);
+            self.dialogs.confirm_by_id(ctx, id);
+            ctx.request_repaint();
+        }
+    }
+
+"""
+    if methods not in code:
+        if code.count(anchor) != 1:
+            raise SystemExit("Close guard API changed")
+        close.write_text(code.replace(anchor, methods + anchor, 1))
     if test_harness:
         rig = src / "crates/ui-egui/tests/it/pickers.rs"
         text = rig.read_text()

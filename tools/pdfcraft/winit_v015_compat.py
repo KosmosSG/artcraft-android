@@ -85,6 +85,12 @@ def prepare(source: Path, builder_android: Path) -> None:
     # Stylus hover must enter winit's CursorMoved stream to wake egui from
     # the very first pre-contact hover; leave contact and mouse paths intact.
     overlay = with_passive_stylus_hover(overlay)
+    if pin == PIN_V0232:
+        anchor = "                    Keycode::VolumeUp | Keycode::VolumeDown"
+        if overlay.count(anchor) != 1:
+            raise ValueError("NativeActivity system-key route changed")
+        overlay = overlay.replace(anchor,
+            "                    Keycode::Back => input_status = InputStatus::Unhandled,\n" + anchor)
     keycodes = (builder_android / "keycodes.rs").read_bytes()
     with tempfile.TemporaryDirectory(prefix=".pdfcraft-winit-", dir=vendor.parent) as temp:
         pinned = Path(temp) / "pinned"

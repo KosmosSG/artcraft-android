@@ -154,3 +154,29 @@ fn fresh_pdfcraft_wheel_gate_allows_nontext_focus_and_blocks_modal() {
     home.steps(2);
     assert!(home.state().android_wheel_input_blocked(&home.ctx), "no document must block the wheel");
 }
+
+#[test]
+fn fresh_pdfcraft_reopened_dirty_dialog_rejects_previous_answer() {
+    let mut h = harness(&[2]);
+    rotate_first_page(h.state_mut());
+    let ctx = h.ctx.clone();
+    let mut previous = None;
+    for key in [egui::Key::C, egui::Key::Escape, egui::Key::S, egui::Key::D] {
+        h.state_mut().request_close_tab(&ctx, 0);
+        h.steps(2);
+        let serial = h.state().android_dcs_session().expect("top unsaved dialog");
+        if let Some(stale) = previous {
+            assert_ne!(serial, stale);
+            h.state_mut().android_answer_dcs(&ctx, stale, egui::Key::D);
+            assert_eq!(h.state().android_dcs_session(), Some(serial));
+        }
+        h.state_mut().android_answer_dcs(&ctx, serial, key);
+        h.steps(3);
+        assert_eq!(h.state().android_dcs_session(), None);
+        if key == egui::Key::S { assert_eq!(h.files.open(), 1); h.answer(Picked::Cancelled); }
+        if key != egui::Key::D { assert!(dirty(h.state(), 0)); }
+        previous = Some(serial);
+    }
+    assert!(h.state().views.is_empty());
+}
+

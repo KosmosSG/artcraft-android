@@ -433,7 +433,7 @@ marker = android_dir / ".artcraft-android-builder-generated"
 # Bump this whenever the generated launcher template changes so stale wrappers (which live in the
 # source checkout and would otherwise be preserved forever) are regenerated automatically instead
 # of failing against a newer app API.
-GENERATOR_VERSION = "31-pdfcraft" if app == "pdfcraft" else "24"
+GENERATOR_VERSION = "32-pdfcraft" if app == "pdfcraft" else "24"
 
 # A complete adapter supplied by the user wins over auto-detection. This folder is maintained
 # inside the builder, while its contents are copied into this source checkout.
@@ -2232,6 +2232,9 @@ name = "android.permission.INTERNET"
         if manifest.count(header) != 1:
             raise SystemExit("PDFCraft Android manifest section missing")
         manifest = manifest.replace(header, permission + header, 1)
+    if app == "pdfcraft" and app_version == "0.23.2":
+        manifest = manifest.replace("[[package.metadata.android.application.activity]]\n",
+            "[[package.metadata.android.application.activity]]\nenable_on_back_invoked_callback = true\n", 1)
     (staging_dir / "Cargo.toml").write_text(manifest)
 
     if saf:
@@ -2256,8 +2259,13 @@ name = "android.permission.INTERNET"
             marker = "public String safPoll() { return results.poll(); }"
             if java_src.count(marker) != 1:
                 raise SystemExit("Cannot safely extend PDFCraft Activity: SAF poll anchor changed")
-            extension += "\n// PDFCRAFT_ANDROID_BACK_MINIMIZE: system Back backgrounds only this Activity.\n// Keep the NativeActivity and open editor session alive; never finish or exit.\nprivate void pdfMoveTaskToBackground() {\n    pdfPenHover = \"\";\n    moveTaskToBack(true);\n}\n@Override public void onBackPressed() {\n    pdfMoveTaskToBackground();\n}\n@android.annotation.TargetApi(33)\nprivate void pdfRegisterBackCallback() {\n    if (android.os.Build.VERSION.SDK_INT >= 33) {\n        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(\n            android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,\n            this::pdfMoveTaskToBackground);\n    }\n}\n"
+            extension += "\n// PDFCRAFT_ANDROID_BACK_MINIMIZE: system Back backgrounds only this Activity.\n// Keep the NativeActivity and open editor session alive; never finish or exit.\nprivate void pdfMoveTaskToBackground() {\n    pdfPenHover = \"\";\n    moveTaskToBack(true);\n}\n@Override public void onBackPressed() {\n    pdfMoveTaskToBackground();\n}\nprivate android.window.OnBackInvokedCallback pdfBackCallback;\n@android.annotation.TargetApi(33)\nprivate void pdfRegisterBackCallback() {\n    if (android.os.Build.VERSION.SDK_INT >= 33) {\n        pdfBackCallback = this::pdfMoveTaskToBackground;\n        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(\n            android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,\n            pdfBackCallback);\n    }\n}\n"
             java_src = java_src.replace(marker, marker + "\n" + extension, 1)
+            destroy = 'pdfLifecycleTrace("onDestroy:before");'
+            if java_src.count(destroy) != 1: raise SystemExit("PDFCraft destroy hook changed")
+            java_src = java_src.replace(destroy, destroy + "\n        if (android.os.Build.VERSION.SDK_INT >= 33 && pdfBackCallback != null) {"
+                "\n            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(pdfBackCallback);"
+                "\n            pdfBackCallback = null;\n        }")
             # PDFCRAFT_ANDROID_SYSTEM_BACK: immersive navigation hiding consumes
             # the first edge swipe on Android/MagicOS. Leave the navigation bar
             # available and use the OS's Back callback, not a custom touch swipe.
@@ -2272,6 +2280,9 @@ name = "android.permission.INTERNET"
                 if java_src.count(old) != 1:
                     raise SystemExit("PDFCraft system navigation anchor changed: " + old)
                 java_src = java_src.replace(old, new, 1)
+            java_src = java_src.replace("public void applyImmersiveFullscreen()",
+                "public void pdfRefreshSystemBars() { runOnUiThread(this::applyImmersiveFullscreen); }\n"
+                "    public void applyImmersiveFullscreen()")
             back_dispatch = "@Override public boolean dispatchKeyEvent(KeyEvent event) {"
             if java_src.count(back_dispatch) != 1:
                 raise SystemExit("PDFCraft legacy Back dispatch anchor changed")
@@ -2831,7 +2842,7 @@ impl eframe::App for AndroidShell {{
         nav_end = platform.index("            Ok(())", nav_start)
         platform = platform[:nav_start] + '''            env.call_method(
                 &*activity,
-                jni_str!("applyImmersiveFullscreen"),
+                jni_str!("pdfRefreshSystemBars"),
                 jni_sig!("()V"),
                 &[],
             )?;
@@ -2883,6 +2894,14 @@ impl eframe::App for AndroidShell {{
         if shell.count(hook) != 1:
             raise SystemExit("PDFCraft raw input diagnostics hook changed")
         if tomllib.loads((src / "Cargo.toml").read_text())["workspace"]["package"]["version"] == "0.23.2":
+            shell = shell.replace("struct AndroidShell {", "mod dcs_keys;\nstruct AndroidShell {", 1)
+            shell = shell.replace("    modifiers: AndroidModifiers,", "    dialog_keys: dcs_keys::DialogKeys,\n    modifiers: AndroidModifiers,", 1)
+            shell = shell.replace("modifiers: AndroidModifiers::default()", "dialog_keys: Default::default(), modifiers: AndroidModifiers::default()", 1)
+            shell = shell.replace(hook, """        let session = self.inner.android_dcs_session();
+        if let Some(key) = self.dialog_keys.route(session, raw) {
+            if let Some(serial) = session { self.inner.android_answer_dcs(ctx, serial, key); }
+        }
+""" + hook, 1)
             wheel_gate = "        let blocked = self.inner.android_wheel_input_blocked(ctx);"
         else:
             wheel_gate = "        let gate = self.inner.menu_gate(ctx);\n        let blocked = self.inner.active_ids().is_none() || gate.modal || gate.text_editing || egui::Popup::is_any_open(ctx);"
@@ -3058,6 +3077,8 @@ fn finish_pdfcraft_android_activity(app: &android_activity::AndroidApp) {
     if app == "pdfcraft":
         shutil.copy2(root / "templates/android/pdfcraft_stylus_wheel.rs", staging_dir / "src/pdfcraft_stylus_wheel.rs")
         __import__('subprocess').run([sys.executable, str(root / "tools/pdfcraft/wheel_brand.py"), str(staging_dir / "src/stylus_wheel_pc.rgba")], check=True)
+        if app_version == "0.23.2":
+            shutil.copy2(root / "tools/pdfcraft/dcs_keys.rs", staging_dir / "src/dcs_keys.rs")
         shutil.copy2(root / "templates/android/pdfcraft_modifiers.rs", staging_dir / "src/pdfcraft_modifiers.rs")
         shutil.copy2(root / "templates/android/pdfcraft_ocr.rs", staging_dir / "src/pdfcraft_ocr.rs")
         marker = "    let saf_bridge = saf::Bridge::new(&android_app);"

@@ -14,6 +14,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: pdfcraft-fresh-input-${{ github.ref }}
   cancel-in-progress: true
@@ -48,11 +49,14 @@ jobs:
           tools/pdfcraft/android_interaction_patch.py
           tools/pdfcraft/android_rfd_desktop_only_patch.py
           tools/pdfcraft/android_tools_menu_patch.py
+          tools/pdfcraft/dcs_keys.rs
           tools/pdfcraft/fresh_home_input_tests.rs
           tools/pdfcraft/fresh_runtime_patch.py
           tools/pdfcraft/fresh_wheel_compat.py
+          tools/pdfcraft/golden_pretest.py
           tools/pdfcraft/home_input_diagnostics_patch.py
           tools/pdfcraft/input_metrics.rs
+          tools/pdfcraft/install_back_packager.py
           tools/pdfcraft/sidebar_scroll_patch.py
           tools/pdfcraft/stylus_native.rs
           tools/pdfcraft/wheel_host_tests.py
@@ -127,11 +131,14 @@ jobs:
           tools/pdfcraft/android_interaction_patch.py
           tools/pdfcraft/android_rfd_desktop_only_patch.py
           tools/pdfcraft/android_tools_menu_patch.py
+          tools/pdfcraft/dcs_keys.rs
           tools/pdfcraft/fresh_home_input_tests.rs
           tools/pdfcraft/fresh_runtime_patch.py
           tools/pdfcraft/fresh_wheel_compat.py
+          tools/pdfcraft/golden_pretest.py
           tools/pdfcraft/home_input_diagnostics_patch.py
           tools/pdfcraft/input_metrics.rs
+          tools/pdfcraft/install_back_packager.py
           tools/pdfcraft/sidebar_scroll_patch.py
           tools/pdfcraft/stylus_native.rs
           tools/pdfcraft/wheel_host_tests.py
@@ -193,6 +200,8 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/pdfcraft-input-tests/src"
           cp templates/android/pdfcraft_modifiers.rs "$RUNNER_TEMP/pdfcraft-input-tests/src/lib.rs"
+          cp tools/pdfcraft/dcs_keys.rs "$RUNNER_TEMP/pdfcraft-input-tests/src/"
+          echo 'mod dcs_keys;' >> "$RUNNER_TEMP/pdfcraft-input-tests/src/lib.rs"
           cat > "$RUNNER_TEMP/pdfcraft-input-tests/Cargo.toml" <<'EOF'
           [package]
           name = "pdfcraft-input-tests"
@@ -220,6 +229,9 @@ jobs:
           test -d "$SDK_ROOT/ndk/27.2.12479018"
           echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
 
+      - name: Install pinned packager with Activity Back opt-in support
+        run: python3 tools/pdfcraft/install_back_packager.py
+
       - name: Build a side-by-side ARM64 APK with a fresh disposable key
         shell: bash
         run: |
@@ -227,7 +239,7 @@ jobs:
           test ! -e keys/artcraft-builder.jks
           test ! -e keys/.keystore-password
           test "$PDFCRAFT_ANDROID_TEST_PACKAGE" != "com.artcraft.pdfcraft"
-          bash build.sh -pdfcraft -appname=PDFCraft "-packagename=$PDFCRAFT_ANDROID_TEST_PACKAGE" -appicon=tools/approved-branding/assets/PDFCraft.png
+          CARGO_PROFILE_RELEASE_STRIP=symbols CARGO_PROFILE_RELEASE_OPT_LEVEL=s bash build.sh -pdfcraft -appname=PDFCraft "-packagename=$PDFCRAFT_ANDROID_TEST_PACKAGE" -appicon=tools/approved-branding/assets/PDFCraft.png
           test -f output/pdfcraft-0.23.2.apk
 
       - name: Verify APK package, version, ABI, Pc icon and disposable signature
@@ -239,6 +251,8 @@ jobs:
           BUILD_TOOLS="$(find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort -V | tail -1)"
           AAPT2="$SDK_ROOT/build-tools/$BUILD_TOOLS/aapt2"
           APKSIGNER="$SDK_ROOT/build-tools/$BUILD_TOOLS/apksigner"
+          "$AAPT2" dump xmltree "$APK" --file AndroidManifest.xml > output/pdfcraft-manifest.txt
+          grep -E 'enableOnBackInvokedCallback.*(true|0xffffffff)' output/pdfcraft-manifest.txt
           "$AAPT2" dump badging "$APK" | tee output/pdfcraft-badging.txt
           grep -q "package: name='$PDFCRAFT_ANDROID_TEST_PACKAGE'" output/pdfcraft-badging.txt
           grep -q "versionName='$PDFCRAFT_ANDROID_VERSION_NAME'" output/pdfcraft-badging.txt
@@ -264,6 +278,30 @@ jobs:
           echo "Recheck layered-PDF Layers tab behavior on v0.23.2; prior issue #8126 was reported against v0.21.0/v0.22.0 and is not assumed fixed." >> "$GITHUB_STEP_SUMMARY"
           echo "Do not install over production PDFCraft or treat this artifact as an update." >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Retrieve tested build 10 for a byte-for-byte size reference
+        uses: actions/download-artifact@v5
+        with:
+          run-id: 47964137341
+          artifact-ids: 16128159452
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/pdfcraft-reference
+          merge-multiple: true
+
+      - uses: actions/checkout@v5
+        with:
+          ref: 11e1c0a14532aa709593daf83028bb2ffda031d7
+          path: .golden-validator
+          sparse-checkout: tools/golden_pretest_gate.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Validate Golden Rules evidence against the built APK
+        run: |
+          set -euo pipefail
+          apk=output/pdfcraft-0.23.2.apk
+          python3 tools/pdfcraft/golden_pretest.py "$apk" "$RUNNER_TEMP/pdfcraft-reference/pdfcraft-0.23.2.apk" output/golden-pretest-evidence.json
+          python3 .golden-validator/tools/golden_pretest_gate.py output/golden-pretest-evidence.json "$apk" --app pdfcraft --source "$GITHUB_SHA" --sha256 "$(sha256sum "$apk" | cut -d' ' -f1)"
+
       - name: Upload ephemeral candidate for inspection (not a public release)
         if: success()
         uses: actions/upload-artifact@v5
@@ -276,5 +314,7 @@ jobs:
             output/pdfcraft-ephemeral-certificate.txt
             output/pdfcraft-disposable-keystore.txt
             output/SHA256SUMS.txt
+            output/golden-pretest-evidence.json
+            output/pdfcraft-manifest.txt
           if-no-files-found: error
           retention-days: 30

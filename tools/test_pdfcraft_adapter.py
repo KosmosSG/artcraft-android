@@ -95,6 +95,9 @@ with tempfile.TemporaryDirectory() as folder:
     assert 'ctx.style().visuals.clone()' not in wheel_template
     assert '"mouse_pointer_2"' in wheel_template and '"undo", "redo"' in wheel_template and '"zoom_in"' in wheel_template
     assert '"mouse-pointer"' not in wheel_template and '"undo-2"' not in wheel_template and '"redo-2"' not in wheel_template and '"zoom-in"' not in wheel_template
+    assert 'mod dcs_keys;' in native and 'dialog_keys: dcs_keys::DialogKeys' in native
+    assert native.index('self.dialog_keys.route(') < native.index('self.handle_clipboard_shortcuts(raw)')
+    assert cargo['package']['metadata']['android']['application']['activity'][0]['enable_on_back_invoked_callback'] is True
     assert 'modifiers: AndroidModifiers' in native
     assert 'mod pdfcraft_ocr;' in native
     assert 'fn finish_pdfcraft_android_activity(' in native
@@ -122,6 +125,10 @@ with tempfile.TemporaryDirectory() as folder:
     assert 'event.getKeyCode() == KeyEvent.KEYCODE_BACK' in java
     assert 'moveTaskToBack(true)' in java
     assert 'pdfRegisterBackCallback();' in java
+    assert 'unregisterOnBackInvokedCallback(pdfBackCallback)' in java
+    assert 'runOnUiThread(this::applyImmersiveFullscreen)' in java
+    background = java.split('private void pdfMoveTaskToBackground()', 1)[1].split('}', 1)[0]
+    assert 'moveTaskToBack(true)' in background and 'finish' not in background
     assert 'uris.removeIf(uri -> !pdfIncomingUriAllowed(uri));' in java
     assert 'createDeviceProtectedStorageContext().getDataDir().getCanonicalFile()' in java
     assert java.index('uris.removeIf') < java.index('for (Uri uri : uris) persistPermission(uri, intent)')

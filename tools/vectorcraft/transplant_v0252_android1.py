@@ -606,6 +606,86 @@ def save_format_selector(root):
     print("PASS: native Save As format selection staged before Android SAF, with exact URI path validation")
 
 
+
+def file_manager_associations(root):
+    """Register vector document handlers in the final Android manifest generator."""
+    generator = root / "lib/android_project.py"
+    source = generator.read_text()
+    anchor = '        for intent_filter in _as_list(activity.get("intent_filter")):'
+    source = once(source, anchor, r'''        filters = list(_as_list(activity.get("intent_filter")))
+        if (android_meta.get("package") == "com.artcraft.vectorcraft"
+                and activity.get("name") in (".VectorCraftActivity", "com.artcraft.vectorcraft.VectorCraftActivity")):
+            def vc_view(data):
+                return {"actions": ["android.intent.action.VIEW"],
+                        "categories": ["android.intent.category.DEFAULT"], "data": data}
+
+            # MIME-only filters match content/file URIs even if their path is opaque.
+            # Do not claim PDFs, JSON, octet-stream or generic images globally.
+            for mime in ("application/x-vectorcraft", "application/x-vectorcraft-template",
+                         "image/svg+xml", "application/illustrator",
+                         "application/vnd.adobe.illustrator", "image/x-eps", "application/eps"):
+                filters.append(vc_view([{"mime_type": mime}]))
+
+            # Providers that expose a filename in the URI may label native/AI/EPS
+            # documents as generic octet-stream or even PDF. Scope wildcard MIME
+            # matching to a filename suffix, never a whole scheme or MIME family.
+            for ext in ("vectorcraft", "vctemplate", "ai", "ait", "svg", "svgz", "eps", "epsf"):
+                for scheme in ("content", "file"):
+                    patterns = [{"scheme": scheme, "host": "*",
+                                 "path_pattern": r".*\\." * dots + suffix}
+                                for suffix in (ext, ext.upper()) for dots in range(1, 5)]
+                    filters.append(vc_view([dict(item, mime_type="*/*") for item in patterns]))
+                    # Legacy file managers may send file URIs without a MIME type.
+                    if scheme == "file":
+                        filters.append(vc_view(patterns))
+        for intent_filter in filters:''')
+    generator.write_text(source)
+
+    # Align Save As with the native MIME-only handler so providers that keep the
+    # requested MIME can resolve even opaque content:// document identifiers.
+    activity = root / "adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java"
+    java = activity.read_text()
+    java = once(java, '        if (lower.endsWith(".pdf")) return "application/pdf";',
+                '''        if (lower.endsWith(".vectorcraft")) return "application/x-vectorcraft";
+        if (lower.endsWith(".vctemplate")) return "application/x-vectorcraft-template";
+        if (lower.endsWith(".pdf")) return "application/pdf";''')
+    java = once(java, '        if (lower.endsWith(".ai") || lower.endsWith(".ait") || lower.endsWith(".eps")) return "application/octet-stream";',
+                '''        if (lower.endsWith(".ai") || lower.endsWith(".ait")) return "application/illustrator";
+        if (lower.endsWith(".eps")) return "application/postscript";''')
+    activity.write_text(java)
+
+    # Validate generated XML using the real builder renderer, before compilation.
+    import runpy
+    import xml.etree.ElementTree as ET
+    render = runpy.run_path(str(generator))["manifest_xml"]
+    ns = "{http://schemas.android.com/apk/res/android}"
+    def render_activity(package, name):
+        return ET.fromstring(render({"package": package, "application": {"activity": [{
+            "name": name, "exported": True, "launch_mode": "singleTask",
+            "intent_filter": [{"actions": ["android.intent.action.MAIN"],
+                               "categories": ["android.intent.category.LAUNCHER"]}]
+        }]}}))
+    for name in (".VectorCraftActivity", "com.artcraft.vectorcraft.VectorCraftActivity"):
+        tree = render_activity("com.artcraft.vectorcraft", name)
+        views = [f for f in tree.findall(".//intent-filter")
+                 if f.find("action").get(ns + "name") == "android.intent.action.VIEW"]
+        assert views
+        for view in views:
+            assert view.find("category").get(ns + "name") == "android.intent.category.DEFAULT"
+            for data in view.findall("data"):
+                mime = data.get(ns + "mimeType")
+                if mime in (None, "*/*", "application/pdf", "application/json", "application/octet-stream"):
+                    assert data.get(ns + "pathPattern"), "Overbroad file association"
+                    assert data.get(ns + "host") == "*"
+        assert any(d.get(ns + "mimeType") == "application/x-vectorcraft"
+                   for f in views for d in f.findall("data"))
+        assert any(d.get(ns + "pathPattern", "").endswith("vectorcraft")
+                   for f in views for d in f.findall("data"))
+    other = render_activity("com.artcraft.pdfcraft", ".PdfCraftActivity")
+    assert len(other.findall(".//intent-filter")) == 1
+    print("PASS: VectorCraft-only ACTION_VIEW manifest associations, native MIME and narrow URI fallbacks")
+
+
 def main(root, baseline):
     host(root)
     ui(root, baseline)
@@ -618,6 +698,7 @@ def main(root, baseline):
     stylus_wheel(root, baseline)
     device_regressions(root)
     save_format_selector(root)
+    file_manager_associations(root)
     print("PASS: combined protected-baseline transplant source stage")
 
 if __name__ == "__main__":

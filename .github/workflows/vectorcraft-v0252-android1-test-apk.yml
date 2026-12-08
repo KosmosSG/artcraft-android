@@ -16,13 +16,13 @@ permissions:
 
 concurrency:
   group: vectorcraft-v0252-android1-upstream-test
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   disposable-test-apk:
     if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/vectorcraft-v0252-android1-20261206'
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 300
     env:
       UPSTREAM_SHA: b8e28a9f71e78638233896dab6fd709b423c83e5
       BUILDER_SHA: 52308fbcb26d8d8625f35fc1f048813f8e1e12a8
@@ -298,7 +298,7 @@ jobs:
           rm -rf builder/source/vectorcraft/target builder/source/craft-libs/target
       - name: Compile optimized ARM64 VectorCraft Android test APK (disposable builder key)
         shell: bash
-        timeout-minutes: 125
+        timeout-minutes: 210
         run: |
           set -euo pipefail
           test "$(git -C builder/source/vectorcraft rev-parse HEAD)" = "$UPSTREAM_SHA"
@@ -319,7 +319,17 @@ jobs:
           p.write_text(s.replace(anchor,gate+anchor,1))
           PY
           mkdir -p candidate-build-diagnostics
-          bash builder/build.sh -vectorcraft --noupdate "-appicon=$RUNNER_TEMP/vectorcraft-test-icon.png" 2>&1 | tee candidate-build-diagnostics/build.log
+          # Finish inside the Actions deadline so a timeout still leaves
+          # time for diagnostic upload and disposable-key cleanup.
+          set +e
+          timeout --signal=TERM --kill-after=30s 190m bash builder/build.sh -vectorcraft --noupdate "-appicon=$RUNNER_TEMP/vectorcraft-test-icon.png" 2>&1 | tee candidate-build-diagnostics/build.log
+          build_status=${PIPESTATUS[0]}
+          set -e
+          printf 'builder_exit_code=%s\n' "$build_status" | tee candidate-build-diagnostics/status.txt
+          if [ "$build_status" -ne 0 ]; then
+            echo "::error::VectorCraft candidate builder exited $build_status (124 means timeout)"
+            exit "$build_status"
+          fi
           grep -Fq 'VcPanOrigin::Glass' builder/source/vectorcraft/vendor/winit/src/platform_impl/android/mod.rs
           grep -Fq 'vc_pen_observe' builder/source/vectorcraft/vendor/winit/src/platform_impl/android/mod.rs
           grep -Fq 'pub fn vc_pen_motion_take()' builder/source/vectorcraft/vendor/winit/src/platform/android.rs
@@ -435,11 +445,11 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Upload failure diagnostics
-        if: failure()
+        if: always() && (failure() || cancelled())
         uses: actions/upload-artifact@v4
         with:
           name: VectorCraft-candidate-build-failure-log
-          path: candidate-build-diagnostics/build.log
+          path: candidate-build-diagnostics/
           if-no-files-found: ignore
           retention-days: 7
       - name: Delete disposable builder signing materials

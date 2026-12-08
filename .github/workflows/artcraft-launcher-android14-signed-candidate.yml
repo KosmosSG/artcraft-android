@@ -202,11 +202,16 @@ jobs:
           grep -F 'Verified using v3 scheme (APK Signature Scheme v3): true' "$RUNNER_TEMP/verified-signer.txt"
           "$TOOLS/zipalign" -c 4 "$TARGET"
           echo "Certified permanent Android.14 signer: $signer"
+      - name: Fetch exact approved native source baseline for artwork comparison
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin 6adc2d9168338c3d879ecee422cd79bebe41bf01
+          git cat-file -e '6adc2d9168338c3d879ecee422cd79bebe41bf01:launcher-android/app/src/main/res/drawable-nodpi/ac_brand_icon.webp'
       - name: Bind ten-gate evidence to exact signed review APK
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import hashlib,json,os,pathlib,zipfile,xml.etree.ElementTree as ET
+          import hashlib,json,os,pathlib,re,subprocess,zipfile,xml.etree.ElementTree as ET
           root=pathlib.Path("release")
           apk=root/"ArtCraft-Launcher-v0.1.0-android.14-arm64-v8a.apk"
           test=pathlib.Path("candidate/ArtCraft-Launcher-v0.1.0-android.14-TEST-ONLY.apk")
@@ -218,8 +223,26 @@ jobs:
                   return {n:hashlib.sha256(z.read(n)).hexdigest() for n in names}
           a,b=payload(test),payload(apk)
           assert not any(n.startswith("lib/") for n in b)
-          icon=[n for n in b if n.endswith("/ac_brand_icon.webp")]
-          assert len(icon)==1 and a[icon[0]]==b[icon[0]]
+          # AAPT2/R8 may shorten release ZIP resource paths. Verify the actual
+          # approved bytes and the named Android resource's compiled file mapping.
+          source_icon="launcher-android/app/src/main/res/drawable-nodpi/ac_brand_icon.webp"
+          baseline_icon=subprocess.check_output(["git","show","6adc2d9168338c3d879ecee422cd79bebe41bf01:"+source_icon])
+          assert pathlib.Path(source_icon).read_bytes()==baseline_icon, "Source Ac artwork differs from approved baseline"
+          icon_sha=hashlib.sha256(baseline_icon).hexdigest()
+          aapt2=pathlib.Path(os.environ["ANDROID_HOME"])/"build-tools/35.0.0/aapt2"
+          def verify_icon(path, entries):
+              matching=[n for n,digest in entries.items() if n.startswith("res/") and digest==icon_sha]
+              assert matching, f"{path}: approved artwork bytes not found"
+              resources=subprocess.check_output([str(aapt2),"dump","resources",str(path)],text=True)
+              sections=re.split(r"(?m)^\s*resource 0x[0-9a-fA-F]+ ",resources)
+              named=[s for s in sections[1:] if re.search(r"(?:^|:)drawable/ac_brand_icon(?:\s|$)",s.splitlines()[0])]
+              assert len(named)==1, f"{path}: expected one drawable/ac_brand_icon resource"
+              refs=re.findall(r"\bres/[^\s\"()]+",named[0])
+              assert refs and set(refs).issubset(set(matching)), f"{path}: named Ac drawable does not reference approved bytes; refs={refs}, matches={matching}"
+              print(f"Verified Ac artwork in {path}: {refs} SHA256={icon_sha}")
+              return refs
+          test_icon=verify_icon(test,a)
+          release_icon=verify_icon(apk,b)
           assert a["assets/verified-signers.properties"]==b["assets/verified-signers.properties"]
           changes=sorted(n for n in set(a)|set(b) if a.get(n)!=b.get(n))
           assert not any(n.startswith("assets/") for n in changes)
@@ -247,7 +270,7 @@ jobs:
           opt["reason"]+=" Final release variant uses R8 and original signing; comparison is to same-source unoptimized test reference, not a separately measured unoptimized release variant."
           report["device_acceptance"]={"status":"pending exact permanently signed APK test","owner_test_approval":"2026-12-08: Tested. Can sign and publish release","prior_test_sha256":hashlib.sha256(test.read_bytes()).hexdigest(),"final_apk_sha256":digest}
           (root/"golden-pretest-evidence.json").write_text(json.dumps(report,indent=2)+"\n")
-          record={"source_commit":os.environ["CANDIDATE_SHA"],"signed_apk_sha256":digest,"signed_bytes":apk.stat().st_size,"test_to_production_changed_entries":changes,"debug_tests":counts[0],"release_tests":counts[1],"device_acceptance":"pending exact permanently signed APK test","publication_authorized":False}
+          record={"source_commit":os.environ["CANDIDATE_SHA"],"signed_apk_sha256":digest,"signed_bytes":apk.stat().st_size,"approved_icon_sha256":icon_sha,"test_icon_paths":test_icon,"release_icon_paths":release_icon,"test_to_production_changed_entries":changes,"debug_tests":counts[0],"release_tests":counts[1],"device_acceptance":"pending exact permanently signed APK test","publication_authorized":False}
           (root/"signed-review-evidence.json").write_text(json.dumps(record,indent=2)+"\n")
           print(json.dumps(record,indent=2))
           PY

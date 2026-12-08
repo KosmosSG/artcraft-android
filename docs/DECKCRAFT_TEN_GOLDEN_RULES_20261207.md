@@ -43,3 +43,9 @@ Owner tested isolated Build #5 and approved stable production signing/publicatio
 - No private DeckCraft signing repository is available in the current account listing. No new permanent key is necessary or authorized.
 
 This status supersedes the initial audit status above; publication is blocked pending evidence and permission verification. Preserve previous releases and all protected identities.
+
+## Owner production APK acceptance — 8 December 2026
+
+The owner was provided the exact original-certificate production APK from signing run 47981557341, artifact 16132612145, and asked to verify in-place installation, Ctrl+Z/Ctrl+Shift+Z, Back gesture minimization, update/startup settings, and custom font import/persistence/shared folder. The owner replied "Tested pls publish release". Record this as owner-reported functional testing and explicit publication authorization for that artifact, not independently measured benchmark results or a detailed per-feature security test report. Artifact archive SHA-256 remains 15d853997631a4375b9c57850f84a8b60f9803bbb49d09e2c0517bf8a942a923; do not substitute it for the APK digest.
+
+PR #198 merged at 33a08dcd4ab2cde1dc9da9c284dbb13304240b83 after all 12 security workflow jobs passed (run 47995210889). The separate Claude review remained unavailable (billing error). Main-branch publication is prepared, but the exact APK feature-parity record and structured ten-gate release evidence are incomplete. The owner acceptance is not a confirmation of unreported quantitative performance/memory/GPU/thermal metrics or of rejection of tampered or unrelated updater assets; preserve the fail-closed gates. No new build or signing requested.

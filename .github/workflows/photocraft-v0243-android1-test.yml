@@ -358,11 +358,13 @@ jobs:
           old='        quick_xml::se::to_writer(&mut buf, &self).map_err(NdkError::Serialize)?;'
           assert s.count(old)==1,"Unexpected ndk-build2 1.5.0 serializer"
           new=old+'''
-                  // PhotoCraft test candidate only. Keep every other manifest
-                  // attribute and all generated intent filters untouched.
+                  // PhotoCraft test candidate only; preserve generated content.
                   if self.package == "com.artcraft.photocraft.candidate_v0243a1" {
                       assert!(buf.matches("<application").count() == 1);
                       assert!(!buf.contains("android:enableOnBackInvokedCallback="));
+                      let filter = r#"<intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="content"/><data android:scheme="file"/><data android:mimeType="image/*"/><data android:mimeType="application/x-photocraft"/><data android:mimeType="application/vnd.adobe.photoshop"/><data android:mimeType="application/octet-stream"/><data android:mimeType="application/pdf"/></intent-filter>"#;
+                      assert_eq!(buf.matches("</activity>").count(), 1, "expected one PhotoCraft activity");
+                      buf = buf.replacen("</activity>", &format!("{}</activity>", filter), 1);
                       buf = buf.replacen("<application",
                           "<application android:enableOnBackInvokedCallback=\\"true\\"", 1);
                   }'''
@@ -373,7 +375,7 @@ jobs:
           s+='\n[patch.crates-io]\nndk-build2 = { path = "../ndk-build2" }\n'
           tomllib.loads(s)
           p.write_text(s)
-          print("PASS: exact cargo-apk2 1.5.0 serializer patched for isolated PhotoCraft package")
+          print("PASS: cargo-apk2 serializer patched for isolated package, predictive Back and file associations")
           PY
           cargo install --path "$RUNNER_TEMP/pc-apk2/cargo-apk2" --offline --force
           cargo apk2 --version
@@ -415,12 +417,15 @@ jobs:
           import sys,zipfile
           with zipfile.ZipFile(sys.argv[1]) as z:
               dex=b"".join(z.read(n) for n in z.namelist() if n.startswith("classes") and n.endswith(".dex"))
-              for marker in (b"pcMoveTaskToBackground", b"moveTaskToBack", b"registerOnBackInvokedCallback", b"PhotoCraft system Back: task backgrounded="):
+              for marker in (b"pcMoveTaskToBackground", b"moveTaskToBack", b"registerOnBackInvokedCallback", b"PhotoCraft system Back: task backgrounded=", b"Save As format", b"pcOpenUrl", b"Photoshop Large Document PSB"):
                   assert marker in dex,marker
-          print("PASS: packaged manifest Back opt-in and compiled Back handlers verified")
+          print("PASS: packaged Back handling, Save As formats and native browser bridge verified")
           PY
           grep -Fq "name='com.artcraft.photocraft.candidate_v0243a1'" verified/package.txt
           grep -Fq "versionName='0.24.3-android.1'" verified/package.txt
+          grep -Fq 'android.intent.action.VIEW' verified/manifest.txt
+          grep -Fq 'application/x-photocraft' verified/manifest.txt
+          grep -Fq 'application/vnd.adobe.photoshop' verified/manifest.txt
           "$APKSIGNER" verify --verbose --print-certs "$APK" > verified/signer.txt
           ACTUAL_CERT="$(awk -F': ' '/Signer #1 certificate SHA-256 digest/ {print tolower($2)}' verified/signer.txt | tr -d ':')"
           test "$ACTUAL_CERT" = "$EXPECTED_CERT"
@@ -454,7 +459,10 @@ jobs:
             "Security hardening":{"status":"partial","detail":"Isolated package and disposable signer verified; dependency audit not completed"},
             "UI/UX optimization":{"status":"partial","detail":"Approved branding checked; visual/device validation pending"},
             "Regression and feature verification":{"status":"partial","detail":"Overlay applied and ARM64 compiled; behavioral/device checks pending"}
-          }
+                      let filter = r#"<intent-filter><action android:name=\"android.intent.action.VIEW\"/><category android:name=\"android.intent.category.DEFAULT\"/><category android:name=\"android.intent.category.BROWSABLE\"/><data android:scheme=\"content\"/><data android:scheme=\"file\"/><data android:mimeType=\"image/*\"/><data android:mimeType=\"application/x-photocraft\"/><data android:mimeType=\"application/vnd.adobe.photoshop\"/><data android:mimeType=\"application/octet-stream\"/><data android:mimeType=\"application/pdf\"/></intent-filter>"#;
+                      assert_eq!(buf.matches("</activity>").count(), 1, "expected one PhotoCraft activity");
+                      buf = buf.replacen("</activity>", &format!("{}</activity>", filter), 1);
+                  }
           Path("verified/golden-pretest-evidence.json").write_text(json.dumps({"rules":rules,"device_tested":False},indent=2)+"\n")
           PY
       - name: Upload verified test APK (not production or device verified)

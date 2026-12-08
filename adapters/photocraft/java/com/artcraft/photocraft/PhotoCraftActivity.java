@@ -1,6 +1,7 @@
 package com.artcraft.photocraft;
 
 import android.app.NativeActivity;
+import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.Intent;
@@ -10,6 +11,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
+import android.provider.DocumentsContract;
 import android.text.InputType;
 import android.util.Log;
 import android.view.Gravity;
@@ -52,6 +54,7 @@ public final class PhotoCraftActivity extends NativeActivity {
     private final ConcurrentLinkedQueue<String> results = new ConcurrentLinkedQueue<>();
     private final Map<Integer, Long> requestIds = new HashMap<>();
     private final Map<Long, String> suggestedNames = new HashMap<>();
+    private final Map<Long, String> saveExtensions = new HashMap<>();
     private final ExecutorService io = Executors.newSingleThreadExecutor();
 
     // Soft-keyboard host. A bare NativeActivity has no editable view, so the system IME opens
@@ -345,20 +348,101 @@ public final class PhotoCraftActivity extends NativeActivity {
         });
     }
 
-    public void pcRequestSave(long id, String suggestedName) {
+    public void pcRequestSave(long id, String suggestedName, String purpose) {
         runOnUiThread(() -> {
             try {
                 String name = safeName(suggestedName == null ? "Untitled.pcraft" : suggestedName);
-                Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-                intent.addCategory(Intent.CATEGORY_OPENABLE);
-                intent.setType(mimeFor(name));
-                intent.putExtra(Intent.EXTRA_TITLE, name);
-                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-                requestIds.put(REQ_SAVE, id);
-                suggestedNames.put(id, name);
-                startActivityForResult(intent, REQ_SAVE);
+                if ("document".equals(purpose) || "export".equals(purpose)) {
+                    showSaveFormatPicker(id, name);
+                } else {
+                    launchSaveDocument(id, name, extensionOf(name));
+                }
             } catch (Exception e) {
                 enqueueError(id, "save", e.toString());
+            }
+        });
+    }
+
+    private static final String[] SAVE_FORMATS = {
+            "Photoshop PSD (.psd)", "Photoshop Large Document PSB (.psb)", "PhotoCraft (.pcraft)",
+            "Amiga IFF (.iff)", "BMP (.bmp)", "Cineon (.cin)", "DDS (.dds)", "DPX (.dpx)",
+            "FITS (.fits)", "GIF (.gif)", "ICO (.ico)", "JPEG (.jpg)", "JPEG XL (.jxl)",
+            "Netpbm (.pnm)", "OpenEXR (.exr)", "OpenRaster (.ora)", "PDF (.pdf)", "PNG (.png)",
+            "Radiance HDR (.hdr)", "Targa (.tga)", "TIFF (.tiff)", "WebP (.webp)"
+    };
+    private static final String[] SAVE_EXTENSIONS = {
+            "psd", "psb", "pcraft", "iff", "bmp", "cin", "dds", "dpx", "fits", "gif", "ico",
+            "jpg", "jxl", "pnm", "exr", "ora", "pdf", "png", "hdr", "tga", "tiff", "webp"
+    };
+
+    private void showSaveFormatPicker(long id, String suggestedName) {
+        String current = extensionOf(suggestedName);
+        int selected = 0;
+        for (int i = 0; i < SAVE_EXTENSIONS.length; i++) {
+            if (SAVE_EXTENSIONS[i].equalsIgnoreCase(current)) { selected = i; break; }
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Save As format")
+                .setSingleChoiceItems(SAVE_FORMATS, selected, (dialog, which) -> {
+                    dialog.dismiss();
+                    String ext = SAVE_EXTENSIONS[which];
+                    launchSaveDocument(id, withExtension(suggestedName, ext), ext);
+                })
+                .setNegativeButton("Cancel", (dialog, which) -> enqueueCancel(id, "save"))
+                .setOnCancelListener(dialog -> enqueueCancel(id, "save"))
+                .show();
+    }
+
+    private void launchSaveDocument(long id, String name, String extension) {
+        try {
+            String finalName = withExtension(safeName(name), extension);
+            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType(mimeFor(finalName));
+            intent.putExtra(Intent.EXTRA_TITLE, finalName);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            requestIds.put(REQ_SAVE, id);
+            suggestedNames.put(id, finalName);
+            saveExtensions.put(id, extension);
+            startActivityForResult(intent, REQ_SAVE);
+        } catch (Exception e) {
+            suggestedNames.remove(id);
+            saveExtensions.remove(id);
+            enqueueError(id, "save", e.toString());
+        }
+    }
+
+    private static String extensionOf(String name) {
+        int dot = name.lastIndexOf('.');
+        if (dot <= 0 || dot >= name.length() - 1) return "pcraft";
+        String extension = name.substring(dot + 1).toLowerCase(java.util.Locale.ROOT);
+        if ("jpeg".equals(extension)) return "jpg";
+        if ("tif".equals(extension)) return "tiff";
+        if ("dib".equals(extension)) return "bmp";
+        if ("fit".equals(extension)) return "fits";
+        return extension;
+    }
+
+    private static String withExtension(String name, String extension) {
+        String clean = safeName(name);
+        int dot = clean.lastIndexOf('.');
+        if (dot > 0) clean = clean.substring(0, dot);
+        return clean + "." + extension;
+    }
+
+    /** Open a validated HTTPS/HTTP link from PhotoCraft's Help and Learn surfaces. */
+    public void pcOpenUrl(String address) {
+        runOnUiThread(() -> {
+            try {
+                Uri uri = Uri.parse(address);
+                String scheme = uri.getScheme();
+                if (uri.getHost() == null || !("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme))) {
+                    throw new IllegalArgumentException("Only web links can be opened");
+                }
+                startActivity(new Intent(Intent.ACTION_VIEW, uri));
+            } catch (Exception error) {
+                Log.w(TAG, "Could not open PhotoCraft link", error);
+                android.widget.Toast.makeText(this, "Could not open this link", android.widget.Toast.LENGTH_SHORT).show();
             }
         });
     }
@@ -373,6 +457,7 @@ public final class PhotoCraftActivity extends NativeActivity {
         final String kind = requestCode == REQ_OPEN ? "open" : "save";
         if (resultCode != RESULT_OK || data == null) {
             suggestedNames.remove(id);
+            saveExtensions.remove(id);
             enqueueCancel(id, kind);
             return;
         }
@@ -383,6 +468,14 @@ public final class PhotoCraftActivity extends NativeActivity {
             try {
                 String name = displayName(uri);
                 if (name == null || name.trim().isEmpty()) name = suggestedNames.getOrDefault(id, "Untitled.pcraft");
+                String extension = saveExtensions.getOrDefault(id, extensionOf(suggestedNames.getOrDefault(id, name)));
+                String finalName = withExtension(name, extension);
+                if (!finalName.equals(name)) {
+                    Uri renamed = DocumentsContract.renameDocument(getContentResolver(), uri, finalName);
+                    if (renamed == null) throw new Exception("The selected Android provider could not apply the ." + extension + " file extension");
+                    uri = renamed;
+                }
+                name = finalName;
                 File stage = newStageFile(name, uri);
                 rememberUri(stage, uri);
                 enqueueSave(id, stage.getAbsolutePath());
@@ -390,6 +483,7 @@ public final class PhotoCraftActivity extends NativeActivity {
                 enqueueError(id, kind, e.toString());
             } finally {
                 suggestedNames.remove(id);
+                saveExtensions.remove(id);
             }
             return;
         }
@@ -608,6 +702,7 @@ public final class PhotoCraftActivity extends NativeActivity {
         if (lower.endsWith(".png")) return "image/png";
         if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
         if (lower.endsWith(".webp")) return "image/webp";
+        if (lower.endsWith(".jxl")) return "image/jxl";
         if (lower.endsWith(".gif")) return "image/gif";
         if (lower.endsWith(".tif") || lower.endsWith(".tiff")) return "image/tiff";
         if (lower.endsWith(".bmp")) return "image/bmp";

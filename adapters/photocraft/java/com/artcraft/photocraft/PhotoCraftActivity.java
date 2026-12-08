@@ -430,23 +430,6 @@ public final class PhotoCraftActivity extends NativeActivity {
         return clean + "." + extension;
     }
 
-    /** Open a validated HTTPS/HTTP link from PhotoCraft's Help and Learn surfaces. */
-    public void pcOpenUrl(String address) {
-        runOnUiThread(() -> {
-            try {
-                Uri uri = Uri.parse(address);
-                String scheme = uri.getScheme();
-                if (uri.getHost() == null || !("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme))) {
-                    throw new IllegalArgumentException("Only web links can be opened");
-                }
-                startActivity(new Intent(Intent.ACTION_VIEW, uri));
-            } catch (Exception error) {
-                Log.w(TAG, "Could not open PhotoCraft link", error);
-                android.widget.Toast.makeText(this, "Could not open this link", android.widget.Toast.LENGTH_SHORT).show();
-            }
-        });
-    }
-
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);

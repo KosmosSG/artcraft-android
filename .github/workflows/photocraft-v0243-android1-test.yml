@@ -417,7 +417,7 @@ jobs:
           import sys,zipfile
           with zipfile.ZipFile(sys.argv[1]) as z:
               dex=b"".join(z.read(n) for n in z.namelist() if n.startswith("classes") and n.endswith(".dex"))
-              for marker in (b"pcMoveTaskToBackground", b"moveTaskToBack", b"registerOnBackInvokedCallback", b"PhotoCraft system Back: task backgrounded=", b"Save As format", b"pcOpenUrl", b"Photoshop Large Document PSB"):
+              for marker in (b"pcMoveTaskToBackground", b"moveTaskToBack", b"registerOnBackInvokedCallback", b"PhotoCraft system Back: task backgrounded=", b"Save As format", b"pcOpenExternalUrl", b"Photoshop Large Document PSB"):
                   assert marker in dex,marker
           print("PASS: packaged Back handling, Save As formats and native browser bridge verified")
           PY

@@ -204,18 +204,6 @@ impl AndroidFileBridge {
             .map_err(|e| e.to_string())
     }
 
-    fn open_url(&self, url: &str) -> Result<(), String> {
-        self.vm.attach_current_thread(|env| -> jni::errors::Result<()> {
-            let activity_raw = self.app.activity_as_ptr() as jni::sys::jobject;
-            // SAFETY: AndroidApp retains this global Activity reference for the activity lifetime.
-            let activity = unsafe { env.as_cast_raw::<JObject>(&activity_raw)? };
-            let url = env.new_string(url)?;
-            let url_obj = JObject::from(url);
-            env.call_method(&*activity, jni_str!("pcOpenUrl"), jni_sig!("(Ljava/lang/String;)V"),
-                &[JValue::Object(&url_obj)])?;
-            Ok(())
-        }).map_err(|e| e.to_string())
-    }
 }
 
 struct AndroidFiles {
@@ -481,7 +469,6 @@ fn write_mobile(bridge: &AndroidFileBridge, path: &str, bytes: &[u8]) -> Result<
 fn services(bridge: AndroidFileBridge, files: Arc<AndroidFiles>, settings_dir: PathBuf, inbox: Inbox) -> Services {
     let write_bridge = bridge.clone_for_services();
     let save_bridge = bridge.clone_for_services();
-    let browser_bridge = bridge.clone_for_services();
     let settings = craft::settings::SettingsStore::<photocraft_engine::prefs::SavedPrefs>::open_at(settings_dir);
     Services {
         // The app's file features use the shared host Files service. Its Android implementation
@@ -525,7 +512,6 @@ fn services(bridge: AndroidFileBridge, files: Arc<AndroidFiles>, settings_dir: P
         write: Some(Box::new(move |path: &str, bytes: &[u8]| {
             write_mobile(&write_bridge, path, bytes)
         })),
-        open_url: Some(Box::new(move |url: &str| browser_bridge.open_url(url))),
         ..Services::default()
     }
 }

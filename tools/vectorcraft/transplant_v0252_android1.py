@@ -352,6 +352,33 @@ def device_regressions(root):
         "WindowInsetsController.BEHAVIOR_DEFAULT")
     java = once(java, "View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY\n                            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE\n                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION\n                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN\n                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION\n                            | View.SYSTEM_UI_FLAG_FULLSCREEN",
         "View.SYSTEM_UI_FLAG_LAYOUT_STABLE\n                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN\n                            | View.SYSTEM_UI_FLAG_FULLSCREEN")
+    # Activity dispatch is a second passive observer when MagicOS delivers
+    # hover to the window rather than the SurfaceView listener.
+    java = once(java,
+        """        if ((action == android.view.MotionEvent.ACTION_BUTTON_PRESS
+                || action == android.view.MotionEvent.ACTION_BUTTON_RELEASE)
+                && vcStylusHoverActive()) {
+            vcObserveStylusHoverButton(motion);
+        }""",
+        """        if (motion.getPointerCount() > 0 &&
+                (motion.getToolType(0) == android.view.MotionEvent.TOOL_TYPE_STYLUS ||
+                 motion.getToolType(0) == android.view.MotionEvent.TOOL_TYPE_ERASER)) {
+            if (action == android.view.MotionEvent.ACTION_HOVER_ENTER ||
+                action == android.view.MotionEvent.ACTION_HOVER_MOVE) {
+                vcPenHoverVisible = true;
+                vcPenHoverAtMs = android.os.SystemClock.uptimeMillis();
+                vcObserveStylusHoverButton(motion);
+                vcWakeNativeLoop();
+            } else if (action == android.view.MotionEvent.ACTION_HOVER_EXIT) {
+                vcPenHoverVisible = false;
+                vcPenHoverButtonHeld = false;
+                vcWakeNativeLoop();
+            } else if ((action == android.view.MotionEvent.ACTION_BUTTON_PRESS ||
+                        action == android.view.MotionEvent.ACTION_BUTTON_RELEASE)
+                       && vcStylusHoverActive()) {
+                vcObserveStylusHoverButton(motion);
+            }
+        }""")
     activity.write_text(java)
 
     chrome = root / "source/vectorcraft/crates/ui-egui/src/chrome.rs"
@@ -387,7 +414,8 @@ def device_regressions(root):
     src = once(src, '            && !self.inner.session.tool_wants_text()\n            && !self.inner.android_dialog_open()',
         '            && !self.inner.android_dialog_open()')
     src = once(src, '        for code in android_activity::vc_stylus_native_take() {',
-        '''        let vc_motion_signal = winit::platform::android::vc_pen_motion_take();
+        '''        winit::platform::android::vc_pen_set_enabled(self.stylus_wheel.enabled);
+        let vc_motion_signal = winit::platform::android::vc_pen_motion_take();
         let mut vc_key_signal = false;
         for code in android_activity::vc_stylus_native_take() { 
             vc_key_signal = true;''')

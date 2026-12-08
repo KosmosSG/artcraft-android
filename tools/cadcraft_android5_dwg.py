@@ -62,7 +62,7 @@ cadcraft-io = { path = "../../crates/io" }
         try {
             if (!worker.isFile() || worker.length() == 0) {
                 try (InputStream in = getAssets().open("cadcraft-dwg-worker");
-                     OutputStream out = new FileOutputStream(worker, false)) {
+                     FileOutputStream out = new FileOutputStream(worker, false)) {
                     byte[] buffer = new byte[64 * 1024];
                     int count;
                     while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);

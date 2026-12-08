@@ -3,7 +3,8 @@
 
 Apply to the disposable generated Activity template after all existing overlays.
 Native dialogs and IME retain system priority; physical Escape and editor
-shortcuts are unaffected. No swipe recognizer or background service is added.
+shortcuts are unaffected. NativeActivity AInputQueue Back is intercepted before winit maps it to BrowserBack.
+No swipe recognizer or background service is added.
 """
 from pathlib import Path
 import sys
@@ -12,7 +13,8 @@ METHODS = r'''
     // Android system Back (both edge gestures) is task minimisation, not Quit.
     private Runnable ecUnregisterBack;
     private void ecBackgroundTask() {
-        if (isFinishing() || isDestroyed()) return;
+        if (isFinishing() || isDestroyed() || !hasWindowFocus()) return;
+        Log.i(TAG, "EffectCraft system Back received");
         // Normally the IME handles Back first. Retain keyboard dismissal if
         // a device dispatches Back directly to the Activity while it is visible.
         if (Build.VERSION.SDK_INT >= 30) {
@@ -29,6 +31,13 @@ METHODS = r'''
         if (!moveTaskToBack(true)) {
             Log.w(TAG, "Back: task could not move to background; editor kept open");
         }
+    }
+
+    // NativeActivity's NDK queue can bypass Java dispatchKeyEvent entirely.
+    // Post asynchronously so the native input event is acknowledged before
+    // Android delivers the lifecycle pause; never wait on the main thread.
+    public void ecNativeBackToBackground() {
+        runOnUiThread(this::ecBackgroundTask);
     }
 
     // Legacy system Back and devices that opt out of predictive Back.
@@ -81,10 +90,83 @@ def rewrite(source):
         raise RuntimeError("STOP: expected Activity class closing brace")
     return source.rstrip()[:-1] + METHODS + "\n}\n"
 
+# Existing stylus overlay supplies the raw key code/action/repeat variables.
+# Android KEYCODE_BACK=4, ACTION_UP=1, FLAG_CANCELED=0x20 and
+# FLAG_CANCELED_LONG_PRESS=0x100. Do not touch Escape or real browser keys.
+NATIVE_ANCHOR = "                    if crate::ec_stylus_native_capture(id, code, action, repeat) {"
+NATIVE_INSERT = r'''                    if code == 4 {
+                        let flags = unsafe { ndk_sys::AKeyEvent_getFlags(raw) } as u32;
+                        if action == 1 && repeat == 0 && (flags & (0x20 | 0x100)) == 0 {
+                            crate::EC_NATIVE_BACK_PENDING.store(true, std::sync::atomic::Ordering::Release);
+                        }
+                        queue.finish_event(ndk_event, true);
+                        return true;
+                    }
+'''
+LIB_INSERT = r'''
+// EffectCraft-only system Back bridge, after pre-dispatch to the IME.
+#[cfg(feature = "native-activity")]
+pub(crate) static EC_NATIVE_BACK_PENDING: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(feature = "native-activity")]
+impl AndroidApp {
+    pub fn ec_drain_native_back_to_background(&self) {
+        if !EC_NATIVE_BACK_PENDING.swap(false, std::sync::atomic::Ordering::AcqRel) {
+            return;
+        }
+        let vm = unsafe { JavaVM::from_raw(self.vm_as_ptr().cast()) };
+        let result = vm.attach_current_thread(|env| -> jni::errors::Result<()> {
+            let raw = self.activity_as_ptr() as jni::sys::jobject;
+            let activity = unsafe { env.as_cast_raw::<jni::objects::JObject>(&raw)? };
+            env.call_method(&*activity, jni::jni_str!("ecNativeBackToBackground"),
+                jni::jni_sig!("()V"), &[])?;
+            Ok(())
+        });
+        if let Err(err) = result {
+            log::error!("EffectCraft native Back bridge failed: {err:?}");
+        }
+    }
+}
+'''
+WINIT_ANCHOR = '''            Err(err) => {
+                tracing::warn!("Failed to get input events iterator: {err:?}");
+            },
+        }'''
+WINIT_INSERT = '''
+        // The native queue consumes Back before generic editor key mapping.
+        // Drain only after the iterator has acknowledged the input event.
+        android_app.ec_drain_native_back_to_background();
+'''
+
+def rewrite_native_queue(source):
+    if "EC_NATIVE_BACK_PENDING" in source:
+        raise RuntimeError("STOP: native Back already patched")
+    return once(source, NATIVE_ANCHOR, NATIVE_INSERT + NATIVE_ANCHOR)
+
+def rewrite_winit(source):
+    if "ec_drain_native_back_to_background" in source:
+        raise RuntimeError("STOP: winit Back bridge already patched")
+    return once(source, WINIT_ANCHOR, WINIT_ANCHOR + WINIT_INSERT)
+
 def apply(root):
-    activity=Path(root)/"templates/android/SafActivity.java"
-    activity.write_text(rewrite(activity.read_text(encoding="utf-8")),encoding="utf-8")
-    print("PASS: API 33+ Back callback, legacy Back fallback and native key isolation; no finish or task removal")
+    root=Path(root)
+    activity=root/"templates/android/SafActivity.java"
+    queue=root/"vendor/android-activity/src/native_activity/mod.rs"
+    lib=root/"vendor/android-activity/src/lib.rs"
+    winit=root/"vendor/winit/src/platform_impl/android/mod.rs"
+    lib_source=lib.read_text(encoding="utf-8")
+    if "EC_NATIVE_BACK_PENDING" in lib_source:
+        raise RuntimeError("STOP: native Back bridge already exists")
+    updates={
+        activity: rewrite(activity.read_text(encoding="utf-8")),
+        queue: rewrite_native_queue(queue.read_text(encoding="utf-8")),
+        lib: lib_source + "\n" + LIB_INSERT,
+        winit: rewrite_winit(winit.read_text(encoding="utf-8")),
+    }
+    for path, content in updates.items():
+        path.write_text(content,encoding="utf-8")
+    print("PASS: system Back intercepted in Java and native AInputQueue; acknowledged before asynchronous task minimisation; Escape, pen and touch unchanged")
 
 if __name__ == "__main__":
     apply(sys.argv[1])

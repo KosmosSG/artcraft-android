@@ -1,6 +1,6 @@
 """Static tests for the generated Activity's Back-only lifecycle change."""
 import unittest
-from patch_back_minimize import rewrite
+from patch_back_minimize import rewrite, rewrite_native_queue, rewrite_winit, NATIVE_ANCHOR, WINIT_ANCHOR, LIB_INSERT
 
 FIXTURE = """public final class __CLASS__ extends NativeActivity {
     protected void onCreate(Bundle savedInstanceState) {
@@ -37,3 +37,23 @@ class BackMinimizeTests(unittest.TestCase):
     def test_fail_closed_on_missing_lifecycle(self):
         with self.assertRaisesRegex(RuntimeError,"anchor drift"):
             rewrite(FIXTURE.replace("super.onCreate(savedInstanceState);","other();"))
+
+    def test_native_queue_intercepts_only_system_back(self):
+        result=rewrite_native_queue(NATIVE_ANCHOR)
+        self.assertIn("if code == 4",result)
+        self.assertIn("action == 1 && repeat == 0",result)
+        self.assertIn("(flags & (0x20 | 0x100)) == 0",result)
+        self.assertIn("queue.finish_event(ndk_event, true);",result)
+        self.assertLess(result.index("if code == 4"),result.index(NATIVE_ANCHOR))
+        self.assertIn("ec_stylus_native_capture",result)
+    def test_native_bridge_drains_after_queue_and_posts_to_ui(self):
+        result=rewrite_winit(WINIT_ANCHOR)
+        self.assertTrue(result.startswith(WINIT_ANCHOR))
+        self.assertIn("android_app.ec_drain_native_back_to_background();",result)
+        self.assertIn("EC_NATIVE_BACK_PENDING.swap(false",LIB_INSERT)
+        self.assertIn("ecNativeBackToBackground",LIB_INSERT)
+        self.assertIn("runOnUiThread(this::ecBackgroundTask)",rewrite(FIXTURE))
+    def test_native_anchor_drift_rejected(self):
+        for transform in (rewrite_native_queue,rewrite_winit):
+            with self.assertRaises(RuntimeError):
+                transform("unexpected source")

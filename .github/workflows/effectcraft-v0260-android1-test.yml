@@ -318,7 +318,9 @@ jobs:
           apk=Path("candidate/EffectCraft-v0.26.0-android.6-ARM64-TEST.apk")
           with zipfile.ZipFile(apk) as z:
               dex=b"".join(z.read(n) for n in z.namelist() if n.endswith(".dex"))
-          for marker in (b"moveTaskToBack", b"registerOnBackInvokedCallback", b"unregisterOnBackInvokedCallback", b"ecBackgroundTask"):
+              native=b"".join(z.read(n) for n in z.namelist() if n.startswith("lib/arm64-v8a/") and n.endswith(".so"))
+          assert b"ecNativeBackToBackground" in native, "native Back JNI bridge missing"
+          for marker in (b"moveTaskToBack", b"registerOnBackInvokedCallback", b"unregisterOnBackInvokedCallback", b"ecBackgroundTask", b"ecNativeBackToBackground"):
               assert marker in dex, ("missing compiled back gesture marker", marker)
           print("PASS: compiled Android back-to-background bridge present")
           PY

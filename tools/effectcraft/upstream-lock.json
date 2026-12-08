@@ -25,7 +25,8 @@
     "top-left Ec icon mismatch",
     "mixed dark/light panel chrome",
     "intermittent stylus hover stutter",
-    "Android.2 overall looks great; Google Play Protect harmful app blocked during installation"
+    "Android.2 overall looks great; Google Play Protect harmful app blocked during installation",
+    "Build #10 owner: all OK except both screen-edge Back gestures do not minimise; screenshot shows view.3d.last toast."
   ],
   "updater_policy": "release metadata and explicit HTTPS browser handoff; no in-app APK downloader or installer",
   "play_protect_status": "Android.2 blocked; classification and appeal pending; no production release authorized",
@@ -33,7 +34,7 @@
   "previous_published_bytes": 36087718,
   "owner_material_growth_approval": true,
   "golden_gate": "mandatory all-ten assessment; no release or test handoff on unresolved blocking findings",
-  "back_gesture": "Android system Back moves task to background; preserve normal IME dismissal, keyboard Escape/close shortcuts, and native Activity lifecycle; device verification pending",
+  "back_gesture": "Build #10 device feedback: both edge gestures fail and screenshot shows view.3d.last unavailable. NativeActivity AInputQueue KEYCODE_BACK bypasses Java dispatch, so intercept raw system Back before winit conversion; finish events, drain atomic pending and post to Java UI thread. Preserve IME and all shortcuts; device verification required.",
   "prior_audit_status": "Build 9: ARM64 compilation passed; 84 tests passed, 4 skipped; RustSec reported zero vulnerabilities; APK size exception explicitly approved by owner; revalidate all checks in next run.",
   "security_dependency_pins": {
     "serde_json": "1.0.157",

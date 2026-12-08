@@ -15,7 +15,7 @@ jobs:
   compile-preflight:
     if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/artcraft-launcher-workspace-20261208'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,6 +31,10 @@ jobs:
         run: |
           set -euo pipefail
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+      - name: Verify pinned publisher certificates from official stable releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/launcher_verify_publisher_baselines.py
       - name: Build and run native unit tests
         run: |
           set -euo pipefail

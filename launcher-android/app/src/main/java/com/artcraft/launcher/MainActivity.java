@@ -131,6 +131,10 @@ public final class MainActivity extends Activity {
         super.onPause();
     }
 
+    @Override public void onBackPressed() {
+        moveTaskToBack(true);
+    }
+
     @Override protected void onDestroy() {
         if(receiverRegistered) unregisterReceiver(downloadReceiver);
         ui.removeCallbacks(progressPoll);
@@ -975,7 +979,7 @@ public final class MainActivity extends Activity {
 
     private void startDownload(CatalogClient.App app,CatalogClient.Release release) {
         if(downloadBusy()) {notice("Another download is active.");return;}
-        if(app.community || (installed(app.packageName)==null && TrustedSigners.forPackage(app.packageName)==null)) {
+        if(app.community || (installed(app.packageName)==null && TrustedSigners.forPackage(this,app.packageName)==null)) {
             notice("Fresh install blocked: publisher certificate is not yet independently verified.");
             return;
         }
@@ -1007,8 +1011,7 @@ public final class MainActivity extends Activity {
             File directory=getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
             if(directory==null) throw new IllegalStateException("Storage unavailable");
             if(!sha.equals(release.digest) || !sha.matches("[0-9a-f]{64}")) throw new IllegalStateException("Invalid checksum");
-            if(directory.getUsableSpace()<release.size || getFilesDir().getUsableSpace()<release.size ||
-                (directory.getCanonicalPath().equals(getFilesDir().getCanonicalPath()) && directory.getUsableSpace()<release.size*2))
+            if(directory.getUsableSpace()<release.size || getFilesDir().getUsableSpace()<release.size*2)
                 throw new IllegalStateException("Insufficient download or verification storage");
             String filename="ArtCraft-"+appKey+"-"+release.version+"-"+sha.toLowerCase(Locale.ROOT)+".apk";
             File local=new File(directory,filename);
@@ -1019,16 +1022,18 @@ public final class MainActivity extends Activity {
             request.setAllowedOverMetered(true);
             request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
             request.setDestinationInExternalFilesDir(this,Environment.DIRECTORY_DOWNLOADS,filename);
+            java.util.ArrayList<DownloadQueue.Entry> remaining=new java.util.ArrayList<>(queued);
+            remaining.removeIf(e->e.key.equals(appKey) && e.tag.equals(release.tag) && e.digest.equals(sha));
             long id=downloads.enqueue(request);
-            if(!settings.edit().putLong("download_id",id).putString("download_file",filename)
+            if(!settings.edit().putString("download_queue",DownloadQueue.encode(remaining))
+                .putLong("download_id",id).putString("download_file",filename)
                 .putString("download_sha",sha).putString("download_package",packageName)
                 .putString("download_version",release.version).putLong("download_size",release.size)
                 .putBoolean("download_preview",release.preview).commit()) {
                 downloads.remove(id);
                 throw new IllegalStateException("Unable to persist download record");
             }
-            queued.removeIf(e->e.key.equals(appKey) && e.tag.equals(release.tag));
-            persistQueue();
+            queued.clear();queued.addAll(remaining);
             notice("Downloading "+appName+" inside ArtCraft Launcher…");
             updateDownloadProgress();
             ui.removeCallbacks(progressPoll);
@@ -1221,7 +1226,7 @@ public final class MainActivity extends Activity {
             throw new IllegalStateException("APK versionName does not match GitHub release tag");
         Set<String> apkCerts=signingDigests(apk);
         if(apkCerts.isEmpty()) throw new IllegalStateException("Cannot verify APK signer");
-        String trusted=TrustedSigners.forPackage(expectedPackage);
+        String trusted=TrustedSigners.forPackage(this,expectedPackage);
         if(trusted!=null && (apkCerts.size()!=1 || !apkCerts.contains(trusted)))
             throw new IllegalStateException("APK does not match the recorded permanent publisher certificate");
         PackageInfo prior=installed(expectedPackage);
@@ -1308,7 +1313,7 @@ public final class MainActivity extends Activity {
         if(!folder.isDirectory() && !folder.mkdirs())throw new IllegalStateException("Private storage unavailable");
         if(folder.getUsableSpace()<source.length())throw new IllegalStateException("Insufficient storage for verified APK");
         File target=new File(folder,source.getName());
-        File temp=File.createTempFile("pending-",".tmp",folder);
+        File temp=File.createTempFile("pending-",".apk",folder);
         try {
             try(FileInputStream in=new FileInputStream(source);
                 java.io.FileOutputStream out=new java.io.FileOutputStream(temp)) {
@@ -1347,9 +1352,10 @@ public final class MainActivity extends Activity {
         return preparingDownload || checkingDownload || readyInstall!=null || settings.getLong("download_id",-1L)>0;
     }
 
-    private void persistQueue() {
-        if(!settings.edit().putString("download_queue",DownloadQueue.encode(queued)).commit())
-            notice("Unable to save the queue. Do not close the launcher until storage is available.");
+    private boolean persistQueue() {
+        if(settings.edit().putString("download_queue",DownloadQueue.encode(queued)).commit())return true;
+        notice("Unable to save the queue. Retry after storage is available.");
+        return false;
     }
 
     private CatalogClient.App appForKey(String key) {
@@ -1370,7 +1376,7 @@ public final class MainActivity extends Activity {
             PackageInfo prior=installed(app.packageName);
             if(release==null || (!settings.getBoolean("preview",true) && release.preview))continue;
             if(updates ? prior==null || ReleaseRules.compareVersions(release.version,prior.versionName)<=0
-                       : prior!=null || TrustedSigners.forPackage(app.packageName)==null)continue;
+                       : prior!=null || TrustedSigners.forPackage(this,app.packageName)==null)continue;
             apps.add(app);releases.add(release);labels.add(app.name+"  v"+release.version+(release.preview?" · Preview":""));
         }
         if(apps.isEmpty()) {notice("No eligible "+(updates?"updates":"verified fresh installs")+" in the selected channel.");return;}
@@ -1386,8 +1392,7 @@ public final class MainActivity extends Activity {
                     if(queued.stream().noneMatch(e->e.key.equals(app.key)))
                         queued.add(new DownloadQueue.Entry(app.key,release.tag,release.preview,release.digest,release.size));
                 }
-                persistQueue();updateDownloadProgress();
-                if(!downloadBusy())startNext();
+                if(persistQueue()){updateDownloadProgress();if(!downloadBusy())startNext();}
             }).show();
     }
 

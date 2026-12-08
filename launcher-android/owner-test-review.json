@@ -3,15 +3,16 @@
   "baseline": "artcraft-launcher-v0.1.0-android.10",
   "baseline_source": "6adc2d9168338c3d879ecee422cd79bebe41bf01",
   "native_review_source": "ed9170352e96d1222128bbdfd50e836657a4572f",
-  "reviewed_parent": "31110876d07431824669b639c902dd206ec9b59a",
-  "review_method": "AI-assisted line-by-line review of native MainActivity, CatalogClient, ReleaseRules, DownloadQueue, TrustedSigners, ApkProvider, manifest, Gradle, baseline native sources and certificate-verification script; repeated unit tests and Android lint in CI. Not independent human or device review.",
+  "reviewed_parent": "e1624d5b2a2fcef6478e50f12de6f3eea659d94c",
+  "review_method": "AI-assisted line-by-line review of native MainActivity, CatalogClient, ReleaseRules, DownloadQueue, TrustedSigners, ApkProvider, manifest, Gradle, baseline native sources and certificate-verification script; repeated unit tests and Android lint in CI. Not independent human or device review. Follow-up review of receiver removal, lifecycle polling, manifest normalization and lint diagnostics after run 48017751106.",
   "addressed_findings": [
     "Reconciled separate native production lineage; experimental unrelated Rust launcher changes reverted.",
     "Exact tag, release channel, uploaded ARM64 asset name, published digest and byte count; checksum file must agree with asset digest. Replaced assets and duplicate selections rejected.",
     "Queue snapshots exact selected release metadata; shared preferences persist queue and active record in one transition; DownloadManager owns interrupted transfers. No unattended installer on resume.",
     "Signer continuity and strictly increasing installed versionCode; generated additional trust pins from exact historical published APK pairs; no automatic uninstall or signing.",
     "Verified APK rehashed in private staging file; provider grants only the authorized read-only file. Background progress callbacks stopped on pause; no installer launch while backgrounded.",
-    "Bounded network text and page scan, one active download, one worker, 13 queue entries, storage reservation, and R8 optimization. Community apps remain discovery-only."
+    "Bounded network text and page scan, one active download, one worker, 13 queue entries, storage reservation, and R8 optimization. Community apps remain discovery-only.",
+    "Removed unnecessary broadcast receiver and its legacy unflagged registration; system DownloadManager queried on resume and foreground progress poll. Corrected literal escaped newlines in package visibility manifest, preserving all package queries. Full Android lint report retained and printed even on failure, with nonzero exit preserved."
   ],
   "scope_limitations": [
     "Native Android launcher restoration, not a merge of the unrelated Rust upstream launcher v0.20.7.",

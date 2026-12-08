@@ -4,10 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.app.Dialog;
-import android.content.BroadcastReceiver;
-import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -70,7 +67,7 @@ public final class MainActivity extends Activity {
     private ProgressBar downloadProgress;
     private LinearLayout downloadPanel;
     private ScrollView scroller;
-    private boolean dark,checking,checkingDownload,checkingLauncher,receiverRegistered,catalogLoaded;
+    private boolean dark,checking,checkingDownload,checkingLauncher,catalogLoaded;
     private final Set<String> activeAppLookups=new HashSet<>();
     private boolean preparingDownload, foregroundActive;
     private File readyInstall;
@@ -78,6 +75,7 @@ public final class MainActivity extends Activity {
     /** UI-only poll while a system DownloadManager transfer is active. */
     private final Runnable progressPoll=new Runnable() {
         @Override public void run() {
+            if(!foregroundActive || isDestroyed())return;
             updateDownloadProgress();
             if(foregroundActive && settings!=null && readyInstall==null && (settings.getLong("download_id",-1L)>0 || checkingDownload))
                 ui.postDelayed(this,750);
@@ -85,17 +83,6 @@ public final class MainActivity extends Activity {
     };
 
     private int bg,surface,border,foreground,muted,accent,buttonFill,buttonOutline;
-    private final BroadcastReceiver downloadReceiver=new BroadcastReceiver() {
-        @Override public void onReceive(Context context,Intent intent) {
-            if(!DownloadManager.ACTION_DOWNLOAD_COMPLETE.equals(intent.getAction())) return;
-            long completed=intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID,-1);
-            if(foregroundActive && completed==settings.getLong("download_id",-2)) {
-                inspectDownload();
-                updateDownloadProgress();
-            }
-        }
-    };
-
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         settings=getSharedPreferences("launcher",MODE_PRIVATE);
@@ -106,10 +93,9 @@ public final class MainActivity extends Activity {
         initPalette();
         buildLayout();
         playLauncherEntrance();
-        IntentFilter filter=new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
-        if(Build.VERSION.SDK_INT>=33) registerReceiver(downloadReceiver,filter,Context.RECEIVER_EXPORTED);
-        else registerReceiver(downloadReceiver,filter);
-        receiverRegistered=true;
+        // DownloadManager owns transfers across process death. Completion is read from
+        // its query on resume and during the existing foreground-only progress poll;
+        // no exported receiver or untrusted completion broadcast is necessary.
         if(settings.getBoolean("startup_check",false)) refreshCatalog();
         if(settings.getBoolean("launcher_startup_check",false)) checkLauncherUpdate(true);
     }
@@ -120,7 +106,8 @@ public final class MainActivity extends Activity {
         reconcileInstalledDownload();
         if(root!=null) {
             updateCards(); inspectDownload(); updateDownloadProgress();
-            ui.removeCallbacks(progressPoll); ui.postDelayed(progressPoll,750);
+            ui.removeCallbacks(progressPoll);
+            if(settings.getLong("download_id",-1L)>0 && readyInstall==null)ui.postDelayed(progressPoll,750);
         }
         // A permission change or activity recreation never launches an installer automatically.
     }
@@ -136,7 +123,6 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
-        if(receiverRegistered) unregisterReceiver(downloadReceiver);
         ui.removeCallbacks(progressPoll);
         worker.shutdownNow();
         super.onDestroy();

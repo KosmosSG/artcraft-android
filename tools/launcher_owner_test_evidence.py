@@ -84,6 +84,8 @@ main=(src/"MainActivity.java").read_text()
 catalog=(src/"CatalogClient.java").read_text()
 queue=(src/"DownloadQueue.java").read_text()
 require("ACTION_DELETE" not in main and "ACTION_UNINSTALL_PACKAGE" not in main,"uninstall path introduced")
+require("registerReceiver(" not in main and "ACTION_DOWNLOAD_COMPLETE" not in main,"download receiver reintroduced")
+require(not any((node.text or "").strip() or (node.tail or "").strip() for node in manifest.iter()),"unexpected literal text in manifest")
 for marker in ['#000000','#30363B','#087F75','"Update All"','"Install All"','moveTaskToBack(true)','foregroundActive=false','ui.removeCallbacks(progressPoll)','stageVerifiedApk','download_preview']:
     require(marker in main,"required native behavior missing: "+marker)
 require("MAX=13" in queue and "MAX_APK_BYTES" in catalog,"resource bounds missing")

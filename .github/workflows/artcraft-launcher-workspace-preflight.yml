@@ -48,9 +48,16 @@ jobs:
           ARTCRAFT_OPTIMIZED_TEST: '1'
         run: |
           set -euo pipefail
-          gradle -p launcher-android --no-daemon clean testDebugUnitTest assembleDebug lintDebug 2>&1 | tee preflight/optimized.log
-          cp -r launcher-android/app/build/test-results/testDebugUnitTest preflight/optimized-tests
-          cp launcher-android/app/build/reports/lint-results-debug.xml preflight/lint-results-debug.xml
+          status=0
+          gradle -p launcher-android --no-daemon clean testDebugUnitTest assembleDebug lintDebug 2>&1 | tee preflight/optimized.log || status=$?
+          if [ -d launcher-android/app/build/test-results/testDebugUnitTest ]; then
+            cp -r launcher-android/app/build/test-results/testDebugUnitTest preflight/optimized-tests
+          fi
+          for report in launcher-android/app/build/reports/lint-results-debug.* launcher-android/app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt; do
+            if [ -f "$report" ]; then cp "$report" preflight/; fi
+          done
+          if [ -f preflight/lint-results-debug.txt ]; then cat preflight/lint-results-debug.txt; fi
+          exit "$status"
       - name: Verify isolated package, signature, size and approved stable baseline
         env:
           GH_TOKEN: ${{ github.token }}

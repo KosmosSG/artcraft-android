@@ -934,7 +934,7 @@ jobs:
           source = shell.read_text()
           anchor = 'rm -rf "$ANDROID_DIR/jniLibs"'
           assert source.count(anchor) == 1
-          source = source.replace(anchor, 'bash "$GITHUB_WORKSPACE/patches/wordcraft/audit-android-lock.sh" || fail "WordCraft generated lock audit failed"\n' + anchor)
+          source = source.replace(anchor, 'bash "$GITHUB_WORKSPACE/patches/wordcraft/audit-android-lock.sh" || fail "WordCraft generated lock audit failed"\n: "${WORDCRAFT_REGRESSION_HEAD:?Matching regression suite must pass before ARM64 compilation}"\n' + anchor)
           command = 'build --release 2>&1 | tee "$ROOT/$LOG"'
           assert source.count(command) == 1
           shell.write_text(source.replace(command, 'build --release --locked 2>&1 | tee "$ROOT/$LOG"'))

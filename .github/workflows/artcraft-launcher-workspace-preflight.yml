@@ -1,0 +1,86 @@
+name: ArtCraft Launcher workspace native compile and preflight (NO HANDOFF)
+on:
+  push:
+    branches: [integration/artcraft-launcher-workspace-20261208]
+    paths:
+      - 'launcher-android/**'
+      - '.github/workflows/artcraft-launcher-workspace-preflight.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: launcher-workspace-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compile-preflight:
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/artcraft-launcher-workspace-20261208'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Install Android SDK
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+      - name: Build and run native unit tests
+        run: |
+          set -euo pipefail
+          mkdir -p preflight
+          gradle -p launcher-android --no-daemon testDebugUnitTest assembleDebug 2>&1 | tee preflight/unoptimized.log
+          cp launcher-android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/unoptimized.apk"
+      - name: Optimized disposable build and repeat tests
+        env:
+          ARTCRAFT_OPTIMIZED_TEST: '1'
+        run: |
+          set -euo pipefail
+          gradle -p launcher-android --no-daemon clean testDebugUnitTest assembleDebug 2>&1 | tee preflight/optimized.log
+      - name: Verify isolated package, signature, size and approved stable baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          apk=launcher-android/app/build/outputs/apk/debug/app-debug.apk
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" verify --verbose --print-certs "$apk" > preflight/candidate-certificate.txt
+          "$tools/aapt" dump badging "$apk" > preflight/candidate-badging.txt
+          grep -F "package: name='com.artcraft.launcher.test' versionCode='14' versionName='0.1.0-android.14'" preflight/candidate-badging.txt
+          unzip -tq "$apk"
+          # Native Android Java-only launcher has no architecture-specific binaries.
+          if unzip -Z1 "$apk" | grep -q '^lib/'; then echo 'Unexpected native library; assess ABI'; exit 1; fi
+          gh release download artcraft-launcher-v0.1.0-android.10 -R "$GITHUB_REPOSITORY" -p ArtCraft-Launcher-v0.1.0-android.10-arm64-v8a.apk -D "$RUNNER_TEMP/prior"
+          prior="$RUNNER_TEMP/prior/ArtCraft-Launcher-v0.1.0-android.10-arm64-v8a.apk"
+          echo "eaf08f2ba88f2a86a6cc6b0ab772653c6ce2db16bab0053eb0f05bbc9c68e33d  $prior" | sha256sum --check
+          "$tools/apksigner" verify --verbose --print-certs "$prior" > preflight/baseline-certificate.txt
+          "$tools/aapt" dump badging "$prior" > preflight/baseline-badging.txt
+          python3 - "$apk" "$prior" "$RUNNER_TEMP/unoptimized.apk" <<'PY'
+          import hashlib, json, os, pathlib, sys, zipfile
+          apk, prior, reference = map(pathlib.Path, sys.argv[1:])
+          result = {"source_commit":os.environ["GITHUB_SHA"],"candidate_bytes":apk.stat().st_size,
+                    "unoptimized_bytes":reference.stat().st_size,"published_baseline_bytes":prior.stat().st_size,
+                    "candidate_sha256":hashlib.sha256(apk.read_bytes()).hexdigest(),
+                    "handoff_authorized":False,"golden_pretest_status":"pending full review and validation"}
+          with zipfile.ZipFile(apk) as z:
+              result["largest_entries"] = [{"name":i.filename,"bytes":i.compress_size} for i in sorted(z.infolist(),key=lambda i:i.compress_size,reverse=True)[:15]]
+          pathlib.Path("preflight/build-measurements.json").write_text(json.dumps(result,indent=2))
+          print(json.dumps(result,indent=2))
+          PY
+          # No release operation, no permanent signing and no APK handoff in this workflow.
+      - name: Upload compile and measurement evidence only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: launcher-workspace-preflight-evidence
+          path: |
+            preflight/
+            launcher-android/app/build/test-results/testDebugUnitTest/
+          if-no-files-found: warn
+          retention-days: 14

@@ -73,14 +73,14 @@ public final class MainActivity extends Activity {
     private ScrollView scroller;
     private boolean dark,checking,checkingDownload,checkingLauncher,receiverRegistered,catalogLoaded;
     private final Set<String> activeAppLookups=new HashSet<>();
-    private boolean preparingDownload;
+    private boolean preparingDownload, foregroundActive;
     private File readyInstall;
     private String readyPackage;
     /** UI-only poll while a system DownloadManager transfer is active. */
     private final Runnable progressPoll=new Runnable() {
         @Override public void run() {
             updateDownloadProgress();
-            if(settings!=null && (settings.getLong("download_id",-1L)>0 || checkingDownload))
+            if(foregroundActive && settings!=null && readyInstall==null && (settings.getLong("download_id",-1L)>0 || checkingDownload))
                 ui.postDelayed(this,750);
         }
     };
@@ -90,7 +90,7 @@ public final class MainActivity extends Activity {
         @Override public void onReceive(Context context,Intent intent) {
             if(!DownloadManager.ACTION_DOWNLOAD_COMPLETE.equals(intent.getAction())) return;
             long completed=intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID,-1);
-            if(completed==settings.getLong("download_id",-2)) {
+            if(foregroundActive && completed==settings.getLong("download_id",-2)) {
                 inspectDownload();
                 updateDownloadProgress();
             }
@@ -117,13 +117,19 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        foregroundActive=true;
+        reconcileInstalledDownload();
         if(root!=null) {
             updateCards(); inspectDownload(); updateDownloadProgress();
             ui.removeCallbacks(progressPoll); ui.postDelayed(progressPoll,750);
         }
         // A permission change or activity recreation never launches an installer automatically.
-        // Completion is detected from the real installed version, not the installer launch.
-        reconcileInstalledDownload();
+    }
+
+    @Override protected void onPause() {
+        foregroundActive=false;
+        ui.removeCallbacks(progressPoll);
+        super.onPause();
     }
 
     @Override protected void onDestroy() {
@@ -962,6 +968,10 @@ public final class MainActivity extends Activity {
 
     private void startDownload(CatalogClient.App app,CatalogClient.Release release) {
         if(downloadBusy()) {notice("Another download is active.");return;}
+        if(app.community || (installed(app.packageName)==null && TrustedSigners.forPackage(app.packageName)==null)) {
+            notice("Fresh install blocked: publisher certificate is not yet independently verified.");
+            return;
+        }
         preparingDownload=true;
         notice("Verifying published checksum for "+app.name+"…");
         worker.execute(()->{
@@ -980,7 +990,8 @@ public final class MainActivity extends Activity {
 
     private void enqueueDownload(String appName,String packageName,String appKey,
                                  CatalogClient.Release release,String sha) {
-        if(downloadBusy()) {notice("Another download is in progress");return;}
+        if(isDestroyed() || downloadBusy()) {notice("Another download is in progress");return;}
+        if(release.preview && !settings.getBoolean("preview",true)) {notice("Preview channel is disabled.");return;}
         try {
             if(!release.apkUrl.equals(CatalogClient.DOWNLOAD_PREFIX+release.tag+"/"+release.filename))
                 throw new IllegalStateException("Unexpected GitHub asset URL");
@@ -1013,17 +1024,18 @@ public final class MainActivity extends Activity {
     }
 
     private void inspectDownload() {
-        if(checkingDownload || readyInstall!=null || downloads==null || settings==null)return;
+        if(isDestroyed() || checkingDownload || readyInstall!=null || downloads==null || settings==null)return;
         long id=settings.getLong("download_id",-1);
         if(id<=0)return;
         int status;
         try(Cursor c=downloads.query(new DownloadManager.Query().setFilterById(id))) {
             if(c==null || !c.moveToFirst()) {
-                clearPending();updateDownloadProgress();notice("Download record expired. Retry from the queue.");return;
+                clearPending();updateDownloadProgress();notice("Download record expired. Select the app to retry.");return;
             }
             status=c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
         } catch(Exception e) {return;}
         if(status==DownloadManager.STATUS_FAILED) {
+            try {downloads.remove(id);} catch(Exception ignored) {}
             clearPending();updateDownloadProgress();
             notice("APK download failed; please try again");return;
         }
@@ -1094,6 +1106,11 @@ public final class MainActivity extends Activity {
                 setDownloadButton("Install",()->{
                     if(readyInstall!=null)offerInstaller(readyInstall,readyPackage);
                 });
+            } else if(preparingDownload) {
+                downloadPanel.setVisibility(View.VISIBLE);
+                downloadTitle.setText("Preparing download");
+                downloadInfo.setText("Checking selected release and checksum…");
+                downloadProgress.setIndeterminate(true);downloadButton.setVisibility(View.GONE);
             } else if(!queued.isEmpty()) {
                 downloadPanel.setVisibility(View.VISIBLE);
                 downloadTitle.setText("Download queue");
@@ -1127,6 +1144,7 @@ public final class MainActivity extends Activity {
                 return;
             }
             if(status==DownloadManager.STATUS_FAILED) {
+                try {downloads.remove(id);} catch(Exception ignored) {}
                 clearPending();downloadPanel.setVisibility(View.GONE);
                 notice("Download failed. Please try again.");return;
             }
@@ -1155,7 +1173,9 @@ public final class MainActivity extends Activity {
     private void cancelDownload() {
         long id=settings.getLong("download_id",-1L);
         if(id<=0)return;
+        if(checkingDownload) {notice("Verification is in progress. Cancel after it completes.");return;}
         try { downloads.remove(id); } catch(Exception ignored) {}
+        deleteStagedApk();
         readyInstall=null;readyPackage=null;
         clearPending();
         ui.removeCallbacks(progressPoll);
@@ -1164,7 +1184,7 @@ public final class MainActivity extends Activity {
     }
 
     private void clearPending() {
-        settings.edit().remove("download_id").remove("download_file").remove("download_sha")
+        settings.edit().remove("download_id").remove("download_file").remove("download_sha").remove("install_staged")
             .remove("download_package").remove("download_version").commit();
     }
 
@@ -1242,19 +1262,55 @@ public final class MainActivity extends Activity {
                     final String version=settings.getString("download_version","");
                     worker.execute(()->{
                         try {
-                            if(!sha256(file).equalsIgnoreCase(digest))throw new IllegalStateException("APK changed after verification");
-                            checkApkIdentity(file,pkg,version);
+                            // The installer receives a private immutable copy, not external storage.
+                            File staged=stageVerifiedApk(file,pkg,version,digest);
                             ui.post(()->{
                                 checkingDownload=false;updateDownloadProgress();
-                                if(!isDestroyed() && settings.getLong("download_id",-1L)==expectedId)
-                                    openInstaller(file,pkg);
+                                if(!isDestroyed() && foregroundActive && settings.getLong("download_id",-1L)==expectedId) {
+                                    if(settings.edit().putString("install_staged",staged.getName()).commit())
+                                        openInstaller(staged,pkg);
+                                    else notice("Could not authorize the verified APK URI.");
+                                }
                             });
                         } catch(Exception e) {
-                            ui.post(()->{checkingDownload=false;cancelDownload();notice("Install blocked: "+e.getMessage());});
+                            ui.post(()->{
+                                checkingDownload=false;
+                                if(settings.getLong("download_id",-1L)==expectedId) {
+                                    cancelDownload();notice("Install blocked: "+e.getMessage());
+                                }
+                            });
                         }
                     });
                 }).show();
         }
+    }
+
+    private File stageVerifiedApk(File source,String pkg,String version,String digest) throws Exception {
+        if(!digest.matches("[a-fA-F0-9]{64}") || !source.getName().matches("ArtCraft-[A-Za-z0-9.-]+\\.apk"))
+            throw new IllegalStateException("Invalid verification record");
+        File folder=new File(getFilesDir(),"verified-apks");
+        if(!folder.isDirectory() && !folder.mkdirs())throw new IllegalStateException("Private storage unavailable");
+        if(folder.getUsableSpace()<source.length())throw new IllegalStateException("Insufficient storage for verified APK");
+        File target=new File(folder,source.getName());
+        File temp=File.createTempFile("pending-",".tmp",folder);
+        try {
+            try(FileInputStream in=new FileInputStream(source);
+                java.io.FileOutputStream out=new java.io.FileOutputStream(temp)) {
+                byte[] buf=new byte[65536];int n;
+                while((n=in.read(buf))!=-1)out.write(buf,0,n);
+                out.getFD().sync();
+            }
+            if(!sha256(temp).equalsIgnoreCase(digest))throw new IllegalStateException("APK changed after verification");
+            checkApkIdentity(temp,pkg,version);
+            if(!temp.renameTo(target))throw new IllegalStateException("Unable to stage verified APK");
+            return target;
+        } finally {if(temp.exists())temp.delete();}
+    }
+
+    private void deleteStagedApk() {
+        String name=settings.getString("install_staged","");
+        if(name.matches("ArtCraft-[A-Za-z0-9.-]+\\.apk"))
+            new File(new File(getFilesDir(),"verified-apks"),name).delete();
     }
 
     private void openInstaller(File file,String pkg) {
@@ -1371,6 +1427,7 @@ public final class MainActivity extends Activity {
         if(current!=null && version.equals(current.versionName)) {
             long id=settings.getLong("download_id",-1L);
             try { downloads.remove(id); } catch(Exception ignored) {}
+            deleteStagedApk();
             readyInstall=null;readyPackage=null;
             clearPending();updateDownloadProgress();updateCards();
             notice("Installation detected. Select Next to continue the queue.");

@@ -6,7 +6,7 @@ import java.util.regex.Pattern;
 
 /** Strict app-scoped public release selection. No arbitrary APK asset matching. */
 public final class ReleaseRules {
-    private static final Pattern VERSION = Pattern.compile("^(\\d+)\\.(\\d+)\\.(\\d+)-android\\.(\\d+)$");
+    private static final Pattern VERSION = Pattern.compile("^((?:0|[1-9][0-9]{0,8}))\\.((?:0|[1-9][0-9]{0,8}))\\.((?:0|[1-9][0-9]{0,8}))-android\\.([1-9][0-9]{0,8})$");
     private ReleaseRules() {}
 
     public static String versionForTag(String appKey, String tag) {

@@ -4,7 +4,6 @@ import android.content.ContentProvider;
 import android.content.ContentValues;
 import android.database.Cursor;
 import android.net.Uri;
-import android.os.Environment;
 import android.os.ParcelFileDescriptor;
 import java.io.File;
 import java.io.FileNotFoundException;
@@ -20,8 +19,10 @@ public final class ApkProvider extends ContentProvider {
         String name=uri.getLastPathSegment();
         if(name==null || !name.matches("ArtCraft-[A-Za-z0-9.-]+\\.apk"))
             throw new FileNotFoundException("Invalid APK filename");
-        File folder=getContext().getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
-        if(folder==null) throw new FileNotFoundException("No downloads directory");
+        String authorized=getContext().getSharedPreferences("launcher",android.content.Context.MODE_PRIVATE)
+            .getString("install_staged","");
+        if(!name.equals(authorized))throw new FileNotFoundException("APK URI is not authorized");
+        File folder=new File(getContext().getFilesDir(),"verified-apks");
         File apk=new File(folder,name);
         try {
             if(!apk.getCanonicalFile().getParentFile().equals(folder.getCanonicalFile()))

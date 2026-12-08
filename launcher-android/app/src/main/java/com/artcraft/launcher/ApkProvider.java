@@ -14,7 +14,8 @@ public final class ApkProvider extends ContentProvider {
     @Override public boolean onCreate() { return true; }
     @Override public String getType(Uri uri) { return "application/vnd.android.package-archive"; }
     @Override public ParcelFileDescriptor openFile(Uri uri,String mode) throws FileNotFoundException {
-        if(!"r".equals(mode) || !getContext().getPackageName().concat(".apks").equals(uri.getAuthority()))
+        if(!"r".equals(mode) || !"content".equals(uri.getScheme()) || uri.getPathSegments().size()!=1 ||
+            !getContext().getPackageName().concat(".apks").equals(uri.getAuthority()))
             throw new FileNotFoundException("Read-only APK URI");
         String name=uri.getLastPathSegment();
         if(name==null || !name.matches("ArtCraft-[A-Za-z0-9.-]+\\.apk"))

@@ -89,167 +89,179 @@ public final class CatalogClient {
         return app != null && !app.community;
     }
 
+    static final long MAX_APK_BYTES=2L*1024*1024*1024;
     static final class Release {
-        final String version, tag, filename, apkUrl, checksumsUrl, notesUrl;
+        final String version,tag,filename,apkUrl,checksumsUrl,notesUrl,digest;
+        final long size;
         final boolean preview;
-        Release(String version,String tag,String filename,String apkUrl,String checksumsUrl,String notesUrl,boolean preview) {
-            this.version=version; this.tag=tag; this.filename=filename; this.apkUrl=apkUrl;
-            this.checksumsUrl=checksumsUrl; this.notesUrl=notesUrl; this.preview=preview;
+        Release(String version,String tag,String filename,String apkUrl,String checksumsUrl,String notesUrl,
+                boolean preview,String digest,long size) {
+            this.version=version;this.tag=tag;this.filename=filename;this.apkUrl=apkUrl;
+            this.checksumsUrl=checksumsUrl;this.notesUrl=notesUrl;this.preview=preview;
+            this.digest=digest;this.size=size;
         }
+    }
+
+    private static String assetDigest(JSONObject asset) {
+        String value=asset.optString("digest","");
+        return value.matches("sha256:[a-fA-F0-9]{64}")?value.substring(7).toLowerCase(Locale.ROOT):null;
+    }
+
+    private static boolean published(JSONObject item,boolean previews) {
+        return !item.optBoolean("draft",true) && (previews || !item.optBoolean("prerelease",true));
+    }
+
+    /** Returns only an unambiguous, exact owner release. No older fallback on invalid metadata. */
+    static Release parseRelease(App app,JSONObject item) throws Exception {
+        String tag=item.optString("tag_name","");
+        String version=app==null?ReleaseRules.launcherVersionForTag(tag):ReleaseRules.versionForTag(app.key,tag);
+        if(version==null || item.optBoolean("draft",true))throw new IllegalStateException("Invalid release tag");
+        JSONArray assets=item.optJSONArray("assets");
+        if(assets==null)throw new IllegalStateException("Missing release assets");
+        String filename=null,url=null,sums=null,digest=null;
+        long size=0;
+        int matches=0,sumMatches=0;
+        for(int j=0;j<assets.length();j++) {
+            JSONObject a=assets.getJSONObject(j);
+            String name=a.optString("name",""),address=a.optString("browser_download_url","");
+            boolean apk=app==null?ReleaseRules.isLauncherApkFor(version,name):
+                ReleaseRules.isApkFor(app.name,app.key,version,name);
+            if(!apk && !"SHA256SUMS.txt".equals(name))continue;
+            if(!"uploaded".equals(a.optString("state")) || a.optLong("size",0)<=0
+                    || !address.equals(DOWNLOAD_PREFIX+tag+"/"+name))
+                throw new IllegalStateException("Unexpected release asset metadata");
+            if(apk) {
+                matches++;filename=name;url=address;digest=assetDigest(a);size=a.optLong("size",0);
+            } else {sumMatches++;sums=address;}
+        }
+        if(matches!=1 || sumMatches!=1 || digest==null || size<=0 || size>MAX_APK_BYTES)
+            throw new IllegalStateException("Missing or ambiguous APK, checksum, digest or size");
+        return new Release(version,tag,filename,url,sums,
+            "https://github.com/KosmosSG/artcraft-android/releases/tag/"+tag,
+            item.optBoolean("prerelease",true),digest,size);
+    }
+
+    private static void consider(Map<String,JSONObject> newest,String key,String version,JSONObject item) {
+        JSONObject previous=newest.get(key);
+        if(previous==null || ReleaseRules.compareVersions(version,
+                ReleaseRules.versionForTag(key,previous.optString("tag_name")))>0)newest.put(key,item);
+    }
+
+    private static Map<String,JSONObject> newestItems(boolean previews) throws Exception {
+        Map<String,JSONObject> newest=new HashMap<>();
+        for(int page=1;page<=5;page++) {
+            JSONArray data=new JSONArray(getText(RELEASES+"?per_page=100&page="+page));
+            for(int i=0;i<data.length();i++) {
+                JSONObject item=data.getJSONObject(i);
+                if(!published(item,previews))continue;
+                String tag=item.optString("tag_name","");
+                String launcher=ReleaseRules.launcherVersionForTag(tag);
+                if(launcher!=null)consider(newest,"artcraft-launcher",launcher,item);
+                for(App app:APPS) {
+                    if(!shouldMatchSuiteRelease(app))continue;
+                    String version=ReleaseRules.versionForTag(app.key,tag);
+                    if(version!=null)consider(newest,app.key,version,item);
+                }
+            }
+            if(data.length()<100)break;
+        }
+        return newest;
     }
 
     static Map<String,Release> fetch(boolean previews) throws Exception {
-        Map<String,Release> found = new HashMap<>();
-        for (int page=1;page<=5;page++) {
-            String raw = getText(RELEASES+"?per_page=100&page="+page);
-            JSONArray data = new JSONArray(raw);
-            for (int i=0;i<data.length();i++) {
-                JSONObject r = data.getJSONObject(i);
-                if (r.optBoolean("draft",true) || (!previews && r.optBoolean("prerelease",false))) continue;
-                String tag=r.optString("tag_name","");
-                JSONArray assets=r.optJSONArray("assets");
-                if (assets==null) continue;
-                for (App app:APPS) {
-                    // Community projects are discovery-only; never treat their tags as
-                    // official KosmosSG suite releases or offer them for suite APK updates.
-                    if (!shouldMatchSuiteRelease(app)) continue;
-                    String version=ReleaseRules.versionForTag(app.key,tag);
-                    if (version==null) continue;
-                    String apkName=null,apkUrl=null,checksums=null;
-                    int matches=0;
-                    for(int j=0;j<assets.length();j++) {
-                        JSONObject a=assets.getJSONObject(j);
-                        if (!"uploaded".equals(a.optString("state","uploaded")) || a.optLong("size",0)<=0) continue;
-                        String name=a.optString("name","");
-                        String url=a.optString("browser_download_url","");
-                        if (!url.equals(DOWNLOAD_PREFIX+tag+"/"+name)) continue;
-                        if (ReleaseRules.isApkFor(app.name,app.key,version,name)) {
-                            matches++; apkName=name; apkUrl=url;
-                        } else if ("SHA256SUMS.txt".equals(name)) checksums=url;
-                    }
-                    // Require one unambiguous uploaded candidate and a published checksum asset.
-                    if (matches!=1 || checksums==null) continue;
-                    Release next=new Release(version,tag,apkName,apkUrl,checksums,
-                        r.optString("html_url",""),r.optBoolean("prerelease",false));
-                    Release prior=found.get(app.key);
-                    if(prior==null || ReleaseRules.compareVersions(next.version,prior.version)>0)
-                        found.put(app.key,next);
-                }
+        Map<String,JSONObject> newest=newestItems(previews);
+        Map<String,Release> result=new HashMap<>();
+        for(App app:APPS) {
+            JSONObject item=newest.get(app.key);
+            if(item!=null && shouldMatchSuiteRelease(app)) {
+                try {result.put(app.key,parseRelease(app,item));}
+                catch(Exception invalid) {android.util.Log.w("ArtCraftCatalog","Rejected "+app.key,invalid);}
             }
-            if (data.length()<100) break;
         }
-        return found;
+        return result;
     }
 
-    /**
-     * Future launcher updates require an independently published release with exact
-     * tag, canonical ARM64 APK, SHA256SUMS.txt and matching signing identity.
-     * No GitHub Actions disposable artifact qualifies as a production update.
-     */
-    static Release fetchLauncher(boolean includePreviews) throws Exception {
-        Release best=null;
-        for(int page=1;page<=5;page++) {
-            JSONArray releases=new JSONArray(getText(RELEASES+"?per_page=100&page="+page));
-            for(int i=0;i<releases.length();i++) {
-                JSONObject release=releases.getJSONObject(i);
-                if(release.optBoolean("draft",true) ||
-                    (!includePreviews && release.optBoolean("prerelease",false))) continue;
-                String tag=release.optString("tag_name","");
-                String version=ReleaseRules.launcherVersionForTag(tag);
-                if(version==null) continue;
-                JSONArray assets=release.optJSONArray("assets");
-                if(assets==null) continue;
-                String apkName=null,apkUrl=null,checksumUrl=null;
-                int matches=0;
-                for(int j=0;j<assets.length();j++) {
-                    JSONObject asset=assets.getJSONObject(j);
-                    if(!"uploaded".equals(asset.optString("state","uploaded")) ||
-                        asset.optLong("size",0)<=0) continue;
-                    String name=asset.optString("name","");
-                    String url=asset.optString("browser_download_url","");
-                    if(!url.equals(DOWNLOAD_PREFIX+tag+"/"+name)) continue;
-                    if(ReleaseRules.isLauncherApkFor(version,name)) {
-                        matches++;apkName=name;apkUrl=url;
-                    } else if("SHA256SUMS.txt".equals(name)) checksumUrl=url;
-                }
-                if(matches!=1 || checksumUrl==null) continue;
-                Release candidate=new Release(version,tag,apkName,apkUrl,
-                    checksumUrl,release.optString("html_url",""),
-                    release.optBoolean("prerelease",false));
-                if(best==null || ReleaseRules.compareVersions(candidate.version,best.version)>0)
-                    best=candidate;
-            }
-            if(releases.length()<100)break;
-        }
-        return best;
+    static Release fetchLauncher(boolean previews) throws Exception {
+        JSONObject item=newestItems(previews).get("artcraft-launcher");
+        return item==null?null:parseRelease(null,item);
     }
 
-    /** Re-fetch an explicitly selected tag; never silently switch the queued release. */
     static Release fetchExact(App app,String tag,boolean previewAllowed) throws Exception {
-        if(!shouldMatchSuiteRelease(app))throw new IllegalArgumentException("Only owner-managed apps can be queued");
-        String version=ReleaseRules.versionForTag(app.key,tag);
+        if(app!=null && !shouldMatchSuiteRelease(app))throw new IllegalArgumentException("Only owner-managed apps can be queued");
+        String version=app==null?ReleaseRules.launcherVersionForTag(tag):ReleaseRules.versionForTag(app.key,tag);
         if(version==null)throw new IllegalArgumentException("Invalid queued release tag");
-        JSONObject release=new JSONObject(getText(RELEASES+"/tags/"+tag));
-        if(!tag.equals(release.optString("tag_name")) || release.optBoolean("draft",true)
-                || (!previewAllowed && release.optBoolean("prerelease",true)))
-            throw new IllegalStateException("Queued release is no longer published in this channel");
-        JSONArray assets=release.optJSONArray("assets");
-        if(assets==null)throw new IllegalStateException("No release assets");
-        String filename=null,url=null,sums=null;
-        int matches=0,sumMatches=0;
-        for(int i=0;i<assets.length();i++) {
-            JSONObject a=assets.getJSONObject(i);
-            String name=a.optString("name"),address=a.optString("browser_download_url");
-            if(!"uploaded".equals(a.optString("state")) || a.optLong("size",0)<=0
-                    || !address.equals(DOWNLOAD_PREFIX+tag+"/"+name))continue;
-            if(ReleaseRules.isApkFor(app.name,app.key,version,name)) {filename=name;url=address;matches++;}
-            else if("SHA256SUMS.txt".equals(name)) {sums=address;sumMatches++;}
-        }
-        if(matches!=1 || sumMatches!=1)throw new IllegalStateException("Missing or ambiguous APK/checksum asset");
-        return new Release(version,tag,filename,url,sums,"https://github.com/KosmosSG/artcraft-android/releases/tag/"+tag,
-            release.optBoolean("prerelease",false));
+        JSONObject item=new JSONObject(getText(RELEASES+"/tags/"+tag));
+        if(!tag.equals(item.optString("tag_name")) || !published(item,previewAllowed))
+            throw new IllegalStateException("Selected release is no longer published in this channel");
+        return parseRelease(app,item);
     }
 
-    static String expectedSha256(Release release) throws Exception {
-        String sums=getText(release.checksumsUrl);
+    static boolean sameAsset(Release selected,Release current) {
+        return selected.tag.equals(current.tag) && selected.filename.equals(current.filename)
+            && selected.digest.equals(current.digest) && selected.size==current.size && selected.preview==current.preview;
+    }
+
+    static String parseChecksum(Release release,String sums) {
         Pattern sum=Pattern.compile("^([0-9a-fA-F]{64})\\s+\\*?(.+)$");
         String answer=null;
         for(String line:sums.split("\\R")) {
             Matcher match=sum.matcher(line.trim());
-            if(!match.matches()) continue;
-            String checkName=match.group(2).trim();
-            if(checkName.equals(release.filename) || checkName.equals("./"+release.filename)) {
-                if(answer!=null && !answer.equalsIgnoreCase(match.group(1)))
-                    throw new IllegalStateException("Conflicting SHA-256 entries");
+            if(!match.matches())continue;
+            String name=match.group(2).trim();
+            if(name.equals(release.filename) || name.equals("./"+release.filename)) {
+                if(answer!=null)throw new IllegalStateException("Ambiguous SHA-256 entries");
                 answer=match.group(1).toLowerCase(Locale.ROOT);
             }
         }
-        if (answer==null) throw new IllegalStateException("Published SHA-256 for APK is missing");
+        if(answer==null || !answer.equals(release.digest))
+            throw new IllegalStateException("Published checksum and GitHub asset digest do not match");
         return answer;
+    }
+
+    static String expectedSha256(Release release) throws Exception {
+        return parseChecksum(release,getText(release.checksumsUrl));
+    }
+
+    private static boolean trustedHost(URL url) {
+        String host=url.getHost().toLowerCase(Locale.ROOT);
+        return "https".equals(url.getProtocol()) && url.getUserInfo()==null &&
+            (url.getPort()==-1 || url.getPort()==443) &&
+            (host.equals("api.github.com") || host.equals("github.com") ||
+             host.equals("release-assets.githubusercontent.com") || host.equals("objects.githubusercontent.com"));
     }
 
     private static String getText(String address) throws Exception {
         URL url=new URL(address);
-        if (!"https".equals(url.getProtocol())) throw new IllegalArgumentException("HTTPS required");
-        HttpURLConnection connection=(HttpURLConnection)url.openConnection();
-        connection.setConnectTimeout(7000);
-        connection.setReadTimeout(12000);
-        connection.setRequestProperty("Accept","application/vnd.github+json");
-        connection.setRequestProperty("User-Agent","ArtCraft-Android-Launcher/0.1");
-        try {
-            int status=connection.getResponseCode();
-            if(status!=200) throw new IllegalStateException("GitHub HTTP "+status);
-            if(connection.getContentLengthLong()>8_000_000L)
-                throw new IllegalStateException("Unexpectedly large response");
-            try(BufferedReader br=new BufferedReader(new InputStreamReader(connection.getInputStream(),StandardCharsets.UTF_8))) {
-                StringBuilder out=new StringBuilder();
-                String line;
-                while((line=br.readLine())!=null) {
-                    out.append(line).append('\n');
-                    if(out.length()>8_000_000) throw new IllegalStateException("Response exceeds size limit");
+        for(int redirects=0;redirects<=4;redirects++) {
+            if(!trustedHost(url))throw new IllegalArgumentException("Unexpected HTTPS release host");
+            HttpURLConnection connection=(HttpURLConnection)url.openConnection();
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(7000);
+            connection.setReadTimeout(12000);
+            connection.setRequestProperty("Accept","application/vnd.github+json");
+            connection.setRequestProperty("User-Agent","ArtCraft-Android-Launcher/0.1");
+            try {
+                int status=connection.getResponseCode();
+                if(status==301||status==302||status==303||status==307||status==308) {
+                    String location=connection.getHeaderField("Location");
+                    if(location==null)throw new IllegalStateException("Missing redirect target");
+                    url=new URL(url,location);
+                    continue;
                 }
-                return out.toString();
-            }
-        } finally { connection.disconnect(); }
+                if(status!=200)throw new IllegalStateException("GitHub HTTP "+status);
+                if(connection.getContentLengthLong()>8_000_000L)throw new IllegalStateException("Unexpectedly large response");
+                try(InputStreamReader reader=new InputStreamReader(connection.getInputStream(),StandardCharsets.UTF_8)) {
+                    StringBuilder out=new StringBuilder();
+                    char[] buf=new char[8192];int n;
+                    while((n=reader.read(buf))!=-1) {
+                        if(Thread.currentThread().isInterrupted())throw new java.io.InterruptedIOException("Request cancelled");
+                        if(out.length()+n>8_000_000)throw new IllegalStateException("Response exceeds size limit");
+                        out.append(buf,0,n);
+                    }
+                    return out.toString();
+                }
+            } finally {connection.disconnect();}
+        }
+        throw new IllegalStateException("Too many release redirects");
     }
 }

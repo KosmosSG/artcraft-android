@@ -44,7 +44,6 @@ import android.widget.TextView;
 import java.io.File;
 import java.io.FileInputStream;
 import java.security.MessageDigest;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Locale;
@@ -637,6 +636,8 @@ public final class MainActivity extends Activity {
                 Map<String,CatalogClient.Release> found=CatalogClient.fetch(includePreviews);
                 ui.post(()->{
                     activeAppLookups.remove(app.key);
+                    if(isDestroyed() || !foregroundActive)return;
+                    if(includePreviews!=settings.getBoolean("preview",true)){refreshCatalog();return;}
                     available.clear();available.putAll(found);
                     catalogLoaded=true;
                     updateCards();
@@ -723,6 +724,7 @@ public final class MainActivity extends Activity {
             (settings.getBoolean("preview",true)?"Stable + Preview":"Stable only"),
             false,()->{
             settings.edit().putBoolean("preview",!settings.getBoolean("preview",true)).apply();
+            available.clear();catalogLoaded=false;updateCards();
             refreshCatalog();
         });
         menuItem(content,popup,"Theme: "+(dark?"Dark":"Light"),false,()->{
@@ -877,7 +879,10 @@ public final class MainActivity extends Activity {
             try {
                 Map<String,CatalogClient.Release> result=CatalogClient.fetch(includePreviews);
                 ui.post(()->{
-                    checking=false;catalogLoaded=true;
+                    checking=false;
+                    if(isDestroyed())return;
+                    if(includePreviews!=settings.getBoolean("preview",true)){refreshCatalog();return;}
+                    catalogLoaded=true;
                     available.clear();available.putAll(result);
                     updateCards();notice("Found matching releases for "+result.size()+" apps");
                 });
@@ -941,9 +946,11 @@ public final class MainActivity extends Activity {
         notice("Verifying launcher release checksum…");
         worker.execute(()->{
             try {
-                String hash=CatalogClient.expectedSha256(release);
+                CatalogClient.Release exact=CatalogClient.fetchExact(null,release.tag,release.preview);
+                if(!CatalogClient.sameAsset(release,exact))throw new IllegalStateException("Release changed; review again");
+                String hash=CatalogClient.expectedSha256(exact);
                 ui.post(()->{preparingDownload=false;enqueueDownload("ArtCraft Launcher",getPackageName(),
-                    "launcher",release,hash);});
+                    "launcher",exact,hash);});
             } catch(Exception e) {
                 ui.post(()->{preparingDownload=false;notice("Launcher release rejected: "+e.getMessage());});
             }
@@ -976,8 +983,10 @@ public final class MainActivity extends Activity {
         notice("Verifying published checksum for "+app.name+"…");
         worker.execute(()->{
             try {
-                String sha=CatalogClient.expectedSha256(release);
-                ui.post(()->{preparingDownload=false;enqueue(app,release,sha);});
+                CatalogClient.Release exact=CatalogClient.fetchExact(app,release.tag,release.preview);
+                if(!CatalogClient.sameAsset(release,exact))throw new IllegalStateException("Release changed; review again");
+                String sha=CatalogClient.expectedSha256(exact);
+                ui.post(()->{preparingDownload=false;enqueue(app,exact,sha);});
             } catch(Exception e) {
                 ui.post(()->{preparingDownload=false;notice("Cannot verify "+app.name+" release: "+e.getMessage());});
             }
@@ -990,14 +999,17 @@ public final class MainActivity extends Activity {
 
     private void enqueueDownload(String appName,String packageName,String appKey,
                                  CatalogClient.Release release,String sha) {
-        if(isDestroyed() || downloadBusy()) {notice("Another download is in progress");return;}
+        if(isDestroyed() || !foregroundActive || downloadBusy()) {notice("Return to the launcher and retry the selected download.");return;}
         if(release.preview && !settings.getBoolean("preview",true)) {notice("Preview channel is disabled.");return;}
         try {
             if(!release.apkUrl.equals(CatalogClient.DOWNLOAD_PREFIX+release.tag+"/"+release.filename))
                 throw new IllegalStateException("Unexpected GitHub asset URL");
             File directory=getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
             if(directory==null) throw new IllegalStateException("Storage unavailable");
-            if(!sha.matches("[0-9a-fA-F]{64}")) throw new IllegalStateException("Invalid checksum");
+            if(!sha.equals(release.digest) || !sha.matches("[0-9a-f]{64}")) throw new IllegalStateException("Invalid checksum");
+            if(directory.getUsableSpace()<release.size || getFilesDir().getUsableSpace()<release.size ||
+                (directory.getCanonicalPath().equals(getFilesDir().getCanonicalPath()) && directory.getUsableSpace()<release.size*2))
+                throw new IllegalStateException("Insufficient download or verification storage");
             String filename="ArtCraft-"+appKey+"-"+release.version+"-"+sha.toLowerCase(Locale.ROOT)+".apk";
             File local=new File(directory,filename);
             if(local.exists() && !local.delete()) throw new IllegalStateException("Old APK could not be replaced");
@@ -1010,7 +1022,8 @@ public final class MainActivity extends Activity {
             long id=downloads.enqueue(request);
             if(!settings.edit().putLong("download_id",id).putString("download_file",filename)
                 .putString("download_sha",sha).putString("download_package",packageName)
-                .putString("download_version",release.version).commit()) {
+                .putString("download_version",release.version).putLong("download_size",release.size)
+                .putBoolean("download_preview",release.preview).commit()) {
                 downloads.remove(id);
                 throw new IllegalStateException("Unable to persist download record");
             }
@@ -1046,6 +1059,7 @@ public final class MainActivity extends Activity {
         String sha=settings.getString("download_sha","");
         String pkg=settings.getString("download_package","");
         String version=settings.getString("download_version","");
+        long size=settings.getLong("download_size",-1);
         // Keep the active DownloadManager ID and verification metadata across recreation.
         worker.execute(()->{
             try {
@@ -1055,8 +1069,8 @@ public final class MainActivity extends Activity {
                 File file=new File(folder,filename);
                 if(!file.getCanonicalFile().getParentFile().equals(folder.getCanonicalFile()))
                     throw new IllegalStateException("APK path mismatch");
-                if(!file.isFile() || file.length()<1024)
-                    throw new IllegalStateException("Downloaded APK is empty");
+                if(!file.isFile() || file.length()!=size || size<=0 || size>CatalogClient.MAX_APK_BYTES)
+                    throw new IllegalStateException("Downloaded APK size differs from release");
                 String calculated=sha256(file);
                 if(!calculated.equalsIgnoreCase(sha)) throw new IllegalStateException("APK SHA-256 does not match release");
                 checkApkIdentity(file,pkg,version);
@@ -1126,9 +1140,8 @@ public final class MainActivity extends Activity {
         setDownloadButton("Cancel",this::cancelDownload);
         try(Cursor cursor=downloads.query(new DownloadManager.Query().setFilterById(id))) {
             if(cursor==null || !cursor.moveToFirst()) {
-                downloadTitle.setText("Preparing download");
-                downloadInfo.setText("Waiting for Android Download Manager…");
-                downloadProgress.setIndeterminate(true);
+                clearPending();updateDownloadProgress();
+                notice("Download record expired. Select the app to retry.");
                 return;
             }
             int status=cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
@@ -1148,7 +1161,7 @@ public final class MainActivity extends Activity {
                 clearPending();downloadPanel.setVisibility(View.GONE);
                 notice("Download failed. Please try again.");return;
             }
-            downloadTitle.setText("Downloading "+name+"…");
+            downloadTitle.setText((status==DownloadManager.STATUS_PAUSED?"Paused: ":"Downloading ")+name+"…");
             if(total>0) {
                 int percent=(int)Math.min(100,100L*current/total);
                 downloadProgress.setIndeterminate(false);
@@ -1185,7 +1198,7 @@ public final class MainActivity extends Activity {
 
     private void clearPending() {
         settings.edit().remove("download_id").remove("download_file").remove("download_sha").remove("install_staged")
-            .remove("download_package").remove("download_version").commit();
+            .remove("download_package").remove("download_version").remove("download_size").remove("download_preview").commit();
     }
 
     private String sha256(File file) throws Exception {
@@ -1240,6 +1253,9 @@ public final class MainActivity extends Activity {
     }
 
     private void offerInstaller(File file,String pkg) {
+        if(settings.getBoolean("download_preview",true) && !settings.getBoolean("preview",true)) {
+            notice("This verified download is a preview. Enable preview or cancel the download.");return;
+        }
         if(Build.VERSION.SDK_INT>=26 && !getPackageManager().canRequestPackageInstalls()) {
             new AlertDialog.Builder(this).setTitle("Allow APK installation")
                 .setMessage("Android must allow ArtCraft Launcher to request app installations. The system will ask you to confirm the individual APK separately.")
@@ -1368,7 +1384,7 @@ public final class MainActivity extends Activity {
                     CatalogClient.App app=apps.get(i);
                     CatalogClient.Release release=releases.get(i);
                     if(queued.stream().noneMatch(e->e.key.equals(app.key)))
-                        queued.add(new DownloadQueue.Entry(app.key,release.tag,release.preview));
+                        queued.add(new DownloadQueue.Entry(app.key,release.tag,release.preview,release.digest,release.size));
                 }
                 persistQueue();updateDownloadProgress();
                 if(!downloadBusy())startNext();
@@ -1402,10 +1418,12 @@ public final class MainActivity extends Activity {
         worker.execute(()->{
             try {
                 CatalogClient.Release release=CatalogClient.fetchExact(app,entry.tag,entry.preview);
+                if(!entry.digest.equals(release.digest) || entry.size!=release.size || entry.preview!=release.preview)
+                    throw new IllegalStateException("Selected release asset changed; remove and review again");
                 String digest=CatalogClient.expectedSha256(release);
                 ui.post(()->{
                     preparingDownload=false;
-                    if(isDestroyed() || queued.isEmpty() || !queued.get(0).equals(entry))return;
+                    if(isDestroyed() || !foregroundActive || queued.isEmpty() || !queued.get(0).equals(entry))return;
                     if(!settings.getBoolean("preview",true) && release.preview) {notice("Preview channel is disabled.");return;}
                     PackageInfo prior=installed(app.packageName);
                     if(prior!=null && ReleaseRules.compareVersions(release.version,prior.versionName)<=0) {
@@ -1424,7 +1442,7 @@ public final class MainActivity extends Activity {
         String pkg=settings.getString("download_package","");
         String version=settings.getString("download_version","");
         PackageInfo current=installed(pkg);
-        if(current!=null && version.equals(current.versionName)) {
+        if(current!=null && version.equals(current.versionName) && !settings.getString("install_staged","").isEmpty()) {
             long id=settings.getLong("download_id",-1L);
             try { downloads.remove(id); } catch(Exception ignored) {}
             deleteStagedApk();

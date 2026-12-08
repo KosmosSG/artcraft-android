@@ -843,7 +843,7 @@ jobs:
                   let types: Vec<_> = request.filters.iter().filter_map(|f| f.extensions.first().map(|ext|
                       serde_json::json!({"name": f.name, "ext": ext}))).collect();
                   let suggested = if types.len() > 1 && bytes.is_none() {
-                      format!("WC_SAVE_TYPES:{}", serde_json::json!({"name": name, "types": types, "dark": self.ctx.style().visuals.dark_mode}))
+                      format!("WC_SAVE_TYPES:{}", serde_json::json!({"name": name, "types": types, "dark": self.ctx.global_style().visuals.dark_mode}))
                   } else { name };
                   let mut pending = self.state.wc_saves.lock().unwrap_or_else(|e| e.into_inner());
                   let busy = pending.values().any(|t| t.answer.is_none());
@@ -991,7 +991,7 @@ jobs:
           assert "WC_ESCAPE_BACK_V3" in activity.read_text()
           assert "wcGestureBackProgress" in activity.read_text()
           assert "wcKeyboardBack(event)" in Path("wordcraft/android/WordCraftExtension.java.inc").read_text()
-          assert "self.ctx.style().visuals.dark_mode" in shell.read_text()
+          assert "self.ctx.global_style().visuals.dark_mode" in shell.read_text()
           assert "WC_PHYSICAL_ESCAPE_V1" in Path("wordcraft/android/WordCraftExtension.java.inc").read_text()
           assert "WC_NATIVE_ID" in shell.read_text()
           assert "android_commit_path" in (root/"app/commands.rs").read_text()

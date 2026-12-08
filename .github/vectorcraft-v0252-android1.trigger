@@ -4,3 +4,4 @@
 2026-12-08: Build 17 fixes Save As Rust poll_result source anchor, keeps native file associations and records nonblocking 10 Golden Rules review evidence with isolated ARM64 test APK.
 2026-12-09: Build 18 validates the method-scoped Save As cleanup against the reconstructed Android source before cached ARM64 test compilation.
 2026-12-09: Build 19 retries after correcting escaped newlines in the method-scoped Java patch; continue source preflight before ARM64 compilation.
+2026-12-09: Build 20 uses the already-verified Save As declaration as its method boundary, independent of reconstructed whitespace; run complete preflight before compilation.

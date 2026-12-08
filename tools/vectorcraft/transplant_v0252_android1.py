@@ -569,26 +569,30 @@ def save_format_selector(root):
     }
 
 ''' + anchor)
-    # Clear selection on every terminal outcome. Do not silently rename a
-    # provider's path: the exact staged name is the URI mapping key.
-    java = once(java, '''            } catch (Exception e) {
+    # Reconstructed Android source can add framework result handling around
+    # onActivityResult, so patch the Save picker method by scope instead of
+    # requiring a brittle catch-to-annotation text span.
+    save_start = java.index("public void vcRequestSave(")
+    save_method_start = java.rfind("\\n    public void vcRequestSave(", 0, save_start + 1)
+    if save_method_start < 0:
+        raise ValueError("Save picker method declaration is not at class indentation")
+    result_match = re.search(r"\\n    (?:@Override\\s+)?protected void onActivityResult\\(", java[save_method_start:])
+    if result_match is None:
+        raise ValueError("Save picker method has no following onActivityResult boundary")
+    save_method_end = save_method_start + result_match.start()
+    save_method = java[save_method_start:save_method_end]
+    old_catch = '''            } catch (Exception e) {
                 enqueueError(id, "save", e.toString());
-            }
-        });
-    }
-
-    @Override
-    protected void onActivityResult''', '''            } catch (Exception e) {
+            }'''
+    new_catch = '''            } catch (Exception e) {
                 vcSelectedSaveExtensions.remove(id);
                 suggestedNames.remove(id);
                 requestIds.remove(REQ_SAVE);
                 enqueueError(id, "save", e.toString());
-            }
-        });
-    }
-
-    @Override
-    protected void onActivityResult''')
+            }'''
+    if save_method.count(old_catch) != 1:
+        raise ValueError(f"expected one Save picker error handler in reconstructed Java method, got {save_method.count(old_catch)}")
+    java = java[:save_method_start] + save_method.replace(old_catch, new_catch, 1) + java[save_method_end:]
     java = once(java, '        final long id = boxedId;', '''        final long id = boxedId;
         final String selectedExtension = vcSelectedSaveExtensions.remove(id);''')
     java = once(java, '''                File stage = newStageFile(name, uri);

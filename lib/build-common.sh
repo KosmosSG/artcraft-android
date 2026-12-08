@@ -1499,8 +1499,17 @@ INTENT_OPEN = {
             log::error!("Could not open the incoming file {path}: {error}");
         }
 ''',
-    "effectcraft": '''        if let Err(error) = self.inner.session.execute("file.open", serde_json::json!({ "path": path })) {
+    "effectcraft": '''        let extension = std::path::Path::new(path).extension()
+            .and_then(|ext| ext.to_str()).unwrap_or("").to_ascii_lowercase();
+        let command = match extension.as_str() {
+            "ecproj" | "ecprojx" => "file.open",
+            "ectemplate" => "essential.importTemplate",
+            _ => { log::warn!("Unsupported EffectCraft incoming file"); return; }
+        };
+        // Use the UI command path so unsaved projects receive their normal D/C/S prompt.
+        if let Err(error) = effectcraft_ui_egui::menus::invoke(&mut self.inner, _ctx, command, serde_json::json!({ "path": path })) {
             log::error!("Could not open the incoming file {path}: {error}");
+            self.inner.ui.status = error;
         }
 ''',
     "filmcraft": '''        if let Err(error) = self.inner.file_dialog("file.open", &serde_json::json!({ "path": path })) {
@@ -2389,14 +2398,16 @@ fn android_clipboard_set(app: &AndroidApp, text: &str) {
         # finished its own start-up, then open one per frame exactly like a picked file.
         intent_body = INTENT_OPEN.get(app, "")
         if intent_body:
+            incoming_guard = "        if self.inner.dialog.is_some() { return; }\n" if app == "effectcraft" else ""
+            incoming_count = 1 if app == "effectcraft" else 16
             intent_method = f'''
-    fn open_incoming(&mut self, path: &str) {{
+    fn open_incoming(&mut self, _ctx: &egui::Context, path: &str) {{
         log::info!("Opening the file the system handed the app: {{path}}");
 {intent_body}    }}
 
     /// Open any file the system handed the app (an intent it is registered for). Runs once per
     /// staged file and is a no-op afterwards; a launcher without the intent host stops the poll.
-    fn poll_incoming_files(&mut self) {{
+    fn poll_incoming_files(&mut self, ctx: &egui::Context) {{
         if self.intent_warmup > 0 {{
             self.intent_warmup -= 1;
             return;
@@ -2404,9 +2415,9 @@ fn android_clipboard_set(app: &AndroidApp, text: &str) {
         if self.intent_warmup < 0 {{
             return;
         }}
-        for _ in 0..16 {{
+{incoming_guard}        for _ in 0..{incoming_count} {{
             match self.saf_bridge.intent_poll() {{
-                Ok(Some(path)) => self.open_incoming(&path),
+                Ok(Some(path)) => self.open_incoming(ctx, &path),
                 Ok(None) => break,
                 Err(error) => {{
                     log::info!("Launcher does not report incoming files: {{error}}");
@@ -2417,7 +2428,7 @@ fn android_clipboard_set(app: &AndroidApp, text: &str) {
         }}
     }}
 '''
-            intent_logic = "        self.poll_incoming_files();\n"
+            intent_logic = "        self.poll_incoming_files(ctx);\n"
             intent_field = "\n    intent_warmup: i64,"
             intent_init = ", intent_warmup: 2"
         else:

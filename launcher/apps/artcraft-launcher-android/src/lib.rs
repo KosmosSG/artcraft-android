@@ -14,6 +14,7 @@ mod app;
 mod backend;
 mod bridge;
 mod catalog;
+mod owner_releases;
 mod paths;
 #[cfg(target_os = "android")]
 mod settings;

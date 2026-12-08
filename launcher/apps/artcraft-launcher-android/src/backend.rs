@@ -26,6 +26,7 @@ use artcraft_launcher_native::screenshots;
 
 use crate::bridge::{Bridge, SIGNATURE_MISMATCH};
 use crate::catalog::{self, SUITE_ANDROID};
+use crate::owner_releases;
 
 /// The platform the launcher runs on.
 const PLATFORM: Platform = Platform { os: Os::Android, arch: Arch::Arm64 };
@@ -68,6 +69,7 @@ struct Shared {
     waker: crate::app::Waker,
     /// The per-app release the install command uses, as last shown to the UI.
     latest: Mutex<HashMap<String, Release>>,
+    options: Mutex<artcraft_launcher_core::protocol::BackendOptions>,
     installed: Mutex<HashMap<String, Installed>>,
     /// Pause/cancel flags for queued or running installs, per app. Entries also deduplicate jobs.
     stops: Mutex<HashMap<String, Arc<Stop>>>,
@@ -189,6 +191,7 @@ impl AndroidBackend {
                 events: Mutex::new(Vec::new()),
                 waker,
                 latest: Mutex::new(HashMap::new()),
+                options: Mutex::new(Default::default()),
                 installed: Mutex::new(HashMap::new()),
                 stops: Mutex::new(HashMap::new()),
                 files_dir,
@@ -217,7 +220,9 @@ impl AndroidBackend {
 
     /// The path a release's APK is downloaded to (finished or partial).
     fn download_path(files_dir: &std::path::Path, asset: &Asset) -> PathBuf {
-        Paths::under(files_dir).downloads().join(&asset.name)
+        // Bind partial and complete files to the published digest as well as the asset name.
+        let digest = asset.sha256.as_deref().filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit())).unwrap_or("unverified");
+        Paths::under(files_dir).downloads().join(format!("{digest}-{}", asset.name))
     }
 }
 
@@ -328,8 +333,10 @@ impl Backend for AndroidBackend {
                     bridge.update_launcher();
                 });
             }
-            // No folders to replace, no in-place self-update, no release feed options.
-            Command::Replace { .. } | Command::Configure(_) => {}
+            Command::Configure(options) => {
+                *self.shared.options.lock().unwrap_or_else(PoisonError::into_inner) = options;
+            }
+            Command::Replace { .. } => {}
         }
     }
 
@@ -460,6 +467,7 @@ fn cache_key(repo: &str) -> String {
 fn suite_repos() -> Vec<&'static str> {
     let mut repos = Vec::new();
     for app in &SUITE_ANDROID {
+        if owner_releases::managed(app.id) { continue; }
         let repo = catalog::release_source_for(app).repo;
         if !repos.contains(&repo) {
             repos.push(repo);
@@ -614,11 +622,84 @@ fn fallback(paths: &Paths, repo: &str, why: String) -> Answer {
     }
 }
 
+/// Read a bounded set of recent owner releases. A failed or truncated lookup never substitutes
+/// the reference builder for a protected app. Cache is for discovery only on network failure.
+fn check_owner_releases(shared: &Shared, http: Option<&Http>, paths: &Paths) {
+    let options = shared.options.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let fetched = fetch_owner_items(http, paths);
+    let mut events = Vec::new();
+    let installed = shared.installed.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let mut latest = shared.latest.lock().unwrap_or_else(PoisonError::into_inner);
+    for app in SUITE_ANDROID.iter().filter(|app| owner_releases::managed(app.id)) {
+        let id = app.id.to_string();
+        let pinned = match options.versions.get(app.id) {
+            Some(artcraft_launcher_core::protocol::VersionTrack::Pinned(tag)) => Some(tag.as_str()),
+            _ => None,
+        };
+        let selected = fetched.as_ref().map_err(Clone::clone).and_then(|items| owner_releases::select(app, items, options.prereleases, pinned));
+        match selected {
+            Ok(Some(release)) => {
+                if let Some(copy) = installed.get(app.id)
+                    && let (Some(old), Some(new)) = (copy.version.as_ref(), release.version.as_ref()) {
+                    events.push(Event::Installable { app: id.clone(), installable: version::is_update(new, old) });
+                }
+                latest.insert(id.clone(), release.clone());
+                events.push(Event::Latest { app: id, latest: LatestRelease::Found(release), from: Origin::GitHub });
+            }
+            other => {
+                let why = match other { Err(why) => why, _ => "No matching owner release in the bounded release scan.".into() };
+                // A failed lookup may leave the UI's previous release visible, but block new jobs
+                // until the correct source/channel has been refreshed successfully.
+                latest.remove(app.id);
+                events.push(Event::Latest { app: id, latest: LatestRelease::Failed(why), from: Origin::GitHub });
+            }
+        }
+    }
+    drop(latest);
+    shared.emit_all(events);
+}
+
+fn fetch_owner_items(http: Option<&Http>, paths: &Paths) -> Result<Vec<serde_json::Value>, String> {
+    let http = http.ok_or("secure connections aren't available")?;
+    let mut items = Vec::new();
+    // Page-level ETags save network bytes. Bound network work and memory; do not use stale
+    // cached release metadata after a failed online validation.
+    for page in 1..=5 {
+        let key = format!("owner-releases-{page}");
+        let cache = paths.cache.join(format!("{key}.json"));
+        let etag_path = paths.cache.join(format!("{key}.etag"));
+        let etag = std::fs::read_to_string(&etag_path).ok();
+        let url = format!("https://api.github.com/repos/{}/releases?per_page=30&page={page}", owner_releases::REPO);
+        let body = match http.get_api(&url, etag.as_deref())? {
+            Fetched::Body { text, etag } => {
+                // Validate before writing cache; save the ETag only if the matching body is saved.
+                let _: Vec<serde_json::Value> = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+                if std::fs::create_dir_all(&paths.cache).is_ok() {
+                    let _ = std::fs::remove_file(&etag_path);
+                    if std::fs::write(&cache, &text).is_ok() && let Some(etag) = etag {
+                        let _ = std::fs::write(&etag_path, etag);
+                    }
+                }
+                text
+            }
+            Fetched::NotModified => std::fs::read_to_string(&cache).map_err(|e| e.to_string())?,
+            Fetched::RateLimited { .. } => return Err("Owner release check rate limited. Try again later.".into()),
+            _ => return Err("Owner release feed is unavailable.".into()),
+        };
+        let page_items: Vec<serde_json::Value> = serde_json::from_str(&body).map_err(|e| e.to_string())?;
+        let finished = page_items.len() < 30;
+        items.extend(page_items);
+        if finished { break; }
+    }
+    Ok(items)
+}
+
 /// Checks every repository the suite uses. Each repository has its own ETag/cache file, so a
 /// rate limit or outage on one doesn't hide the releases of the other.
 fn check_for_updates(shared: &Shared, http: Option<&Http>, paths: &Paths, force: bool) {
     shared.emit(Event::CheckStarted);
     let repos = suite_repos();
+    check_owner_releases(shared, http, paths);
 
     let Some(http) = http else {
         let why = "secure connections aren't available on this system".to_string();
@@ -676,7 +757,7 @@ fn publish(shared: &Shared, answer: Answer, repo: &str) {
                 update_release = Some((release.tag.clone(), release.version_label()));
                 for app in &SUITE_ANDROID {
                     let source = catalog::release_source_for(app);
-                    if source.repo != repo {
+                    if owner_releases::managed(app.id) || source.repo != repo {
                         continue;
                     }
                     let app_id = app.id.to_string();
@@ -717,7 +798,7 @@ fn publish(shared: &Shared, answer: Answer, repo: &str) {
             }
             Outcome::NoRelease => {
                 for app in &SUITE_ANDROID {
-                    if catalog::release_source_for(app).repo != repo {
+                    if owner_releases::managed(app.id) || catalog::release_source_for(app).repo != repo {
                         continue;
                     }
                     latest.remove(app.id);
@@ -727,7 +808,7 @@ fn publish(shared: &Shared, answer: Answer, repo: &str) {
             Outcome::Failed(why) => {
                 // Keep the release we already know about; the UI shows the failure in the tooltip.
                 for app in &SUITE_ANDROID {
-                    if catalog::release_source_for(app).repo != repo {
+                    if owner_releases::managed(app.id) || catalog::release_source_for(app).repo != repo {
                         continue;
                     }
                     events.push(Event::Latest { app: app.id.to_string(), latest: LatestRelease::Failed(why.clone()), from: Origin::GitHub });

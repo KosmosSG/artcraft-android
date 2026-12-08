@@ -11,6 +11,10 @@ pub struct Mobile {
     app: AndroidApp,
     wheel: crate::pdfcraft_stylus_wheel::Wheel,
     wheel_scan: std::time::Instant,
+    wheel_native_signals: u64,
+    wheel_java_signals: u64,
+    wheel_blocked_signals: u64,
+    wheel_last_signal: &'static str,
     renderer: String,
     panel_open: bool,
     fonts_open: bool,
@@ -26,6 +30,12 @@ pub struct Mobile {
     perf_slow_frames: u64,
     trackpad_scroll_events: u64,
     trackpad_zoom_events: u64,
+    raw_pointer_moves: u64,
+    raw_pointer_buttons: u64,
+    raw_touch_events: u64,
+    raw_key_events: u64,
+    raw_wheel_events: u64,
+    raw_last_event: String,
     trackpad_last_native: String,
     trackpad_java_status: String,
     trackpad_last_poll: Option<std::time::Instant>,
@@ -45,17 +55,21 @@ pub struct Mobile {
     checking: bool,
     startup_check: bool,
     first_frame: bool,
+    open_picker_requested: bool,
 }
 
 impl Mobile {
     pub fn new(app: AndroidApp) -> Self {
         let mut mobile = Self {
             wheel: crate::pdfcraft_stylus_wheel::Wheel::new(false), wheel_scan: std::time::Instant::now(),
+            wheel_native_signals: 0, wheel_java_signals: 0, wheel_blocked_signals: 0, wheel_last_signal: "No validated pen button received",
             app, renderer: "Renderer not initialized".into(), panel_open: false, fonts_open: false, gpu_details_open: false,
             trackpad_details_open: false, performance_enabled: false,
             perf_last_frame: None, perf_frame_count: 0, perf_mean_ms: 0.0,
             perf_m2_ms: 0.0, perf_last_ms: 0.0, perf_ui_ms: 0.0, perf_slow_frames: 0,
             trackpad_scroll_events: 0, trackpad_zoom_events: 0,
+            raw_pointer_moves: 0, raw_pointer_buttons: 0, raw_touch_events: 0,
+            raw_key_events: 0, raw_wheel_events: 0, raw_last_event: "No egui input event yet".into(),
             trackpad_last_native: "No egui scroll/zoom events yet".into(),
             trackpad_java_status: "No Java input diagnostic sample yet".into(),
             trackpad_last_poll: None, updates_open: false, about_open: false, toolbar_shown: false,
@@ -63,7 +77,7 @@ impl Mobile {
             font_status: "PDF text fonts: none imported this session".into(),
             update_status: "No update check has run yet".into(),
             update_url: None, update_asset_url: None, update_digest: String::new(),
-            downloading: false, download_ready: false, checking: false, startup_check: false, first_frame: true,
+            downloading: false, download_ready: false, checking: false, startup_check: false, first_frame: true, open_picker_requested: false,
         };
         mobile.startup_check = mobile.read_startup_setting().unwrap_or(false);
         mobile.toolbar_shown = mobile.read_toolbar_setting().unwrap_or(false);
@@ -78,6 +92,25 @@ impl Mobile {
         mobile
     }
 
+    pub fn dcs_exchange(&self, session: Option<u64>) -> Option<egui::Key> {
+        let vm = unsafe { JavaVM::from_raw(self.app.vm_as_ptr() as *mut _) };
+        let code = vm.attach_current_thread(|env| -> jni::errors::Result<i32> {
+            let raw = self.app.activity_as_ptr() as jni::sys::jobject;
+            let activity = unsafe { env.as_cast_raw::<JObject>(&raw)? };
+            let serial = session.and_then(|s| i64::try_from(s).ok()).unwrap_or(-1);
+            match env.call_method(&*activity, jni_str!("pdfDcsExchange"), jni_sig!("(J)I"), &[JValue::Long(serial)]) {
+                Ok(value) => value.i(),
+                Err(error) => { env.exception_clear(); Err(error) }
+            }
+        }).ok()?;
+        match code {
+            32 => Some(egui::Key::D),
+            31 => Some(egui::Key::C),
+            47 => Some(egui::Key::S),
+            111 => Some(egui::Key::Escape),
+            _ => None,
+        }
+    }
     fn pdf_stylus_get_layout(&self) -> Result<String, String> {
         let vm = unsafe { JavaVM::from_raw(self.app.vm_as_ptr() as *mut _) };
         vm.attach_current_thread(|env| -> jni::errors::Result<String> {
@@ -119,6 +152,26 @@ impl Mobile {
             env.call_method(&*activity, jni_str!("pdfStylusEnabled"), jni_sig!("()Z"), &[])?.z()
         }).map_err(|e| e.to_string())
     }
+    // Persist explicit desired state, verify JNI read-back, then arm native input.
+    // Do not toggle twice if craft-ui replays a pass.
+    fn set_wheel_enabled(&mut self, enabled: bool, ctx: &egui::Context) {
+        let result = self.pdf_stylus_set_enabled(enabled).and_then(|()| {
+            if self.pdf_stylus_enabled()? == enabled { Ok(()) }
+            else { Err("Stylus preference read-back mismatch".to_owned()) }
+        });
+        match result {
+            Ok(()) => {
+                self.wheel.toggle(enabled, ctx);
+                android_activity::pdf_stylus_configure(enabled, &self.pdf_stylus_device_ids().unwrap_or_default());
+                self.wheel_last_signal = if enabled { "Wheel enabled and preference verified" } else { "Wheel disabled and preference verified" };
+            }
+            Err(error) => {
+                self.wheel.enable_failed();
+                self.wheel_last_signal = "Stylus setting failed to save or read back";
+                log::warn!("Cannot save stylus setting: {error}");
+            }
+        }
+    }
     fn pdf_stylus_poll(&self) -> Result<Option<String>, String> {
         let vm = unsafe { JavaVM::from_raw(self.app.vm_as_ptr() as *mut _) };
         vm.attach_current_thread(|env| -> jni::errors::Result<Option<String>> {
@@ -128,6 +181,15 @@ impl Mobile {
             if result.is_null() { return Ok(None); }
             let value = JString::cast_local(env, result)?;
             Ok(Some(value.try_to_string(env)?))
+        }).map_err(|e| e.to_string())
+    }
+    fn pdf_stylus_key_diagnostics(&self, native_device_id: i32) -> Result<String, String> {
+        let vm = unsafe { JavaVM::from_raw(self.app.vm_as_ptr() as *mut _) };
+        vm.attach_current_thread(|env| -> jni::errors::Result<String> {
+            let raw = self.app.activity_as_ptr() as jni::sys::jobject;
+            let activity = unsafe { env.as_cast_raw::<JObject>(&raw)? };
+            let result = env.call_method(&*activity, jni_str!("pdfStylusKeyDiagnostics"), jni_sig!("(I)Ljava/lang/String;"), &[JValue::Int(native_device_id)])?.l()?;
+            JString::cast_local(env, result)?.try_to_string(env)
         }).map_err(|e| e.to_string())
     }
     fn pdf_stylus_device_ids(&self) -> Result<Vec<i32>, String> {
@@ -172,7 +234,13 @@ impl Mobile {
     }
     pub fn wheel_input(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput, blocked: bool) {
         if self.wheel_scan.elapsed() > std::time::Duration::from_secs(2) {
-            android_activity::pdf_stylus_configure(self.wheel.enabled, &self.pdf_stylus_device_ids().unwrap_or_default());
+            // Activity startup/resume may finish after the Rust constructor.
+            if let Ok(enabled) = self.pdf_stylus_enabled() {
+                if self.wheel.enabled != enabled { self.wheel.toggle(enabled, ctx); }
+            }
+            if let Ok(ids) = self.pdf_stylus_device_ids() {
+                android_activity::pdf_stylus_configure(self.wheel.enabled, &ids);
+            }
             self.wheel_scan = std::time::Instant::now();
         }
         // Use Activity window focus: egui/winit may report false until the
@@ -185,13 +253,20 @@ impl Mobile {
             ctx.request_repaint_after(std::time::Duration::from_millis(45));
         }
         self.wheel.set_pen_hover(if focused { self.pen_hover(ctx) } else { None });
-        let blocked = blocked || self.panel_open || self.fonts_open || self.updates_open || self.about_open;
+        let blocked = blocked || !focused || self.panel_open || self.fonts_open || self.updates_open || self.about_open || self.wheel.is_customizing();
+        // Count only validated pen-button signals, never general keyboard input.
         for code in android_activity::pdf_stylus_native_take() {
-            if !blocked { self.wheel.signal(if code == 19 { "D" } else { "S" }, ctx); }
+            self.wheel_native_signals += 1;
+            if blocked { self.wheel_blocked_signals += 1; self.wheel_last_signal = "Native signal blocked by UI/focus gate"; }
+            else { self.wheel_last_signal = "Native signal forwarded to wheel"; self.wheel.signal(if code == 19 { "D" } else { "S" }, ctx); }
         }
         for _ in 0..12 {
             match self.pdf_stylus_poll() {
-                Ok(Some(signal)) => if !blocked { self.wheel.signal(&signal, ctx); },
+                Ok(Some(signal)) => {
+                    self.wheel_java_signals += 1;
+                    if blocked { self.wheel_blocked_signals += 1; self.wheel_last_signal = "Java signal blocked by UI/focus gate"; }
+                    else { self.wheel_last_signal = "Java signal forwarded to wheel"; self.wheel.signal(&signal, ctx); }
+                },
                 _ => break,
             }
         }
@@ -234,15 +309,11 @@ impl Mobile {
     pub fn wheel_ui(&mut self, ui: &mut egui::Ui) {
         ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("pdfcraft.wheel.enabled"), self.wheel.enabled));
         let request = ui.ctx().data_mut(|d| d.remove_temp::<u8>(egui::Id::new("pdfcraft.wheel.request")));
-        if request == Some(1) {
-            let enabled = !self.wheel.enabled;
-            match self.pdf_stylus_set_enabled(enabled) {
-                Ok(()) => {
-                    self.wheel.toggle(enabled, ui.ctx());
-                    android_activity::pdf_stylus_configure(enabled, &self.pdf_stylus_device_ids().unwrap_or_default());
-                },
-                Err(error) => log::warn!("Cannot save stylus setting: {error}"),
-            }
+        match request {
+            Some(1) => self.set_wheel_enabled(!self.wheel.enabled, ui.ctx()), // legacy menu
+            Some(3) => self.set_wheel_enabled(true, ui.ctx()),
+            Some(4) => self.set_wheel_enabled(false, ui.ctx()),
+            _ => {}
         }
         if request == Some(2) { self.wheel.open_customizer(ui.ctx()); }
         if !self.wheel.is_visible() && !egui::Popup::is_any_open(ui.ctx()) && !self.panel_open && !self.fonts_open && !self.updates_open && !self.about_open {
@@ -253,6 +324,9 @@ impl Mobile {
             }
         }
         self.wheel.render(ui);
+        if let Some(enabled) = self.wheel.take_enable_request() {
+            self.set_wheel_enabled(enabled, ui.ctx());
+        }
         if let Some(layout) = self.wheel.take_layout_change() {
             if let Err(error) = self.pdf_stylus_set_layout(&layout) { log::warn!("Cannot save wheel layout: {error}"); }
         }
@@ -520,19 +594,42 @@ impl Mobile {
     // PDFCRAFT_ANDROID_EGUI_SCROLL_DIAGNOSTICS: inspect egui input before
     // the upstream canvas consumes it. Never alter, consume or delay events.
     pub fn observe_raw_input(&mut self, raw: &egui::RawInput) {
-        if !self.performance_enabled { return; }
+        // Always count event categories; never retain typed text or document content.
         for event in &raw.events {
             match event {
-                egui::Event::MouseWheel { unit, delta, .. } => {
-                    self.trackpad_scroll_events += 1;
-                    self.trackpad_last_native = format!(
-                        "egui wheel #{}: {:?}, x={:.2}, y={:.2}",
-                        self.trackpad_scroll_events, unit, delta.x, delta.y);
+                egui::Event::PointerMoved(_) => {
+                    self.raw_pointer_moves += 1;
+                    self.raw_last_event = "egui PointerMoved".into();
                 }
-                egui::Event::Zoom(factor) => {
+                egui::Event::PointerButton { button, pressed, .. } => {
+                    self.raw_pointer_buttons += 1;
+                    self.raw_last_event = format!("egui PointerButton {button:?} pressed={pressed}");
+                }
+                egui::Event::Touch { phase, .. } => {
+                    self.raw_touch_events += 1;
+                    self.raw_last_event = format!("egui Touch {phase:?}");
+                }
+                egui::Event::Key { key, pressed, .. } => {
+                    self.raw_key_events += 1;
+                    self.raw_last_event = format!("egui Key {key:?} pressed={pressed}");
+                }
+                egui::Event::MouseWheel { unit, delta, .. } => {
+                    self.raw_wheel_events += 1;
+                    self.raw_last_event = format!("egui MouseWheel {unit:?}");
+                    if self.performance_enabled {
+                        self.trackpad_scroll_events += 1;
+                        self.trackpad_last_native = format!(
+                            "egui wheel #{}: {:?}, x={:.2}, y={:.2}",
+                            self.trackpad_scroll_events, unit, delta.x, delta.y);
+                    }
+                }
+                egui::Event::Zoom(factor) if self.performance_enabled => {
                     self.trackpad_zoom_events += 1;
                     self.trackpad_last_native = format!(
                         "egui zoom #{}: {:.3}x", self.trackpad_zoom_events, factor);
+                }
+                egui::Event::PointerGone => {
+                    self.raw_last_event = "egui PointerGone".into();
                 }
                 _ => {}
             }
@@ -650,6 +747,9 @@ impl Mobile {
         });
         hide_requested
     }
+    pub fn take_open_picker_request(&mut self) -> bool {
+        std::mem::take(&mut self.open_picker_requested)
+    }
     pub fn handle_menu(&mut self, action: u8) {
         match action {
             4 => {
@@ -678,6 +778,19 @@ impl Mobile {
             }
             7 => {
                 self.panel_open = true;
+                return;
+            }
+            11 => {
+                self.open_picker_requested = true;
+                return;
+            }
+            10 => {
+                self.panel_open = true;
+                self.fonts_open = false;
+                self.trackpad_details_open = true;
+                self.performance_enabled = true;
+                egui_winit::pdfcraft_input::enabled(true);
+                self.trackpad_last_poll = None;
                 return;
             }
             9 => {
@@ -771,7 +884,7 @@ impl Mobile {
             });
         self.updates_open = open;
     }
-    pub fn dialog(&mut self, ctx: &egui::Context) {
+    pub fn dialog(&mut self, ctx: &egui::Context, home_input: (u64, u64, u64)) {
         if self.updates_open { self.updater_dialog(ctx); }
         if self.about_open {
             let mut open = self.about_open;
@@ -806,6 +919,12 @@ impl Mobile {
                 if ui.button("Check updates").clicked() { self.do_update_check(); }
                 ui.separator();
                 ui.label("PDFCraft Android • document fonts and releases").on_hover_text(&self.renderer);
+                if ui.button("Input diagnostics").on_hover_text("Show Android MotionEvent and egui input counters").clicked() {
+                    self.trackpad_details_open = true;
+                    self.performance_enabled = true;
+                    egui_winit::pdfcraft_input::enabled(true);
+                    self.perf_last_frame = None;
+                }
                 ui.label(crate::pdfcraft_ocr::status());
             });
             if self.gpu_details_open {
@@ -815,7 +934,29 @@ impl Mobile {
             }
             if self.trackpad_details_open {
                 ui.separator();
-                ui.heading("Trackpad diagnostics");
+                ui.heading("Android input diagnostics");
+                let (home_tiles, open_tile, open_dispatches) = home_input;
+                ui.label(format!("Home tile activations: {home_tiles}; Open file tile: {open_tile}; Open action dispatches: {open_dispatches}"));
+                let (native_events, native_source, native_action, native_tool, native_buttons, native_pointers) =
+                    egui_winit::pdfcraft_input::motion_snapshot();
+                ui.label(format!("Native Android MotionEvents: {native_events}"));
+                ui.monospace(format!("source=0x{native_source:X} action={native_action} tool={native_tool} buttons=0x{native_buttons:X} pointers={native_pointers}"));
+                ui.label(format!("egui received: pointer moves {}; pointer buttons {}; touch {}; keyboard {}; wheel {}",
+                    self.raw_pointer_moves, self.raw_pointer_buttons, self.raw_touch_events,
+                    self.raw_key_events, self.raw_wheel_events));
+                ui.monospace(format!("Last egui event: {}", self.raw_last_event));
+                ui.separator();
+                ui.heading("Stylus wheel trigger diagnostics");
+                ui.label(format!("Wheel enabled: {}; pen hover: {}; validated native signals: {}; Java signals: {}; blocked: {}",
+                    self.wheel.enabled, self.pen_hover(ctx).is_some(), self.wheel_native_signals, self.wheel_java_signals, self.wheel_blocked_signals));
+                ui.label(self.wheel_last_signal);
+                let (observed, accepted, last_id, last_code, matched) = android_activity::pdf_stylus_native_key_snapshot();
+                ui.label(format!("Native DPAD releases: {observed}; accepted: {accepted}; last device ID: {last_id}; code: {last_code}; matched: {matched}"));
+                ui.label(format!("Java saved setting: {:?}; matching device IDs: {:?}", self.pdf_stylus_enabled(), self.pdf_stylus_device_ids()));
+                ui.label(self.pdf_stylus_key_diagnostics(last_id).unwrap_or_else(|error| format!("Java key diagnostics unavailable: {error}")));
+                ui.small("Close diagnostics before testing the pen button; reopen to read these session counters.");
+                ui.separator();
+                ui.heading("Trackpad / performance diagnostics");
                 if ui.checkbox(&mut self.performance_enabled, "Enable performance measurements").changed() {
                     egui_winit::pdfcraft_input::enabled(self.performance_enabled);
                     self.perf_last_frame = None;
@@ -884,7 +1025,7 @@ impl Mobile {
                     "Java counters only see events delivered through the Activity. NativeActivity may route others directly to its native input queue. The egui counters show events actually delivered to the editor. Zero Java events alone is inconclusive."
                 ).small());
                 ui.label(egui::RichText::new(
-                    "Try a two-finger gesture over the document, then compare both counters and send a screenshot. Diagnostics are local to this session; no data is uploaded."
+                    "Tap a PDFCraft toolbar/menu control once, then send a screenshot of these counters. Diagnostics are local to this session; no data is uploaded."
                 ).small());
                 if ui.button("Hide trackpad diagnostics").clicked() {
                     self.trackpad_details_open = false;

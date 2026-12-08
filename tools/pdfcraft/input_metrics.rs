@@ -53,6 +53,28 @@ pub fn snapshot() -> (u64, u64, u64, u64, u64, f64, f64) {
     (EVENTS.load(Relaxed), scrolls, SOURCE.load(Relaxed), ACTION.load(Relaxed), last, hz, LATENCY.load(Relaxed) as f64 / 1000.0)
 }
 
+// Native Android input classification, sampled only while the diagnostics panel is enabled.
+static MOTION_EVENTS: AtomicU64 = AtomicU64::new(0);
+static MOTION_SOURCE: AtomicU64 = AtomicU64::new(0);
+static MOTION_ACTION: AtomicU64 = AtomicU64::new(0);
+static MOTION_TOOL: AtomicU64 = AtomicU64::new(0);
+static MOTION_BUTTONS: AtomicU64 = AtomicU64::new(0);
+static MOTION_POINTERS: AtomicU64 = AtomicU64::new(0);
+pub fn record_motion(source: u32, action: u32, tool: u32, buttons: u32, pointers: u32) {
+    if !ENABLED.load(Relaxed) { return; }
+    MOTION_EVENTS.fetch_add(1, Relaxed);
+    MOTION_SOURCE.store(source as u64, Relaxed);
+    MOTION_ACTION.store(action as u64, Relaxed);
+    MOTION_TOOL.store(tool as u64, Relaxed);
+    MOTION_BUTTONS.store(buttons as u64, Relaxed);
+    MOTION_POINTERS.store(pointers as u64, Relaxed);
+}
+pub fn motion_snapshot() -> (u64, u32, u32, u32, u32, u32) {
+    (MOTION_EVENTS.load(Relaxed), MOTION_SOURCE.load(Relaxed) as u32,
+     MOTION_ACTION.load(Relaxed) as u32, MOTION_TOOL.load(Relaxed) as u32,
+     MOTION_BUTTONS.load(Relaxed) as u32, MOTION_POINTERS.load(Relaxed) as u32)
+}
+
 /// Sum relative samples once per native batch; absolute touch coordinates are NOT summed.
 #[derive(Default)]
 pub struct ScrollBatch {

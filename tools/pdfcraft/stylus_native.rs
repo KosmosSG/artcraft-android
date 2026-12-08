@@ -9,6 +9,11 @@ struct PdfStylusNativeKeys {
     events: Vec<u8>,
     last_single: Option<std::time::Instant>,
     last_double: Option<std::time::Instant>,
+    observed_releases: u64,
+    accepted_releases: u64,
+    last_device: i32,
+    last_code: i32,
+    last_matched: bool,
 }
 #[cfg(feature = "native-activity")]
 static PDF_STYLUS_NATIVE_KEYS: std::sync::Mutex<PdfStylusNativeKeys> =
@@ -18,12 +23,13 @@ static PDF_STYLUS_NATIVE_KEYS: std::sync::Mutex<PdfStylusNativeKeys> =
         events: Vec::new(),
         last_single: None,
         last_double: None,
+        observed_releases: 0, accepted_releases: 0, last_device: -1, last_code: -1, last_matched: false,
     });
 
 #[cfg(feature = "native-activity")]
 pub fn pdf_stylus_configure(enabled: bool, ids: &[i32]) {
     if let Ok(mut state) = PDF_STYLUS_NATIVE_KEYS.lock() {
-        let ids: Vec<i32> = ids.iter().copied().take(16).filter(|id| *id > 0).collect();
+        let ids: Vec<i32> = ids.iter().copied().take(16).filter(|id| *id >= 0).collect();
         if state.enabled != enabled || state.allowed_ids != ids {
             state.events.clear();
             state.last_single = None;
@@ -37,9 +43,15 @@ pub fn pdf_stylus_configure(enabled: bool, ids: &[i32]) {
 #[cfg(feature = "native-activity")]
 pub fn pdf_stylus_native_capture(device: i32, code: i32, action: i32, repeat: i32) -> bool {
     let Ok(mut state) = PDF_STYLUS_NATIVE_KEYS.lock() else { return false };
-    if !state.enabled || !state.allowed_ids.contains(&device) || (code != 19 && code != 20) {
-        return false;
+    if code != 19 && code != 20 { return false; }
+    let matched = state.allowed_ids.contains(&device);
+    if action == 1 && repeat == 0 {
+        state.observed_releases = state.observed_releases.saturating_add(1);
+        state.last_device = device;
+        state.last_code = code;
+        state.last_matched = matched;
     }
+    if !state.enabled || !matched { return false; }
     // Consume BOTH DOWN and UP, but only the first UP (release) triggers.
     // Otherwise Android's usual DPAD navigation can change open menus.
     if action == 1 && repeat == 0 {
@@ -48,12 +60,20 @@ pub fn pdf_stylus_native_capture(device: i32, code: i32, action: i32, repeat: i3
         if last.is_none_or(|t| now.duration_since(t) >= std::time::Duration::from_millis(650))
             && state.events.len() < 16 {
             state.events.push(code as u8);
+            state.accepted_releases = state.accepted_releases.saturating_add(1);
             if code == 19 { state.last_double = Some(now); }
             else { state.last_single = Some(now); }
             log::info!("PdfStylusWheel: validated native pen button code={code} device={device}");
         }
     }
     true
+}
+
+// Read-only session counters distinguish disabled/unmatched input from an absent event.
+#[cfg(feature = "native-activity")]
+pub fn pdf_stylus_native_key_snapshot() -> (u64, u64, i32, i32, bool) {
+    PDF_STYLUS_NATIVE_KEYS.lock().map(|s| (s.observed_releases, s.accepted_releases,
+        s.last_device, s.last_code, s.last_matched)).unwrap_or((0, 0, -1, -1, false))
 }
 
 #[cfg(feature = "native-activity")]
@@ -121,4 +141,29 @@ mod hover_tests {
         super::pdf_stylus_clear_hover();
         assert_eq!(super::pdf_stylus_native_hover(), None);
     }
+}
+
+
+#[cfg(all(test, feature = "native-activity"))]
+#[test]
+fn native_pen_buttons_respect_opt_in_and_device_allowlist() {
+    pdf_stylus_configure(false, &[0, 42]);
+    let before = pdf_stylus_native_key_snapshot();
+    assert!(!pdf_stylus_native_capture(42, 20, 1, 0));
+    assert!(pdf_stylus_native_take().is_empty());
+    pdf_stylus_configure(true, &[0, 42]);
+    assert!(!pdf_stylus_native_capture(99, 20, 1, 0));
+    assert!(!pdf_stylus_native_capture(42, 21, 1, 0));
+    assert!(pdf_stylus_native_take().is_empty());
+    assert!(pdf_stylus_native_capture(42, 20, 0, 0));
+    assert!(pdf_stylus_native_take().is_empty());
+    assert!(pdf_stylus_native_capture(42, 20, 1, 0));
+    assert_eq!(pdf_stylus_native_take(), vec![20]);
+    assert!(pdf_stylus_native_capture(0, 19, 1, 0));
+    assert_eq!(pdf_stylus_native_take(), vec![19]);
+    let after = pdf_stylus_native_key_snapshot();
+    assert_eq!(after.0 - before.0, 4);
+    assert_eq!(after.1 - before.1, 2);
+    assert_eq!((after.2, after.3, after.4), (0, 19, true));
+    pdf_stylus_configure(false, &[]);
 }

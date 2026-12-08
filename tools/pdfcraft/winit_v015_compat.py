@@ -1,7 +1,7 @@
-"""PDFCraft v0.15/v0.17/v0.18/v0.19/v0.20/v0.21.1/v0.22.0 candidate-only pinned winit/Android input compatibility.
+"""PDFCraft v0.15/v0.17/v0.18/v0.19/v0.20/v0.21.1/v0.22.0/v0.23.2 candidate-only pinned winit/Android input compatibility.
 
 The shared builder's old vendored winit lacks the IME API required by the
-immutable egui-winit revision in PDFCraft v0.15/v0.17/v0.18/v0.19/v0.20/v0.21.1/v0.22.0. Start with the exact official
+immutable egui-winit revision in PDFCraft v0.15/v0.17/v0.18/v0.19/v0.20/v0.21.1/v0.22.0/v0.23.2. Start with the exact official
 Storytold winit commit, then retain the existing Android mouse/scroll/hover
 backend with only the upstream Android IME stubs restored.
 """
@@ -15,6 +15,7 @@ import tomllib
 from pathlib import Path
 
 PIN = "a517b3846ee8457d84ee4975110bfda6797c44dc"
+PIN_V0232 = "0dfcec0eb62fda5904137a63a6dd0c3d83295f45"
 EGUI_PIN = "6d518fc799681571963842f95b55a6b68431b15a"
 REMOTE = "https://github.com/storytold/winit.git"
 
@@ -62,12 +63,13 @@ def with_passive_stylus_hover(android_mod: str) -> str:
 def prepare(source: Path, builder_android: Path) -> None:
     raw = (source / "Cargo.toml").read_text()
     data = tomllib.loads(raw)
-    if data["workspace"]["package"]["version"] not in ("0.15.0", "0.17.0", "0.18.0", "0.19.0", "0.20.0", "0.21.1", "0.22.0"):
-        raise ValueError("Only audited official PDFCraft v0.15.0/v0.17.0/v0.18.0/v0.19.0/v0.20.0/v0.21.1/v0.22.0 are supported")
+    if data["workspace"]["package"]["version"] not in ("0.15.0", "0.17.0", "0.18.0", "0.19.0", "0.20.0", "0.21.1", "0.22.0", "0.23.2"):
+        raise ValueError("Only audited official PDFCraft v0.15.0/v0.17.0/v0.18.0/v0.19.0/v0.20.0/v0.21.1/v0.22.0/v0.23.2 are supported")
     patches = data["patch"]["crates-io"]
-    if patches["winit"].get("rev") != PIN or patches["winit"].get("git") != REMOTE:
+    pin = PIN_V0232 if data["workspace"]["package"]["version"] == "0.23.2" else PIN
+    if patches["winit"].get("rev") != pin or patches["winit"].get("git") != REMOTE:
         raise ValueError("PDFCraft official winit source pin changed")
-    expected_egui = "725a39fca940f77149ffbb9c58eef405a16997bc" if data["workspace"]["package"]["version"] in ("0.21.1", "0.22.0") else EGUI_PIN
+    expected_egui = ("f5025284445ea19c35f746d96fc0b75468b3f560" if data["workspace"]["package"]["version"] == "0.23.2" else "725a39fca940f77149ffbb9c58eef405a16997bc" if data["workspace"]["package"]["version"] in ("0.21.1", "0.22.0") else EGUI_PIN)
     if patches["egui"].get("rev") != expected_egui:
         raise ValueError("PDFCraft official egui source pin changed")
     vendor = source / "vendor" / "winit"
@@ -83,12 +85,18 @@ def prepare(source: Path, builder_android: Path) -> None:
     # Stylus hover must enter winit's CursorMoved stream to wake egui from
     # the very first pre-contact hover; leave contact and mouse paths intact.
     overlay = with_passive_stylus_hover(overlay)
+    if pin == PIN_V0232:
+        anchor = "                    Keycode::VolumeUp | Keycode::VolumeDown"
+        if overlay.count(anchor) != 1:
+            raise ValueError("NativeActivity system-key route changed")
+        overlay = overlay.replace(anchor,
+            "                    Keycode::Back => input_status = InputStatus::Unhandled,\n" + anchor)
     keycodes = (builder_android / "keycodes.rs").read_bytes()
     with tempfile.TemporaryDirectory(prefix=".pdfcraft-winit-", dir=vendor.parent) as temp:
         pinned = Path(temp) / "pinned"
         subprocess.run(["git", "init", "-q", str(pinned)], check=True)
         subprocess.run(
-            ["git", "-C", str(pinned), "fetch", "--depth=1", REMOTE, PIN], check=True
+            ["git", "-C", str(pinned), "fetch", "--depth=1", REMOTE, pin], check=True
         )
         subprocess.run(
             ["git", "-C", str(pinned), "checkout", "-q", "--detach", "FETCH_HEAD"], check=True
@@ -96,7 +104,7 @@ def prepare(source: Path, builder_android: Path) -> None:
         actual = subprocess.check_output(
             ["git", "-C", str(pinned), "rev-parse", "HEAD"], text=True
         ).strip()
-        if actual != PIN:
+        if actual != pin:
             raise ValueError("Pinned Storytold winit commit did not match")
         if "ImeResetCompleted" not in (pinned / "src/event.rs").read_text():
             raise ValueError("Official winit missing IME completion event")

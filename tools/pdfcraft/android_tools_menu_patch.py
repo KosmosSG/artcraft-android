@@ -89,6 +89,162 @@ pub(crate) fn paint(ctx: &egui::Context, painter: &Painter, rect: Rect) {
 
 install_approved_brand_module()
 
+# v0.23.2 uses craft-menu and keeps command execution in commands.rs.
+if "pub(crate) fn menu_bar_ui(&mut self, ui: &mut egui::Ui)" in text and "pub fn run_menu_command" not in text:
+    commands_path = src / "crates/ui-egui/src/commands.rs"
+    commands_text = commands_path.read_text()
+    if "PDFCRAFT_ANDROID_V0232_MENU" in text:
+        assert "ANDROID_TOOLS" in text and "PDFCRAFT_ANDROID_ICON_MENU" in text
+        assert "toggle_android_tools_visible" in commands_text and "android_wheel_action" in commands_text
+        assert "PDFCRAFT_ANDROID_HELP_REQUEST" in text
+        if 'ui.button("Test Open PDF picker")' not in text:
+            anchor = '                if ui.button("Input diagnostics…").clicked() {'
+            assert text.count(anchor) == 1, "PDFCraft Pc menu picker-test insertion anchor changed"
+            text = text.replace(anchor,
+                '                if ui.button("Test Open PDF picker").clicked() {\n'
+                '                    PDFCRAFT_ANDROID_HELP_REQUEST.store(11u8, std::sync::atomic::Ordering::Release); ui.close();\n'
+                '                }\n' + anchor, 1)
+        if 'ui.button("Input diagnostics…")' not in text:
+            anchor = '                if ui.button("About PDFCraft").clicked() {'
+            assert text.count(anchor) == 1, "PDFCraft Pc menu diagnostics insertion anchor changed"
+            text = text.replace(anchor,
+                '                if ui.button("Input diagnostics…").clicked() {\n'
+                '                    PDFCRAFT_ANDROID_HELP_REQUEST.store(10u8, std::sync::atomic::Ordering::Release); ui.close();\n'
+                '                }\n' + anchor, 1)
+        path.write_text(text)
+        print("PASS: v0.23.2 Android menu adapter and input diagnostics action applied")
+        sys.exit(0)
+
+    def replace_in(value, old, new, label):
+        count = value.count(old)
+        assert count == 1, f"PDFCraft v0.23.2 {label} anchor changed; found {count}"
+        return value.replace(old, new, 1)
+
+    text = replace_in(text, 'pub(crate) const PANEL: &str = "view.panel";',
+        'pub(crate) const PANEL: &str = "view.panel";\n'
+        'pub(crate) const ANDROID_TOOLS: &str = "view.android_tools";', "tools id")
+    text = replace_in(text, '    (NO_RECENT, "No recent files", None),',
+        '    (NO_RECENT, "No recent files", None),\n'
+        '    (ANDROID_TOOLS, "Android tools panel", None),', "EXTRA registry")
+    text = replace_in(text, '        view.extend(list(PANES, &mut used));',
+        '        view.extend(list(PANES, &mut used));\n'
+        '        #[cfg(target_os = "android")]\n'
+        '        view.push(self.menu_item(ANDROID_TOOLS, None, mac));', "View menu")
+
+    icon = r'''        // PDFCRAFT_ANDROID_ICON_MENU: approved Pc icon and Android-only settings.
+        #[cfg(target_os = "android")]
+        {
+            let mut theme_choice: Option<craft::theme::ModeChoice> = None;
+            let (rect, response) = ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::click());
+            crate::android_approved_brand::paint(ui.ctx(), ui.painter(), rect.shrink(2.0));
+            let response = response.on_hover_text("PDFCraft Android settings");
+            let _ = egui::Popup::menu(&response).show(|ui| {
+                ui.set_min_width(230.0);
+                for (name, action) in [("Import Fonts…", 1u8), ("Select Shared Font Folder…", 2), ("Refresh Fonts Folder", 3)] {
+                    if ui.button(name).clicked() {
+                        PDFCRAFT_ANDROID_HELP_REQUEST.store(action, std::sync::atomic::Ordering::Release);
+                        ui.close();
+                    }
+                }
+                ui.separator();
+                ui.menu_button("Stylus Wheel", |ui| {
+                    let mut enabled = ui.ctx().data(|d| d.get_temp::<bool>(egui::Id::new("pdfcraft.wheel.enabled")).unwrap_or(false));
+                    if ui.checkbox(&mut enabled, "Stylus Wheel On").changed() {
+                        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("pdfcraft.wheel.request"), if enabled { 3u8 } else { 4u8 }));
+                        ui.close();
+                    }
+                    if ui.button("Customization…").clicked() {
+                        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("pdfcraft.wheel.request"), 2u8));
+                        ui.close();
+                    }
+                });
+                // PDFCRAFT_ANDROID_PC_APPEARANCE: persist the owner-approved Light/Dark choices.
+                ui.menu_button("Appearance", |ui| {
+                    if ui.selectable_label(self.theme_preference == craft::theme::ModeChoice::Light, "Light").clicked() {
+                        theme_choice = Some(craft::theme::ModeChoice::Light); ui.close();
+                    }
+                    if ui.selectable_label(self.theme_preference == craft::theme::ModeChoice::Dark, "Dark").clicked() {
+                        theme_choice = Some(craft::theme::ModeChoice::Dark); ui.close();
+                    }
+                });
+                ui.separator();
+                // PDFCRAFT_ANDROID_DECKCRAFT_APP_UPDATES: startup-check state mirrors Java preference.
+                ui.menu_button("App Updates", |ui| {
+                    if ui.button("Check for Updates…").clicked() {
+                        PDFCRAFT_ANDROID_HELP_REQUEST.store(4u8, std::sync::atomic::Ordering::Release); ui.close();
+                    }
+                    let enabled = ui.ctx().data(|d| d.get_temp::<bool>(egui::Id::new("pdfcraft.android.startup.enabled")).unwrap_or(false));
+                    let label = if enabled { "✓  Toggle Update Check at Startup" } else { "    Toggle Update Check at Startup" };
+                    if ui.button(label).clicked() {
+                        PDFCRAFT_ANDROID_HELP_REQUEST.store(5u8, std::sync::atomic::Ordering::Release); ui.close();
+                    }
+                });
+                ui.separator();
+                if ui.button("Test Open PDF picker").clicked() {
+                    PDFCRAFT_ANDROID_HELP_REQUEST.store(11u8, std::sync::atomic::Ordering::Release); ui.close();
+                }
+                if ui.button("Input diagnostics…").clicked() {
+                    PDFCRAFT_ANDROID_HELP_REQUEST.store(10u8, std::sync::atomic::Ordering::Release); ui.close();
+                }
+                if ui.button("About PDFCraft").clicked() {
+                    PDFCRAFT_ANDROID_HELP_REQUEST.store(9, std::sync::atomic::Ordering::Release); ui.close();
+                }
+            });
+            if let Some(preference) = theme_choice { self.set_theme_preference(preference); }
+        }
+        let ctx = ui.ctx().clone();'''
+    text = replace_in(text, '        let ctx = ui.ctx().clone();', icon, "Pc icon menu")
+
+    text += r'''
+
+// PDFCRAFT_ANDROID_V0232_MENU: Android-only tools panel and Pc Help bridge.
+#[cfg(target_os = "android")]
+static ARTCRAFT_ANDROID_TOOLS_VISIBLE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+#[cfg(target_os = "android")]
+static PDFCRAFT_ANDROID_HELP_REQUEST: std::sync::atomic::AtomicU8 =
+    std::sync::atomic::AtomicU8::new(0);
+#[cfg(target_os = "android")]
+pub(crate) fn toggle_android_tools_visible() {
+    ARTCRAFT_ANDROID_TOOLS_VISIBLE.fetch_xor(true, std::sync::atomic::Ordering::AcqRel);
+}
+#[cfg(target_os = "android")]
+impl PdfCraftApp {
+    pub fn android_tools_visible(&self) -> bool {
+        ARTCRAFT_ANDROID_TOOLS_VISIBLE.load(std::sync::atomic::Ordering::Acquire)
+    }
+    pub fn set_android_tools_visible(&self, visible: bool) {
+        ARTCRAFT_ANDROID_TOOLS_VISIBLE.store(visible, std::sync::atomic::Ordering::Release);
+    }
+    pub fn take_android_tools_request(&self) -> u8 {
+        PDFCRAFT_ANDROID_HELP_REQUEST.swap(0, std::sync::atomic::Ordering::AcqRel)
+    }
+}
+'''
+    commands_text = replace_in(commands_text,
+        '            crate::menus::PANEL => self.choose_right_panel(crate::menus::panel(&fired.command)),',
+        '            crate::menus::PANEL => self.choose_right_panel(crate::menus::panel(&fired.command)),\n'
+        '            #[cfg(target_os = "android")]\n'
+        '            crate::menus::ANDROID_TOOLS => crate::menus::toggle_android_tools_visible(),',
+        "catalog command dispatch")
+    wheel = r'''    #[cfg(target_os = "android")]
+    pub fn android_wheel_action(&mut self, ctx: &egui::Context, id: &'static str) {
+        if self.active_ids().is_some() && !crate::menus::gated(self) && !crate::menus::text_editing(ctx) {
+            let _ = self.execute(ctx, id);
+        }
+    }
+
+'''
+    commands_text = replace_in(commands_text,
+        '    pub fn execute(&mut self, ctx: &egui::Context, id: &str) -> bool {',
+        wheel + '    pub fn execute(&mut self, ctx: &egui::Context, id: &str) -> bool {',
+        "stylus wheel command bridge")
+    commands_text += "\n// PDFCRAFT_ANDROID_V0232_MENU: Android stylus-wheel command bridge.\n"
+    commands_path.write_text(commands_text)
+    path.write_text(text)
+    print("PASS: v0.23.2 Pc menu, View tools toggle and stylus-wheel bridge patched")
+    sys.exit(0)
+
 if "fn menu_item(&self, id: &'static str, label: Option<&str>, mac: bool)" in text:
     menu_item_call = "self.menu_item(ANDROID_TOOLS, None, false)"
 elif "fn menu_item(&self, id: &'static str, label: Option<&str>)" in text:

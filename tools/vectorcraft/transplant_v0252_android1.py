@@ -572,11 +572,8 @@ def save_format_selector(root):
     # Reconstructed Android source can add framework result handling around
     # onActivityResult, so patch the Save picker method by scope instead of
     # requiring a brittle catch-to-annotation text span.
-    save_start = java.index("public void vcRequestSave(")
-    save_method_start = java.rfind("\n    public void vcRequestSave(", 0, save_start + 1)
-    if save_method_start < 0:
-        raise ValueError("Save picker method declaration is not at class indentation")
-    result_match = re.search(r"\n    (?:@Override\s+)?protected void onActivityResult\(", java[save_method_start:])
+    save_method_start = java.index("    public void vcRequestSave(")
+    result_match = re.search(r"\bprotected\s+void\s+onActivityResult\s*\(", java[save_method_start:])
     if result_match is None:
         raise ValueError("Save picker method has no following onActivityResult boundary")
     save_method_end = save_method_start + result_match.start()

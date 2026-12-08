@@ -868,6 +868,44 @@ def patch_test_apk_version(reference: Path) -> None:
     print("PASS: isolated Android test versionName 0.21.0-android.1 (App Info).")
 
 
+def install_shell_updater_dispatch(reference: Path) -> None:
+    """Use the generated shell's existing AndroidApp + JNI 0.22 route."""
+    builder = reference / "lib/build-common.sh"
+    src = builder.read_text(encoding="utf-8")
+    anchor = "        {inner_ui}\n        if self.back_pending {{"
+    if src.count(anchor) != 1:
+        raise SystemExit("CADCraft shell updater hook changed")
+    replacement = '''        {inner_ui}
+        // CADCRAFT_SHELL_UPDATER_V2: consume a one-shot menu request after rendering.
+        let update_requested = ui.ctx().data_mut(|d| {{
+            let id = egui::Id::new("cadcraft.updater.request");
+            let value = d.get_temp::<bool>(id).unwrap_or(false);
+            d.remove::<bool>(id);
+            value
+        }});
+        if update_requested {{
+            let app = self.app.clone();
+            let ctx = ui.ctx().clone();
+            app.clone().run_on_java_main_thread(Box::new(move || {{
+                let jvm = unsafe {{ JavaVM::from_raw(app.vm_as_ptr() as *mut _) }};
+                let result = jvm.attach_current_thread(|env| -> jni::errors::Result<()> {{
+                    let raw = app.activity_as_ptr() as jni::sys::jobject;
+                    let activity = unsafe {{ env.as_cast_raw::<JObject>(&raw)? }};
+                    env.call_method(&*activity, jni_str!("cadCheckUpdates"), jni_sig!("()V"), &[])?;
+                    Ok(())
+                }});
+                if let Err(error) = result {{
+                    log::error!("CADCraft updater dispatch failed: {{error}}");
+                    ctx.data_mut(|d| d.insert_temp(egui::Id::new("cadcraft.updater.error"),
+                        format!("Android updater unavailable: {{error}}")));
+                    ctx.request_repaint();
+                }}
+            }}));
+        }}
+        if self.back_pending {{'''
+    builder.write_text(src.replace(anchor, replacement, 1), encoding="utf-8")
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--source", required=True, type=Path)
@@ -879,6 +917,7 @@ def main() -> None:
     install_cadcraft_updater(args.reference)
     install_pen_button(args.reference)
     patch_test_apk_version(args.reference)
+    install_shell_updater_dispatch(args.reference)
 
 
 if __name__ == "__main__":

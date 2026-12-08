@@ -38,7 +38,11 @@ jobs:
           gh run download 47980612021 -R "$GITHUB_REPOSITORY" -n TEMP-SIGNED-DesignCraft-v0.22.0-android.5-ORIGINAL-PACKAGE-RELEASE-PREPARATION -D production
           gh run download 47980612021 -R "$GITHUB_REPOSITORY" -n DesignCraft-Android5-release-security-rescan -D security
           gh release download designcraft-v0.22.0-android.3 -R "$GITHUB_REPOSITORY" -p DesignCraft-v0.22.0-android.3-arm64-v8a.apk -D stable
-          gh api repos/$GITHUB_REPOSITORY/actions/jobs/147188853002/logs > audit/production-job.log
+          # Raw CI log is untrusted data. Allow escape bytes only into a file,
+          # never print the raw log to a terminal. The audit strips ANSI codes.
+          gh api --allow-escape-sequences repos/$GITHUB_REPOSITORY/actions/jobs/147188853002/logs > audit/production-job.log
+          test -s audit/production-job.log
+          printf '%s\n' '{"authenticated_runs":[47875952225,47980612021],"log_job":147188853002}' > audit/authenticated-inputs.json
       - name: Verify package identities and compare retained payloads without rebuilding
         run: python3 tools/designcraft/audit_android5_final_parity.py tested production security stable audit
       - uses: actions/upload-artifact@v4

@@ -316,9 +316,23 @@ jobs:
               python3 "$ROOT/tools/bind_v0252_android1_craft_libs.py" "$ROOT" --metadata "$RUNNER_TEMP/vc-final-metadata.json"
           fi
           '''
-          p.write_text(s.replace(anchor,gate+anchor,1))
+          s=s.replace(anchor,gate+anchor,1)
+          native='    if cargo ndk -t arm64-v8a -P "$MIN_SDK" -o "$ANDROID_DIR/jniLibs" build --release 2>&1 | tee "$ROOT/$LOG"; then'
+          assert s.count(native)==1
+          preflight='''    if [[ "$APP" == "vectorcraft" ]]; then
+              echo "VC_ANDROID_PREFLIGHT: checking final ARM64 release source"
+              if cargo ndk -t arm64-v8a -P "$MIN_SDK" check --release 2>&1 | tee "$ROOT/logs/vectorcraft-arm64-preflight.log"; then
+                  echo "VC_ANDROID_PREFLIGHT: PASS"
+              else
+                  fail "ARM64 Rust preflight failed; see vectorcraft-arm64-preflight.log"
+              fi
+          fi
+          '''
+          p.write_text(s.replace(native,preflight+native,1))
           PY
           mkdir -p candidate-build-diagnostics
+          df -h | tee candidate-build-diagnostics/disk-before.txt
+          free -h | tee candidate-build-diagnostics/memory-before.txt
           # Finish inside the Actions deadline so a timeout still leaves
           # time for diagnostic upload and disposable-key cleanup.
           set +e
@@ -326,6 +340,14 @@ jobs:
           build_status=${PIPESTATUS[0]}
           set -e
           printf 'builder_exit_code=%s\n' "$build_status" | tee candidate-build-diagnostics/status.txt
+          df -h > candidate-build-diagnostics/disk-after.txt
+          free -h > candidate-build-diagnostics/memory-after.txt
+          if test -f builder/logs/vectorcraft-arm64-preflight.log; then
+            cp builder/logs/vectorcraft-arm64-preflight.log candidate-build-diagnostics/
+          fi
+          if [ "$build_status" -ne 0 ]; then
+            { echo '### ARM64 candidate failure'; echo '~~~'; tail -n 80 candidate-build-diagnostics/build.log; echo '~~~'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
           if [ "$build_status" -ne 0 ]; then
             echo "::error::VectorCraft candidate builder exited $build_status (124 means timeout)"
             exit "$build_status"

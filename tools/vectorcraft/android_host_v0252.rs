@@ -62,7 +62,14 @@ impl AndroidHostFiles {
                 id, request.kind == PickKind::OpenMany, &open_mime(request)),
             PickKind::Save => {
                 let name = suggested_name(request);
-                self.bridge.request_save(id, &name, &mime_for_name(&name))
+                // Only a deferred document save can choose a different encoder.
+                // Already-encoded bytes (exports/assets) must keep their original format.
+                let choices = if ticket.bytes.is_none() { save_format_choices(request) } else { String::new() };
+                if choices.is_empty() {
+                    self.bridge.request_save(id, &name, &mime_for_name(&name))
+                } else {
+                    self.bridge.request_save_formats(id, &name, &choices)
+                }
             }
             PickKind::Folder => unreachable!(),
         };
@@ -163,6 +170,24 @@ fn open_mime(request: &PickRequest) -> String {
     if mimes.all(|mime| mime == first) { first } else { "*/*".into() }
 }
 
+// The upstream SaveFlow supplies one filter per writable document format,
+// with the current format first. The JNI payload is a line per extension/label.
+fn save_format_choices(request: &PickRequest) -> String {
+    if !matches!(request.purpose.as_str(), "document" | "template") || request.filters.len() < 2 {
+        return String::new();
+    }
+    let mut choices = Vec::new();
+    for filter in &request.filters {
+        let Some(ext) = filter.extensions.first() else { return String::new() };
+        if ext.is_empty() || !ext.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            return String::new();
+        }
+        let label = filter.name.replace(['\n', '\r', '\t'], " ");
+        choices.push(format!("{ext}\t{label}"));
+    }
+    choices.join("\n")
+}
+
 fn suggested_name(request: &PickRequest) -> String {
     let name = request.file_name.as_deref().and_then(|name| Path::new(name).file_name())
         .and_then(|name| name.to_str()).filter(|name| !name.trim().is_empty()).unwrap_or("Untitled");
@@ -181,7 +206,20 @@ fn picked_paths(request: &PickRequest, paths: Vec<String>) -> Picked {
     match request.kind {
         // SAF already selected the URI. Do not rename the staged path or
         // append an extension afterwards: that would lose the URI mapping.
-        PickKind::Save => Picked::Saved { path: first, file_type: None },
+        PickKind::Save => {
+            // Preserve the exact staging path/URI mapping. Returning the matching
+            // filter index lets upstream select its actual document encoder.
+            let file_type = if save_format_choices(request).is_empty() {
+                None
+            } else {
+                let ext = first.extension().and_then(|e| e.to_str()).unwrap_or("");
+                match request.filters.iter().position(|f| f.extensions.iter().any(|e| e.eq_ignore_ascii_case(ext))) {
+                    Some(index) => Some(index),
+                    None => return Picked::Failed("Android returned a filename outside the supported save formats".into()),
+                }
+            };
+            Picked::Saved { path: first, file_type }
+        },
         PickKind::Open => Picked::Paths(vec![first]),
         PickKind::OpenMany => Picked::Paths(std::iter::once(first).chain(paths).collect()),
         PickKind::Folder => Picked::Unavailable("Folder selection is not available".into()),

@@ -92,6 +92,18 @@ impl Mobile {
         mobile
     }
 
+    pub fn palette_exchange(&self, open: bool) -> bool {
+        let vm = unsafe { JavaVM::from_raw(self.app.vm_as_ptr() as *mut _) };
+        vm.attach_current_thread(|env| -> jni::errors::Result<bool> {
+            let raw = self.app.activity_as_ptr() as jni::sys::jobject;
+            let activity = unsafe { env.as_cast_raw::<JObject>(&raw)? };
+            match env.call_method(&*activity, jni_str!("pdfPaletteExchange"), jni_sig!("(Z)Z"), &[JValue::Bool(open)]) {
+                Ok(value) => value.z(),
+                Err(error) => { env.exception_clear(); Err(error) }
+            }
+        }).unwrap_or(false)
+    }
+
     pub fn dcs_exchange(&self, session: Option<u64>) -> Option<egui::Key> {
         let vm = unsafe { JavaVM::from_raw(self.app.vm_as_ptr() as *mut _) };
         let code = vm.attach_current_thread(|env| -> jni::errors::Result<i32> {

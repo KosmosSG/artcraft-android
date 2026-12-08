@@ -213,6 +213,28 @@ private synchronized boolean pdfDcsIntercept(KeyEvent event) {
     }
     return true;
 }
+// PDFCRAFT_ANDROID_PALETTE_ESCAPE: independent from D/C/S and the system Back gesture.
+private boolean pdfPaletteOpen = false, pdfPaletteEscape = false;
+public synchronized boolean pdfPaletteExchange(boolean open) {
+    if (pdfPaletteOpen != open) {
+        pdfPaletteOpen = open;
+        pdfPaletteEscape = false;
+    }
+    boolean answer = pdfPaletteEscape;
+    pdfPaletteEscape = false;
+    return answer;
+}
+private synchronized boolean pdfPaletteIntercept(KeyEvent event) {
+    if (!pdfPaletteOpen || pdfDcsSession >= 0L || !pdfKeyboardBack(event)) return false;
+    if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0
+            && !event.isCanceled() && hasWindowFocus()
+            && (event.getFlags() & KeyEvent.FLAG_SOFT_KEYBOARD) == 0
+            && !event.isCtrlPressed() && !event.isAltPressed()
+            && !event.isShiftPressed() && !event.isMetaPressed()) {
+        pdfPaletteEscape = true;
+    }
+    return true;
+}
 @Override public boolean dispatchKeyEvent(KeyEvent event) {
     if (pdfDcsIntercept(event)) return true;
     if (pdfStylusIntercept(event)) return true;

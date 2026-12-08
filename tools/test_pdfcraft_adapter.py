@@ -125,6 +125,22 @@ with tempfile.TemporaryDirectory() as folder:
     assert 'event.getKeyCode() == KeyEvent.KEYCODE_BACK' in java
     assert 'event.getFlags() & KeyEvent.FLAG_FALLBACK' in java and 'event.getScanCode() == 1' in java
     assert 'KEYBOARD_TYPE_ALPHABETIC' in java
+    assert 'pdfPaletteIntercept(event)' in java
+    assert 'pdfPaletteExchange' in java
+    assert 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' in java
+    assert 'application/vnd.openxmlformats-officedocument.presentationml.presentation' in java
+    assert 'application/rtf' in java
+    assert 'self.pdf_mobile.palette_exchange(palette)' in native
+    assert 'self.inner.palette_open = false;' in native
+    assert 'PDFCRAFT_ANDROID_PALETTE_ESCAPE' in native
+    if tomllib.loads((dst / 'Cargo.toml').read_text())['workspace']['package']['version'] == '0.23.2':
+        export = (dst / 'crates/ui-egui/src/workflows/export_ui.rs').read_text()
+        assert 'open_android_save_as' in export
+        assert 'app.save_active(ctx, crate::SaveTarget::As)' in export
+        assert 'PickRequest::save("export.file")' in export
+        assert 'PickRequest::folder("export.folder")' in export
+        assert 'app.export_office_dialog(ctx, OfficeFormat::Docx)' in export
+        assert 'target != app.active_ids().map(|(_, id)| id)' in export
     assert 'if (pdfKeyboardBack(event)) {' in java
     assert 'new android.window.OnBackAnimationCallback()' in java
     assert 'event.getTouchX() != 0f || event.getTouchY() != 0f' in java

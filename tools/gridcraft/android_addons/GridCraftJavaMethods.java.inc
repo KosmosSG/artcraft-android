@@ -702,11 +702,23 @@
     private final java.util.concurrent.atomic.AtomicBoolean gcClosePending = new java.util.concurrent.atomic.AtomicBoolean();
     public boolean gcTakeCloseShortcut() { return gcClosePending.getAndSet(false); }
     private final java.util.concurrent.atomic.AtomicBoolean gcEscapePending = new java.util.concurrent.atomic.AtomicBoolean();
-    private volatile boolean gcEditorActive;
+    // GC_ANDROID_ESCAPE_NOT_BACK_V2
     public boolean gcEditorEscape(boolean active) {
-        gcEditorActive = active;
-        boolean pending = gcEscapePending.getAndSet(false);
-        return active && pending;
+        return gcEscapePending.getAndSet(false);
+    }
+    public boolean gcHandleEscape(android.view.KeyEvent event) {
+        if (event == null) return false;
+        int code = event.getKeyCode();
+        // Linux KEY_ESC may be mapped to Android BACK by an external keyboard.
+        boolean mappedEscape = code == android.view.KeyEvent.KEYCODE_BACK
+                && event.getScanCode() == 1
+                && event.isFromSource(android.view.InputDevice.SOURCE_KEYBOARD);
+        if (code != android.view.KeyEvent.KEYCODE_ESCAPE && !mappedEscape) return false;
+        if (event.getAction() == android.view.KeyEvent.ACTION_DOWN
+                && event.getRepeatCount() == 0 && event.hasNoModifiers()) {
+            gcEscapePending.set(true);
+        }
+        return true; // consume both down and up, never trigger system Back
     }
     // GC_SYSTEM_BACK_MINIMIZE_V1: use the OS Back gesture, not a custom
     // touch recognizer. Both edges and the system Back button follow this route.
@@ -749,6 +761,7 @@
     }
 
     @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        if (gcHandleEscape(event)) return true;
         if (gcStylusWheelIntercept(event)) return true;
         if (gcHandleQuitShortcut(event)) return true;
         if (gcHandleSaveAsShortcut(event)) return true;
@@ -766,19 +779,6 @@
                     if (event.getRepeatCount() == 0) gcClosePending.set(true);
                 }
                 return true;
-            }
-            // Hardware Esc can arrive before Rust's latest frame has updated
-            // gcEditorActive (IME and native render loops run on different threads).
-            // Latch its first key-down regardless of the stale focus flag;
-            // Rust checks the *current* editor and modal state before cancelling.
-            if (!gcDialogActive && code == android.view.KeyEvent.KEYCODE_ESCAPE
-                    && event.hasNoModifiers() && event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
-                if (event.getRepeatCount() == 0) gcEscapePending.set(true);
-                if (gcEditorActive) {
-                    gcDialogKeys.add(code); // also consume paired key-up
-                    return true;
-                }
-                // When not editing, allow normal menu/back Esc handling.
             }
             int action = code == android.view.KeyEvent.KEYCODE_D ? 1 : code == android.view.KeyEvent.KEYCODE_C ? 2 : code == android.view.KeyEvent.KEYCODE_S ? 3 : 0;
             if (gcDialogActive && action != 0 && event.hasNoModifiers()) {

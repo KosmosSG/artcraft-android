@@ -150,10 +150,8 @@ pub fn cc_menu(app: &mut CadApp, ui: &mut egui::Ui, clicked: &mut Option<String>
         // the Android reference builder's unrelated global release feed.
         ui.menu_button("App Updates", |ui| {
             if ui.button("Check for Updates...").clicked() {
-                if !crate::cadcraft_android_wheel::check_cadcraft_updates() {
-                    notify(ui.ctx(), "Could not open Android updater. Reopen CADCraft and try again.");
-                    ui.ctx().request_repaint();
-                }
+                ui.ctx().data_mut(|d| d.insert_temp(Id::new("cadcraft.updater.request"), true));
+                notify(ui.ctx(), "Checking for CADCraft updates…");
                 ui.close();
             }
             ui.label("Download & install within CADCraft");
@@ -303,11 +301,6 @@ fn preview_actual_size(app: &CadApp, ctx: &egui::Context, dialog: Rect) {
         });
 }
 
-#[cfg(target_os = "android")]
-pub fn check_cadcraft_updates() -> bool {
-    cadcraft_android_updater_bridge::check_updates()
-}
-
 /// Visual pointer for hover-only Magic-Pencil motion. Painting is not a touch,
 /// and never changes selection/canvas input or triggers a wheel by itself.
 fn draw_hover_pointer(ctx: &egui::Context, pos: Option<Pos2>) {
@@ -322,6 +315,13 @@ fn draw_hover_pointer(ctx: &egui::Context, pos: Option<Pos2>) {
 /// Drawn above the CAD canvas without an always-visible launcher. A validated
 /// HONOR Magic-Pencil button event is the only normal path to open the wheel.
 pub fn show(app: &mut CadApp, ctx: &egui::Context, _bounds: egui::Rect) {
+    let error = ctx.data_mut(|d| {
+        let id = Id::new("cadcraft.updater.error");
+        let error = d.get_temp::<String>(id);
+        d.remove::<String>(id);
+        error
+    });
+    if let Some(error) = error { notify(ctx, &error); }
     // PhotoCraft parity: an AInputQueue pen key may be consumed without
     // causing a winit redraw. Poll at 100ms only while this feature is enabled,
     // never redraw a disabled or idle desktop app continuously.

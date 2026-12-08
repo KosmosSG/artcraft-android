@@ -76,20 +76,21 @@ jobs:
               s = p.read_text()
               assert s.count(old) == count, (path, old, s.count(old))
               p.write_text(s.replace(old, new))
-          exact("tools/cadcraft_android_patch.py", "com.artcraft.cadcraft.candidatev0210a1", "com.artcraft.cadcraft.candidatev0210a3", 1)
+          exact("tools/cadcraft_android_patch.py", "com.artcraft.cadcraft.candidatev0210a1", "com.artcraft.cadcraft.candidatev0210a4", 1)
           exact("tools/cadcraft_android_patch.py", "0.21.0-android.1", "0.21.0-android.2", 2)
-          exact("tools/cadcraft_android_updater_bridge.rs", "Java_com_artcraft_cadcraft_candidatev0210a1_CadCraftActivity_", "Java_com_artcraft_cadcraft_candidatev0210a3_CadCraftActivity_", 4)
+          exact("tools/cadcraft_android_updater_bridge.rs", "Java_com_artcraft_cadcraft_candidatev0210a1_CadCraftActivity_", "Java_com_artcraft_cadcraft_candidatev0210a4_CadCraftActivity_", 2)
           PY
           python3 -m py_compile tools/cadcraft_android_patch.py tools/cadcraft_icon_fix.py
           python3 tools/cadcraft_android_patch.py --source reference/source/cadcraft --reference reference
-          grep -Fq 'cadRegisterUpdaterNative' reference/templates/android/SafActivity.java
+          grep -Fq 'CADCRAFT_SHELL_UPDATER_V2' reference/lib/build-common.sh
+          grep -Fq 'cadCheckUpdates' reference/templates/android/SafActivity.java
           grep -Fq 'Checking for CADCraft updates' reference/templates/android/UpdateCheck.java
           grep -Fq 'moveTaskToBack(true)' reference/templates/android/SafActivity.java
           grep -Fq 'registerOnBackInvokedCallback' reference/templates/android/SafActivity.java
           grep -Fq 'enableOnBackInvokedCallback' reference/lib/android_project.py
           grep -Fq 'APP_VERSION="0.21.0-android.2"' reference/lib/build-common.sh
-          grep -Fq 'Java_com_artcraft_cadcraft_candidatev0210a3_CadCraftActivity_cadWheelButtonNative' reference/source/cadcraft/crates/cadcraft-android-updater-bridge/src/lib.rs
-          grep -Fq 'Java_com_artcraft_cadcraft_candidatev0210a3_CadCraftActivity_cadStylusHoverNative' reference/source/cadcraft/crates/cadcraft-android-updater-bridge/src/lib.rs
+          grep -Fq 'Java_com_artcraft_cadcraft_candidatev0210a4_CadCraftActivity_cadWheelButtonNative' reference/source/cadcraft/crates/cadcraft-android-updater-bridge/src/lib.rs
+          grep -Fq 'Java_com_artcraft_cadcraft_candidatev0210a4_CadCraftActivity_cadStylusHoverNative' reference/source/cadcraft/crates/cadcraft-android-updater-bridge/src/lib.rs
           grep -Fq 'cad_stylus_metadata_authorize' reference/vendor/android-activity/src/lib.rs
           grep -Fq 'Pair Stylus Button' reference/source/cadcraft/crates/ui-egui/src/cadcraft_android_wheel.rs
           grep -Fq 'crate::framework::escape_pressed(ui.ctx())' reference/source/cadcraft/crates/ui-egui/src/closing.rs
@@ -134,7 +135,7 @@ jobs:
           set -Eeuo pipefail
           test ! -e reference/keys/artcraft-builder.jks
           bash reference/build.sh -cadcraft -tag=v0.21.0 --noupdate \
-            -appname=CADCraft -packagename=com.artcraft.cadcraft.candidatev0210a3 \
+            -appname=CADCraft -packagename=com.artcraft.cadcraft.candidatev0210a4 \
             -appicon="$GITHUB_WORKSPACE/reference/assets/cadcraft/cc-icon-1024.png"
           mkdir -p dist
           src="$(find reference/output -maxdepth 1 -name 'cadcraft-*.apk' -type f -print -quit)"
@@ -148,7 +149,7 @@ jobs:
           apk="dist/CADCraft-v0.21.0-UPDATER-ARM64-TEST.apk"
           unzip -t "$apk" | tail -1
           aapt dump badging "$apk" | tee dist/apk-badging.txt
-          grep -Fq "package: name='com.artcraft.cadcraft.candidatev0210a3'" dist/apk-badging.txt
+          grep -Fq "package: name='com.artcraft.cadcraft.candidatev0210a4'" dist/apk-badging.txt
           grep -Fq "versionName='0.21.0-android.2'" dist/apk-badging.txt
           grep -Fxq "native-code: 'arm64-v8a'" dist/apk-badging.txt
           apksigner verify --verbose --print-certs "$apk" | tee dist/apk-signing.txt
@@ -156,16 +157,14 @@ jobs:
           mkdir -p "$RUNNER_TEMP/cadcraft-native"
           unzip -p "$apk" lib/arm64-v8a/libcadcraft_android.so > "$RUNNER_TEMP/cadcraft-native/libcadcraft_android.so"
           readelf -Ws "$RUNNER_TEMP/cadcraft-native/libcadcraft_android.so" > "$RUNNER_TEMP/cadcraft-native/symbols"
-          grep -F 'Java_com_artcraft_cadcraft_candidatev0210a3_CadCraftActivity_cadWheelButtonNative' "$RUNNER_TEMP/cadcraft-native/symbols"
-          grep -F 'Java_com_artcraft_cadcraft_candidatev0210a3_CadCraftActivity_cadStylusHoverNative' "$RUNNER_TEMP/cadcraft-native/symbols"
-          grep -F 'Java_com_artcraft_cadcraft_candidatev0210a3_CadCraftActivity_cadRegisterUpdaterNative' "$RUNNER_TEMP/cadcraft-native/symbols"
-          grep -F 'Java_com_artcraft_cadcraft_candidatev0210a3_CadCraftActivity_cadUnregisterUpdaterNative' "$RUNNER_TEMP/cadcraft-native/symbols"
+          grep -F 'Java_com_artcraft_cadcraft_candidatev0210a4_CadCraftActivity_cadWheelButtonNative' "$RUNNER_TEMP/cadcraft-native/symbols"
+          grep -F 'Java_com_artcraft_cadcraft_candidatev0210a4_CadCraftActivity_cadStylusHoverNative' "$RUNNER_TEMP/cadcraft-native/symbols"
           : > "$RUNNER_TEMP/cadcraft-native/dex-strings"
           while read -r dex; do
             unzip -p "$apk" "$dex" > "$RUNNER_TEMP/cadcraft-native/current.dex"
             strings "$RUNNER_TEMP/cadcraft-native/current.dex" >> "$RUNNER_TEMP/cadcraft-native/dex-strings"
           done < <(unzip -Z1 "$apk" | grep -E '^classes[0-9]*[.]dex$')
-          for symbol in cadWheelButtonNative cadStylusHoverNative cadStylusIntercept cadMoveTaskToBackground moveTaskToBack registerOnBackInvokedCallback cadCheckUpdates cadRegisterUpdaterNative cadUnregisterUpdaterNative currentTag; do
+          for symbol in cadWheelButtonNative cadStylusHoverNative cadStylusIntercept cadMoveTaskToBackground moveTaskToBack registerOnBackInvokedCallback cadCheckUpdates currentTag; do
             grep -Fq "$symbol" "$RUNNER_TEMP/cadcraft-native/dex-strings"
           done
           (cd dist && sha256sum CADCraft-v0.21.0-UPDATER-ARM64-TEST.apk > SHA256SUMS.txt)

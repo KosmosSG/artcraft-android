@@ -79,8 +79,6 @@ def install_pen_button(reference: Path) -> None:
     if source.count(anchor) != 1:
         raise SystemExit("CADCraft pen Activity anchor changed")
     inject = """public final class __CLASS__ extends NativeActivity {
-    private native void cadRegisterUpdaterNative();
-    private native void cadUnregisterUpdaterNative();
     // Java Activity is the safe classloader boundary for the CAD updater.
     public void cadCheckUpdates() {
         runOnUiThread(() -> {
@@ -326,11 +324,6 @@ def install_pen_button(reference: Path) -> None:
             or "void onBackPressed(" in source):
         raise SystemExit("CADCraft Back lifecycle anchor changed")
     source = source.replace(back_create, back_create + """
-        try {
-            cadRegisterUpdaterNative();
-        } catch (UnsatisfiedLinkError error) {
-            Log.e(TAG, "CADCraft updater registration unavailable", error);
-        }
         if (android.os.Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
@@ -350,15 +343,6 @@ def install_pen_button(reference: Path) -> None:
 """ + back_anchor, 1)
     if source.count("CADCRAFT_ANDROID_BACK_MINIMIZE") != 1:
         raise SystemExit("CADCraft Back override not installed")
-    destroy_anchor = "    protected void onDestroy() {"
-    if source.count(destroy_anchor) != 1:
-        raise SystemExit("CADCraft updater destroy anchor changed")
-    source = source.replace(destroy_anchor, destroy_anchor + """
-        try {
-            cadUnregisterUpdaterNative();
-        } catch (UnsatisfiedLinkError error) {
-            Log.w(TAG, "CADCraft updater unregistration unavailable", error);
-        }""", 1)
     # Opt in explicitly on target SDK 35; older Android ignores the attribute.
     generator = reference / "lib/android_project.py"
     manifest_source = generator.read_text(encoding="utf-8")
@@ -884,6 +868,44 @@ def patch_test_apk_version(reference: Path) -> None:
     print("PASS: isolated Android test versionName 0.21.0-android.1 (App Info).")
 
 
+def install_shell_updater_dispatch(reference: Path) -> None:
+    """Use the generated shell's existing AndroidApp + JNI 0.22 route."""
+    builder = reference / "lib/build-common.sh"
+    src = builder.read_text(encoding="utf-8")
+    anchor = "        {inner_ui}\n        if self.back_pending {{"
+    if src.count(anchor) != 1:
+        raise SystemExit("CADCraft shell updater hook changed")
+    replacement = '''        {inner_ui}
+        // CADCRAFT_SHELL_UPDATER_V2: consume a one-shot menu request after rendering.
+        let update_requested = ui.ctx().data_mut(|d| {{
+            let id = egui::Id::new("cadcraft.updater.request");
+            let value = d.get_temp::<bool>(id).unwrap_or(false);
+            d.remove::<bool>(id);
+            value
+        }});
+        if update_requested {{
+            let app = self.app.clone();
+            let ctx = ui.ctx().clone();
+            app.clone().run_on_java_main_thread(Box::new(move || {{
+                let jvm = unsafe {{ JavaVM::from_raw(app.vm_as_ptr() as *mut _) }};
+                let result = jvm.attach_current_thread(|env| -> jni::errors::Result<()> {{
+                    let raw = app.activity_as_ptr() as jni::sys::jobject;
+                    let activity = unsafe {{ env.as_cast_raw::<JObject>(&raw)? }};
+                    env.call_method(&*activity, jni_str!("cadCheckUpdates"), jni_sig!("()V"), &[])?;
+                    Ok(())
+                }});
+                if let Err(error) = result {{
+                    log::error!("CADCraft updater dispatch failed: {{error}}");
+                    ctx.data_mut(|d| d.insert_temp(egui::Id::new("cadcraft.updater.error"),
+                        format!("Android updater unavailable: {{error}}")));
+                    ctx.request_repaint();
+                }}
+            }}));
+        }}
+        if self.back_pending {{'''
+    builder.write_text(src.replace(anchor, replacement, 1), encoding="utf-8")
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--source", required=True, type=Path)
@@ -895,6 +917,7 @@ def main() -> None:
     install_cadcraft_updater(args.reference)
     install_pen_button(args.reference)
     patch_test_apk_version(args.reference)
+    install_shell_updater_dispatch(args.reference)
 
 
 if __name__ == "__main__":

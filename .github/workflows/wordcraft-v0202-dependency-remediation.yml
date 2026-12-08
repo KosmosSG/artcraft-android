@@ -1,0 +1,101 @@
+name: WordCraft targeted dependency remediation trial (no APK)
+on:
+  push:
+    branches: [integration/wordcraft-v0201-clean-port-20261207]
+    paths: ['.github/workflows/wordcraft-v0202-dependency-remediation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/wordcraft-v0201-clean-port-20261207'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: storytold/wordcraft
+          ref: 683cf4f8c89b7cad951f6189aa57696f8acd20a4
+          persist-credentials: false
+      - name: Apply narrowly scoped fixes to disposable upstream checkout
+        env:
+          CARGO_BUILD_JOBS: '2'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          test "$(git rev-parse HEAD)" = 683cf4f8c89b7cad951f6189aa57696f8acd20a4
+          rustup toolchain install 1.95.0 --profile minimal
+          rustup target add --toolchain 1.95.0 aarch64-linux-android
+          cargo +1.95.0 update -p serde_json --precise 1.0.157
+          cargo +1.95.0 update -p url --precise 2.5.9
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("Cargo.toml")
+          s=p.read_text()
+          old='zip = { version = "3", default-features = false, features = ["deflate"] }'
+          new='zip = { version = "=9.1.0", default-features = false, features = ["deflate-flate2"] }'
+          assert s.count(old)==1,"Pinned ZIP dependency declaration changed"
+          p.write_text(s.replace(old,new))
+          PY
+          # Resolve only the manifest change; existing craft-zip already pins
+          # a compatible ZIP 9.1.0 through the original upstream lock.
+          cargo +1.95.0 metadata --format-version 1 --no-deps > evidence/workspace-metadata.json
+          cargo +1.95.0 update -p zip@3.0.0 --precise 9.1.0
+          python3 - <<'PY'
+          import tomllib
+          from pathlib import Path
+          p=tomllib.loads(Path("Cargo.lock").read_text())["package"]
+          for name,version in (("serde_json","1.0.157"),("url","2.5.9"),("zip","9.1.0")):
+              actual={x["version"] for x in p if x["name"]==name}
+              assert actual=={version},(name,actual)
+          PY
+          git diff -- Cargo.toml Cargo.lock > evidence/proposed-dependency.patch
+          cp Cargo.lock evidence/remediated-Cargo.lock
+          sha256sum Cargo.lock | tee evidence/lock-sha256.txt
+      - name: Validate document and ZIP migration compatibility
+        env:
+          CARGO_BUILD_JOBS: '2'
+          CARGO_INCREMENTAL: '0'
+          CARGO_PROFILE_TEST_DEBUG: '0'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo +1.95.0 test --locked -p wordcraft-docx -p wordcraft-formats -p wordcraft-validate --no-fail-fast 2>&1 | tee evidence/patched-format-tests.log
+      - name: Record Android target dependency graph and residual advisories
+        if: always()
+        env:
+          CARGO_BUILD_JOBS: '2'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s evidence/remediated-Cargo.lock
+          cargo +1.95.0 tree --locked --target aarch64-linux-android -p wordcraft-ui-egui -e normal --prefix none > evidence/android-ui-dependencies.txt
+          cargo +1.95.0 install cargo-audit --locked --version 0.22.1
+          set +e
+          cargo audit --file Cargo.lock --json > evidence/patched-audit.json
+          status=$?
+          set -e
+          python3 - "$status" <<'PY'
+          import json,sys
+          from pathlib import Path
+          d=json.loads(Path("evidence/patched-audit.json").read_text())
+          findings=d["vulnerabilities"]["list"]
+          for x in findings:
+              a=x["advisory"]; p=x["package"]
+              print(a["id"],p["name"],p["version"],x.get("affected"))
+          # The single known AVX-512 advisory is not an ARM64 vulnerability.
+          # Record it rather than suppress it in cargo-audit. The upstream
+          # workspace graph is not the generated Android builder graph.
+          remaining=[x for x in findings if not (x["advisory"]["id"]=="RUSTSEC-2026-0620" and x.get("affected",{}).get("arch")==["x86_64"])]
+          assert not remaining,"Residual potentially applicable vulnerabilities"
+          assert int(sys.argv[1])==0 or findings,"Unexpected audit failure"
+          PY
+      - name: Retain patch, lockfile, tests and advisory evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: wordcraft-dependency-remediation-trial
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 14

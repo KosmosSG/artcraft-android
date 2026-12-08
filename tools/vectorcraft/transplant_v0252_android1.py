@@ -580,19 +580,19 @@ def save_format_selector(root):
     save_method = java[save_method_start:save_method_end]
     # Scope cleanup to the unique failure callback within this picker method.
     # Reconstructed Android releases vary in catch type and whitespace.
-    error_calls = list(re.finditer(r"enqueueError\\s*\\(\\s*id\\s*,", save_method))
+    error_calls = list(re.finditer(r"enqueueError\s*\(\s*id\s*,", save_method))
     if len(error_calls) != 1:
         raise ValueError(
             f"expected one error callback in reconstructed Save picker method, got {len(error_calls)}: {save_method!r}"
         )
     callback = error_calls[0].start()
-    line_start = save_method.rfind("\\n", 0, callback) + 1
-    indent_match = re.match(r"[ \\t]*", save_method[line_start:callback])
+    line_start = save_method.rfind("\n", 0, callback) + 1
+    indent_match = re.match(r"[ \t]*", save_method[line_start:callback])
     indent = indent_match.group(0) if indent_match else ""
     cleanup = (
-        "vcSelectedSaveExtensions.remove(id);\\n" + indent
-        + "suggestedNames.remove(id);\\n" + indent
-        + "requestIds.remove(REQ_SAVE);\\n" + indent
+        "vcSelectedSaveExtensions.remove(id);\n" + indent
+        + "suggestedNames.remove(id);\n" + indent
+        + "requestIds.remove(REQ_SAVE);\n" + indent
     )
     patched_method = save_method[:line_start] + cleanup + save_method[line_start:]
     java = java[:save_method_start] + patched_method + java[save_method_end:]

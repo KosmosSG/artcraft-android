@@ -22,7 +22,7 @@ def test_summary(folder):
         for k in sums:sums[k]+=int(node.attrib.get(k,0))
         names += [x.attrib.get("name","") for x in node.iter("testcase")]
     require(sums["tests"]>=16 and all(sums[k]==0 for k in ("failures","errors","skipped")),"unit tests not all passed")
-    for name in ["roundTripAndExactTag","deduplicatesAndRejectsMalformed","detectsReplacedAssetAndConflictingChecksum","rejectsWrongUrlDuplicateAssetsAndDraft","rejectsMissingDigestAndUnboundedSize","knownPublisherPinsAreIndependent","columnsRespondToWidthAndTextScale","actionsStackOnNarrowOrLargeText"]:
+    for name in ["roundTripAndExactTag","deduplicatesAndRejectsMalformed","detectsReplacedAssetAndConflictingChecksum","rejectsWrongUrlDuplicateAssetsAndDraft","rejectsMissingDigestAndUnboundedSize","knownPublisherPinsAreIndependent","columnsRespondToWidthAndTextScale","actionsStackOnNarrowOrLargeText","sidebarAdaptsToOrientationAndFontScale","compactFooterProtectsTextAtLargeScale"]:
         require(name in names,"missing regression test "+name)
     return sums
 def cert(path):
@@ -91,6 +91,7 @@ for marker in ['#000000','#30363B','#087F75','"Update All"','"Install All"','mov
 require("MAX=13" in queue and "MAX_APK_BYTES" in catalog,"resource bounds missing")
 require("button.setMinHeight(dp(48))" in main and "LauncherLayout.columns(" in main and "addQuickActions(page)" in main,"responsive layout changes missing")
 require("new LinearLayout.LayoutParams(-2,dp(34))" not in main,"clipped fixed-height filter restored")
+require("buildSidebar(workspace)" in main and "LauncherLayout.useSidebar(" in main and "LauncherLayout.stackCardFooter(" in main and "onSaveInstanceState(" in main,"hybrid adaptive layout missing")
 require("newSingleThreadExecutor()" in main and "getUsableSpace()" in main,"worker/storage safeguards missing")
 # Review identifies source/host evidence; no physical performance, power or input claim.
 test_evidence=f"Unoptimized and optimized JUnit: {after['tests']} tests each, 0 failures/errors/skips; XML retained"
@@ -106,7 +107,7 @@ report={"schema_version":1,"app":"artcraft-launcher","source_commit":SOURCE,"apk
  "input":gate("Review native views and Back routing; Android lint",["Android widget interactions retained; Back moves task to background; installer requires explicit confirmation","lint-results-debug.xml: no errors/fatal issues"],["Touch, trackpad, keyboard, stylus click, menu scrolling, Back, rotation and dialog focus"]),
  "battery_thermal":gate("Review foreground polling lifecycle and background work ownership",["Polling removed onPause and when APK ready; one worker; system DownloadManager manages transfer; bounded metadata I/O"],["Measure idle and active network power, thermal and background behavior"]),
  "security":gate("Verify APK/package/cert/permissions and release-integrity regressions",[f"Verified 11 distinct publisher pins from registry and immutable stable release pairs; publisher-certificate-audit.json",f"Disposable test cert {candidate_cert}; differs from production {baseline_cert}","Exact GitHub asset digest plus checksum, package identity, nondecreasing update policy (strict versionCode increase), private read-only provider; no uninstall path",test_evidence],["Device permission prompt, signer mismatch, cancelled installer, Play Protect and fresh-install behavior"]),
- "ui_ux":gate("Compare approved branding and native controls; inspect candidate resources",[f"Approved Ac icon exact SHA-256 {icon_sha}; black/charcoal/teal palette retained","41-entry native catalogue; selectable batch actions; visible progress and cancel; no silent installs"],["Check light/dark, tablet grid/table, touch targets, queue messages, safe areas and accessibility"]),
+ "ui_ux":gate("Compare approved branding and native controls; inspect candidate resources",[f"Approved Ac icon exact SHA-256 {icon_sha}; black/charcoal/teal palette retained","41-entry native catalogue; adaptive landscape sidebar/portrait tabs, compact cards, detail actions, selectable batch actions; visible progress and cancel; no silent installs"],["Check light/dark, tablet grid/table, touch targets, queue messages, safe areas and accessibility"]),
  "apk_size":gate("Measured same-commit unoptimized and optimized builds; ZIP and package verification",[f"Unoptimized {measure['unoptimized_bytes']} bytes; optimized {size} bytes; published baseline 45,816 bytes","R8 optimization; no native ABI-specific binaries; exact candidate SHA-256 verified",R["owner_approval"]],[]),
  "regression":gate("Repeat native unit tests before and after R8; verify baseline and final APK identity",[test_evidence,"Catalogue retains 13 official and 28 community entries; version/tag/asset/digest/queue tests","Baseline diff, verified icon, signatures, package identities and ZIP evidence retained"],["Run owner device regression matrix including restart/recovery, update, install, cancellation, preview channel, existing app data and native UX"])
  },

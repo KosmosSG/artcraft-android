@@ -1,4 +1,4 @@
-name: FilmCraft v0.21.1 Android.1 compressed native packaging golden pretest TEST (DISPOSABLE)
+name: FilmCraft v0.21.1 Android.2 Save As format selector TEST (DISPOSABLE)
 'on':
   push:
     branches:
@@ -217,6 +217,7 @@ jobs:
         # FilmCraft v0.21's egui 0.37 IME API requires its matching storyTold winit fork.
         # Do not overwrite either upstream Git pin with older Android builder vendors.
         python3 suite/tools/filmcraft/stage_v0210_builder_deps.py filmcraft-builder/lib/build-common.sh
+        python3 suite/tools/filmcraft/patch_v0211_save_format.py filmcraft-builder
         mkdir -p filmcraft-builder/tools/filmcraft
         cp suite/tools/filmcraft/FilmCraftActivity.features.v0210.java.inc filmcraft-builder/tools/filmcraft/FilmCraftActivity.features.v019.bottom-feedback.java.inc
         cp suite/tools/filmcraft/filmcraft_features_v0210.rs filmcraft-builder/tools/filmcraft/filmcraft_features_v019_bottom_feedback.rs
@@ -277,9 +278,9 @@ jobs:
     - name: Build separate-install FilmCraft ARM64 TEST APK with disposable signer
       shell: bash
       env:
-        FILMCRAFT_ANDROID_VERSION_NAME: 0.21.1-android.1-test
-        FILMCRAFT_TEST_PACKAGE: com.artcraft.filmcraft.candidate_v0211a1
-        FILMCRAFT_EPHEMERAL_VERSION_CODE: '2101001'
+        FILMCRAFT_ANDROID_VERSION_NAME: 0.21.1-android.2-test
+        FILMCRAFT_TEST_PACKAGE: com.artcraft.filmcraft.candidate_v0211a2
+        FILMCRAFT_EPHEMERAL_VERSION_CODE: '2101002'
         ARTCRAFT_TARGET_SDK: '35'
       run: |
         set -euo pipefail
@@ -290,13 +291,13 @@ jobs:
         python3 suite/tools/filmcraft/stage_v0210_gradle_retry.py filmcraft-builder/lib/build-common.sh
         bash -n filmcraft-builder/lib/build-common.sh
         cd filmcraft-builder
-        bash build.sh -filmcraft -packagename=com.artcraft.filmcraft.candidate_v0211a1 -appicon="$GITHUB_WORKSPACE/suite/assets/filmcraft/fc-user-approved.png"
+        bash build.sh -filmcraft -packagename=com.artcraft.filmcraft.candidate_v0211a2 -appicon="$GITHUB_WORKSPACE/suite/assets/filmcraft/fc-user-approved.png"
         test -s output/filmcraft-0.21.1.apk
-        mv -- output/filmcraft-0.21.1.apk output/filmcraft-0.21.1-android.1-test.apk
-        test -s output/filmcraft-0.21.1-android.1-test.apk
-        printf 'FilmCraft Android.1 APK bytes: '
-        stat -c %s output/filmcraft-0.21.1-android.1-test.apk
-        echo "FilmCraft Android.1 APK size: $(stat -c %s output/filmcraft-0.21.1-android.1-test.apk) bytes (strip=symbols, thin LTO)" >> "$GITHUB_STEP_SUMMARY"
+        mv -- output/filmcraft-0.21.1.apk output/filmcraft-0.21.1-android.2-test.apk
+        test -s output/filmcraft-0.21.1-android.2-test.apk
+        printf 'FilmCraft Android.2 APK bytes: '
+        stat -c %s output/filmcraft-0.21.1-android.2-test.apk
+        echo "FilmCraft Android.2 APK size: $(stat -c %s output/filmcraft-0.21.1-android.2-test.apk) bytes (strip=symbols, thin LTO)" >> "$GITHUB_STEP_SUMMARY"
     - name: Save successful Gradle dependencies before later APK gates
       uses: actions/cache/save@v4
       continue-on-error: true
@@ -318,7 +319,7 @@ jobs:
     - name: Review compiled Android feature contracts
       id: compiled_features
       continue-on-error: true
-      run: python3 suite/tools/filmcraft/verify_android_features_apk_v019.py filmcraft-builder/output/filmcraft-0.21.1-android.1-test.apk integrated-candidate
+      run: python3 suite/tools/filmcraft/verify_android_features_apk_v019.py filmcraft-builder/output/filmcraft-0.21.1-android.2-test.apk integrated-candidate
     - name: Record exact keyboard candidate source
       run: |
         mkdir -p integrated-candidate
@@ -348,7 +349,7 @@ jobs:
     - name: Retain APK and verification evidence (no release)
       uses: actions/upload-artifact@v5
       with:
-        name: FilmCraft-v0211-android1-ARM64-TEST-ONLY
+        name: FilmCraft-v0211-android2-ARM64-TEST-ONLY
         path: integrated-candidate/
         retention-days: 30
         if-no-files-found: error
@@ -356,7 +357,7 @@ jobs:
       if: failure()
       uses: actions/upload-artifact@v5
       with:
-        name: FilmCraft-v0211-android1-GOLDEN-BLOCKED-INTERNAL
+        name: FilmCraft-v0211-android2-GOLDEN-BLOCKED-INTERNAL
         path: |
           integrated-candidate/*.json
           integrated-candidate/*.txt
@@ -371,7 +372,7 @@ jobs:
       if: failure()
       uses: actions/upload-artifact@v5
       with:
-        name: FilmCraft-v0211-android1-diagnostics
+        name: FilmCraft-v0211-android2-diagnostics
         path: filmcraft-builder/logs/
         retention-days: 7
         if-no-files-found: warn

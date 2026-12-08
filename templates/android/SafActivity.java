@@ -392,21 +392,74 @@ public final class __CLASS__ extends NativeActivity {
         });
     }
 
+    // EffectCraft project serialization is selected by the staged path extension.
+    private boolean ecProjectFormats() {
+        return "EffectCraftActivity".equals(getClass().getSimpleName());
+    }
+
+    private static String ecProjectExtension(String name) {
+        String lower = name.toLowerCase(java.util.Locale.ROOT);
+        if (lower.endsWith(".ecprojx")) return ".ecprojx";
+        if (lower.endsWith(".ecproj")) return ".ecproj";
+        return "";
+    }
+
+    private void startSaveDocument(long id, String name) {
+        try {
+            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            // Project-specific suffixes are not standard Android MIME extensions.
+            intent.setType(mimeFor(name));
+            intent.putExtra(Intent.EXTRA_TITLE, name);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            requestIds.put(REQ_SAVE, id);
+            suggestedNames.put(id, name);
+            startActivityForResult(intent, REQ_SAVE);
+        } catch (Exception e) {
+            requestIds.remove(REQ_SAVE);
+            suggestedNames.remove(id);
+            enqueueError(id, "save", e.toString());
+        }
+    }
+
     public void safRequestSave(long id, String suggestedName) {
         runOnUiThread(() -> {
-            try {
-                String name = safeName(suggestedName == null ? "untitled" : suggestedName);
-                Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-                intent.addCategory(Intent.CATEGORY_OPENABLE);
-                intent.setType(mimeFor(name));
-                intent.putExtra(Intent.EXTRA_TITLE, name);
-                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-                requestIds.put(REQ_SAVE, id);
-                suggestedNames.put(id, name);
-                startActivityForResult(intent, REQ_SAVE);
-            } catch (Exception e) {
-                enqueueError(id, "save", e.toString());
+            if (requestIds.containsKey(REQ_SAVE)) {
+                enqueueError(id, "save", "A save dialog is already open");
+                return;
             }
+            String name = safeName(suggestedName == null ? "untitled" : suggestedName);
+            // The pinned upstream File > Save As, first Save and Save a Copy
+            // suggest .ecproj. Leave explicit XML-copy and all export dialogs alone.
+            if (ecProjectFormats() && ".ecproj".equals(ecProjectExtension(name))) {
+                requestIds.put(REQ_SAVE, id);
+                try {
+                    String stem = name.substring(0, name.length() - ".ecproj".length());
+                    if (stem.isEmpty()) stem = "untitled";
+                    final String baseName = stem;
+                    new android.app.AlertDialog.Builder(this)
+                        .setTitle("Save As — project format")
+                        .setItems(new CharSequence[] {
+                            "EffectCraft Project (.ecproj)",
+                            "EffectCraft XML Project (.ecprojx)"
+                        }, (dialog, which) -> startSaveDocument(id,
+                            baseName + (which == 1 ? ".ecprojx" : ".ecproj")))
+                        .setNegativeButton(android.R.string.cancel, (dialog, which) -> {
+                            requestIds.remove(REQ_SAVE);
+                            enqueueCancel(id, "save");
+                        })
+                        .setOnCancelListener(dialog -> {
+                            requestIds.remove(REQ_SAVE);
+                            enqueueCancel(id, "save");
+                        })
+                        .show();
+                } catch (Exception e) {
+                    requestIds.remove(REQ_SAVE);
+                    enqueueError(id, "save", e.toString());
+                }
+                return;
+            }
+            startSaveDocument(id, name);
         });
     }
 
@@ -481,6 +534,13 @@ public final class __CLASS__ extends NativeActivity {
             try {
                 String name = displayName(uri);
                 if (name == null || name.trim().isEmpty()) name = suggestedNames.getOrDefault(id, "untitled");
+                String requested = suggestedNames.getOrDefault(id, "");
+                String projectExtension = ecProjectExtension(requested);
+                if (ecProjectFormats() && !projectExtension.isEmpty()
+                        && !projectExtension.equals(ecProjectExtension(name))) {
+                    enqueueError(id, kind, "Keep the selected " + projectExtension + " extension when naming the file");
+                    return;
+                }
                 File stage = newStageFile(name, uri);
                 rememberUri(stage, uri);
                 enqueueSave(id, stage.getAbsolutePath());

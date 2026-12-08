@@ -1,0 +1,134 @@
+name: LightCraft Android.3 — publish existing verified production APK only
+
+on:
+  push:
+    branches: [release/lightcraft-v0220-android3-owner-approved-20261208]
+    paths: ['.github/workflows/lightcraft-v0220-android3-publish-existing.yml']
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: lightcraft-v0220-android3-publish-existing
+  cancel-in-progress: false
+
+jobs:
+  publish-existing:
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref_name == 'release/lightcraft-v0220-android3-owner-approved-20261208'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: lightcraft-v0.22.0-android.3
+      APK: LightCraft-v0.22.0-android.3-arm64-v8a.apk
+      ORIGINAL_CERT: b2c894be26afd541ed9915aa3861b82b040f938dfcd84d853feaed8ce29bf2f4
+      ARTIFACT_ID: '16128727213'
+      ORIGINAL_RUN: '47970456708'
+      ORIGINAL_SHA: '47bce1b0bc260b1aebcde6d635d6e74109e8d024'
+      ARCHIVE_SHA: fcdb13afda4ddfd0fd71f300c642be9e7a025db30f59bc2f42b3bd310cba62c2
+    steps:
+      - name: Confirm original build and signing gates and exact unexpired artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ORIGINAL_RUN" | jq -e --arg sha "$ORIGINAL_SHA" '.head_sha==$sha and .status=="completed"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ORIGINAL_RUN/jobs" > jobs.json
+          jq -e '[.jobs[] | select(.name=="lightcraft-only" and .conclusion=="success")] | length==1' jobs.json
+          jq -e '[.jobs[] | select(.name=="sign-and-publish") | .steps[] | select((.name=="Sign using original LightCraft key and verify payload/certificate" or .name=="Retain verified signed APK before publication") and .conclusion=="success")] | length==2' jobs.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ORIGINAL_RUN/artifacts" | jq -e --arg id "$ARTIFACT_ID" --arg sha "$ARCHIVE_SHA" --arg source "$ORIGINAL_SHA" '[.artifacts[] | select(.id==($id|tonumber) and .name=="LightCraft-v0.22.0-android.3-ORIGINAL-SIGNED-OPTIMIZED" and .expired==false and .digest==("sha256:"+$sha) and .workflow_run.head_sha==$source)] | length==1'
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -e --arg tag "$TAG" 'flatten | all(.tag_name!=$tag)'
+          if git ls-remote --exit-code --tags "https://github.com/$GITHUB_REPOSITORY.git" "refs/tags/$TAG" >/dev/null 2>&1; then
+            echo "::error::Existing release tag; refuse overwrite"; exit 1
+          fi
+      - name: Download existing signed artifact and validate unchanged archive and APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > original.zip
+          printf '%s  %s\n' "$ARCHIVE_SHA" original.zip | sha256sum -c -
+          mkdir published
+          python3 - <<'PY'
+          import zipfile,pathlib,os,hashlib,re
+          names=[os.environ['APK'],'SHA256SUMS.txt','RELEASE-NOTES.md','APK_SIZE_BYTES.txt','SIGNING-CERTIFICATE-SHA256.txt']
+          with zipfile.ZipFile('original.zip') as z:
+              assert z.testzip() is None
+              for name in names:
+                  assert z.namelist().count(name)==1, 'Missing or duplicate expected artifact entry: '+name
+                  pathlib.Path('published',name).write_bytes(z.read(name))
+          p=pathlib.Path('published',os.environ['APK'])
+          digest=hashlib.sha256(p.read_bytes()).hexdigest()
+          assert p.stat().st_size==68762110
+          assert pathlib.Path('published/APK_SIZE_BYTES.txt').read_text().strip()==str(p.stat().st_size)
+          assert pathlib.Path('published/SIGNING-CERTIFICATE-SHA256.txt').read_text().strip()==os.environ['ORIGINAL_CERT']
+          assert pathlib.Path('published/SHA256SUMS.txt').read_text().split()==[digest,os.environ['APK']]
+          with zipfile.ZipFile(p) as z:
+              assert z.testzip() is None
+              libs=[a for a in z.infolist() if a.filename.startswith('lib/') and a.filename.endswith('.so')]
+              assert libs and all(a.filename.startswith('lib/arm64-v8a/') and a.compress_type==zipfile.ZIP_DEFLATED for a in libs)
+          print('Exact APK SHA-256:',digest)
+          PY
+      - name: Independently verify original signing, V2 and V3, manifest and upgrade identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BUILD="$SDK/build-tools/35.0.0"
+          "$BUILD/apksigner" verify --min-sdk-version 24 --verbose --print-certs "published/$APK" > v2.txt
+          "$BUILD/apksigner" verify --min-sdk-version 28 --verbose --print-certs "published/$APK" > v3.txt
+          "$BUILD/apksigner" verify --verbose --print-certs "published/$APK" > actual.txt
+          python3 - <<'PY'
+          import os,re,pathlib
+          for f,scheme in [('v2.txt',2),('v3.txt',3),('actual.txt',None)]:
+              txt=pathlib.Path(f).read_text()
+              fp=re.findall(r'(?mi)^Signer #\d+ certificate SHA-256 digest:\s*([0-9a-f:]+)\s*$',txt)
+              assert len(fp)==1 and fp[0].replace(':','').lower()==os.environ['ORIGINAL_CERT']
+              if scheme is not None:
+                  assert re.search(r'(?mi)^Verified using v'+str(scheme)+r' scheme\b[^:\n]*:\s*true\s*$',txt)
+          PY
+          "$BUILD/zipalign" -c -P 16 4 "published/$APK"
+          "$BUILD/aapt" dump badging "published/$APK" > package.txt
+          grep -Eq "^package: name='com.artcraft.lightcraft' versionCode='16782850' versionName='0.22.0-android.3'" package.txt
+          "$BUILD/aapt" dump xmltree "published/$APK" AndroidManifest.xml > manifest.txt
+          grep -E 'enableOnBackInvokedCallback.*0xffffffff' manifest.txt
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/lightcraft-v0.22.0-android.1" | jq -e '.draft==false and ([.assets[] | select(.name=="LightCraft-v0.22.0-android.1-arm64-v8a.apk" and .digest=="sha256:dd59fc22b79440348c46dd7abd91a4ff8b581ea4b32043807c24f6c31968a945")] | length==1)'
+      - name: Create draft with original immutable source and verify every asset digest
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" "published/$APK" published/SHA256SUMS.txt published/RELEASE-NOTES.md published/APK_SIZE_BYTES.txt published/SIGNING-CERTIFICATE-SHA256.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$ORIGINAL_SHA" --draft --latest=false \
+            --title 'LightCraft v0.22.0-android.3 — Stable ARM64' --notes-file published/RELEASE-NOTES.md
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > releases.json
+          python3 - <<'PY'
+          import os,json,hashlib,pathlib
+          matches=[r for page in json.load(open('releases.json')) for r in page if r['tag_name']==os.environ['TAG']]
+          assert len(matches)==1 and matches[0]['draft'] and not matches[0]['prerelease']
+          r=matches[0]
+          assert r['target_commitish']==os.environ['ORIGINAL_SHA']
+          files=sorted(p.name for p in pathlib.Path('published').iterdir())
+          assert sorted(a['name'] for a in r['assets'])==files
+          for a in r['assets']:
+              data=pathlib.Path('published',a['name']).read_bytes()
+              assert a['state']=='uploaded' and a['size']==len(data)
+              assert a['digest']=='sha256:'+hashlib.sha256(data).hexdigest()
+          pathlib.Path('release-id.txt').write_text(str(r['id']))
+          PY
+      - name: Publish the verified draft without rebuilding or re-signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$(cat release-id.txt)" -F draft=false -F prerelease=false -f make_latest=false > published.json
+          jq -e --arg tag "$TAG" '.tag_name==$tag and .draft==false and .prerelease==false and .published_at!=null' published.json
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > public.json
+          python3 - <<'PY'
+          import os,json,hashlib,pathlib
+          r=json.load(open('public.json'))
+          assert not r['draft'] and not r['prerelease']
+          assert r['id']==int(pathlib.Path('release-id.txt').read_text())
+          a=next(a for a in r['assets'] if a['name']==os.environ['APK'])
+          data=pathlib.Path('published',a['name']).read_bytes()
+          assert a['size']==len(data) and a['digest']=='sha256:'+hashlib.sha256(data).hexdigest()
+          print('Verified public unchanged APK:',a['browser_download_url'])
+          PY

@@ -709,24 +709,84 @@
     public boolean gcHandleEscape(android.view.KeyEvent event) {
         if (event == null) return false;
         int code = event.getKeyCode();
-        // Linux KEY_ESC may be mapped to Android BACK by an external keyboard.
+        // OEM keyboards may remap Escape to BACK with another scan code.
+        android.view.InputDevice device = event.getDevice();
         boolean mappedEscape = code == android.view.KeyEvent.KEYCODE_BACK
-                && event.getScanCode() == 1
-                && event.isFromSource(android.view.InputDevice.SOURCE_KEYBOARD);
+                && (event.getScanCode() == 1
+                    || event.isFromSource(android.view.InputDevice.SOURCE_KEYBOARD)
+                    || (device != null && device.isExternal()));
         if (code != android.view.KeyEvent.KEYCODE_ESCAPE && !mappedEscape) return false;
+        gcLastHardwareEscape = android.os.SystemClock.uptimeMillis();
+        gcBackGesture.reset();
         if (event.getAction() == android.view.KeyEvent.ACTION_DOWN
                 && event.getRepeatCount() == 0 && event.hasNoModifiers()) {
             gcEscapePending.set(true);
         }
         return true; // consume both down and up, never trigger system Back
     }
-    // GC_SYSTEM_BACK_MINIMIZE_V1: use the OS Back gesture, not a custom
-    // touch recognizer. Both edges and the system Back button follow this route.
+    // GC_SYSTEM_BACK_MINIMIZE_V1 / GC_GESTURE_ONLY_BACK_V3:
+    // A bare Back invocation has no trustworthy input provenance.
     private android.window.OnBackInvokedCallback gcSystemBackCallback;
+    private volatile long gcLastHardwareEscape = -10000L;
+    private final GcBackGesture gcBackGesture = new GcBackGesture();
+
+    // Pure state machine, exercised in host JDK tests.
+    private static final class GcBackGesture {
+        private int edge = -1;
+        private float startX;
+        private boolean moved;
+        synchronized void reset() { edge = -1; startX = 0; moved = false; }
+        synchronized void start(int swipeEdge, float x) {
+            reset();
+            if ((swipeEdge == 0 || swipeEdge == 1) && Float.isFinite(x)) {
+                edge = swipeEdge;
+                startX = x;
+            }
+        }
+        synchronized void progress(int swipeEdge, float x, float progress, float threshold) {
+            if (edge < 0 || swipeEdge != edge || !Float.isFinite(x)
+                    || !Float.isFinite(progress) || progress <= 0) return;
+            float inward = edge == 0 ? x - startX : startX - x;
+            if (inward >= threshold) moved = true;
+        }
+        synchronized boolean commit() {
+            boolean accepted = edge >= 0 && moved;
+            reset();
+            return accepted;
+        }
+    }
+
+    private void gcUnverifiedBackAsEscape() {
+        gcBackGesture.reset();
+        // Avoid double dispatch when the OEM delivers both a key and callback.
+        if (android.os.SystemClock.uptimeMillis() - gcLastHardwareEscape > 350L) {
+            gcEscapePending.set(true);
+        }
+        android.util.Log.d(TAG, "GridCraft Back: no confirmed edge swipe; task retained");
+    }
 
     private void gcInstallSystemBackMinimize() {
-        if (android.os.Build.VERSION.SDK_INT >= 33 && gcSystemBackCallback == null) {
-            gcSystemBackCallback = this::gcMinimizeForSystemBack;
+        if (gcSystemBackCallback != null) return;
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            gcSystemBackCallback = new android.window.OnBackAnimationCallback() {
+                @Override public void onBackStarted(android.window.BackEvent event) {
+                    gcBackGesture.start(event.getSwipeEdge(), event.getTouchX());
+                }
+                @Override public void onBackProgressed(android.window.BackEvent event) {
+                    gcBackGesture.progress(event.getSwipeEdge(), event.getTouchX(),
+                            event.getProgress(), 8f * getResources().getDisplayMetrics().density);
+                }
+                @Override public void onBackCancelled() { gcBackGesture.reset(); }
+                @Override public void onBackInvoked() {
+                    if (gcBackGesture.commit()) gcMinimizeForSystemBack();
+                    else gcUnverifiedBackAsEscape();
+                }
+            };
+        } else if (android.os.Build.VERSION.SDK_INT >= 33) {
+            // API 33 cannot prove a gesture versus an OEM-remapped key.
+            gcSystemBackCallback = this::gcUnverifiedBackAsEscape;
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 33 && gcSystemBackCallback != null) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, gcSystemBackCallback);
         }
@@ -756,8 +816,8 @@
     }
 
     @Override public void onBackPressed() {
-        // Legacy Android/system Back fallback; do not delegate to finish().
-        gcMinimizeForSystemBack();
+        // Legacy Back has no swipe provenance. Keep the workbook foreground.
+        gcUnverifiedBackAsEscape();
     }
 
     @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {

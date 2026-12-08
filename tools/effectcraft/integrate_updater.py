@@ -69,10 +69,11 @@ j = once(j, matched[0], matched[0] + '''
             if (event.getAction() == android.view.KeyEvent.ACTION_UP) ecCtrlKeys.remove(code);
             return true;
         }
-        int action = code == android.view.KeyEvent.KEYCODE_W ? 1 :
-                     code == android.view.KeyEvent.KEYCODE_Q ? 2 : 0;
+        int action = code == android.view.KeyEvent.KEYCODE_W && !event.isShiftPressed() ? 1 :
+                     code == android.view.KeyEvent.KEYCODE_Q && !event.isShiftPressed() ? 2 :
+                     code == android.view.KeyEvent.KEYCODE_S && event.isShiftPressed() ? 3 : 0;
         if (action == 0 || ecDialogActive || !event.isCtrlPressed()
-                || event.isShiftPressed() || event.isAltPressed() || event.isMetaPressed())
+                || event.isAltPressed() || event.isMetaPressed())
             return false;
         if (event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
             if (ecCtrlKeys.add(code) && event.getRepeatCount() == 0)

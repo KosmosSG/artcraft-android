@@ -54,22 +54,58 @@ METHODS = r'''
     // Post asynchronously so the native input event is acknowledged before
     // Android delivers the lifecycle pause; never wait on the main thread.
     public void ecNativeBackToBackground() {
-        runOnUiThread(this::ecBackgroundTask);
+        // Retained JNI entry point for compatibility. An anonymous key must
+        // never move the task to background, even if its metadata looks virtual.
+        runOnUiThread(() -> ecQueueEditorAction(4));
+    }
+    public void ecNativeEditorKeys(int actions) {
+        runOnUiThread(() -> {
+            if ((actions & 1) != 0) ecQueueEditorAction(4);
+            if ((actions & 2) != 0) ecQueueEditorAction(3);
+        });
+    }
+    private void ecQueueEditorAction(int code) {
+        if (code == 4) {
+            imeHide();
+            artcraftRestoreCanvasFocus();
+        }
+        ecPhysicalShortcuts.offer(code);
     }
 
     // Legacy system Back and devices that opt out of predictive Back.
     @Override public void onBackPressed() {
-        ecBackgroundTask();
+        ecQueueEditorAction(4);
     }
 
     // Keep references to API 33 classes out of the legacy Activity path.
     private static final class EcBackApi33 {
         static Runnable register(__CLASS__ activity) {
             android.window.OnBackInvokedDispatcher dispatcher = activity.getOnBackInvokedDispatcher();
-            android.window.OnBackInvokedCallback callback = activity::ecBackgroundTask;
+            android.window.OnBackInvokedCallback callback = Build.VERSION.SDK_INT >= 34
+                ? EcGestureApi34.callback(activity) : () -> activity.ecQueueEditorAction(4);
             dispatcher.registerOnBackInvokedCallback(
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback);
             return () -> dispatcher.unregisterOnBackInvokedCallback(callback);
+        }
+    }
+    private static final class EcGestureApi34 {
+        static android.window.OnBackAnimationCallback callback(__CLASS__ activity) {
+            return new android.window.OnBackAnimationCallback() {
+                private boolean progressed;
+                @Override public void onBackStarted(android.window.BackEvent event) { progressed = false; }
+                @Override public void onBackProgressed(android.window.BackEvent event) {
+                    if (event.getProgress() > 0f &&
+                        (event.getSwipeEdge() == android.window.BackEvent.EDGE_LEFT ||
+                         event.getSwipeEdge() == android.window.BackEvent.EDGE_RIGHT)) progressed = true;
+                }
+                @Override public void onBackCancelled() { progressed = false; }
+                @Override public void onBackInvoked() {
+                    boolean gesture = progressed;
+                    progressed = false;
+                    if (gesture) activity.ecBackgroundTask();
+                    else activity.ecQueueEditorAction(4);
+                }
+            };
         }
     }
 '''
@@ -99,13 +135,16 @@ def rewrite(source):
     # IME receives its normal pre-IME dispatch before this Activity path.
     source = once(source, "    @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {",
         "    @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {\n"
-        "        if (event != null && event.getKeyCode() == KeyEvent.KEYCODE_BACK) {\n"
-        "            if (ecKeyboardBack(event)) {\n"
-        "                event = ecBackAsEscape(event);\n"
-        "            } else {\n"
-        "                if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) ecBackgroundTask();\n"
-        "                return true;\n"
-        "            }\n"
+        "        if (event != null && (event.getKeyCode() == KeyEvent.KEYCODE_BACK || event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE)) {\n"
+        "            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled() && event.getRepeatCount() == 0) ecQueueEditorAction(4);\n"
+        "            return true;\n"
+        "        }")
+    source = once(source, "        super.onWindowFocusChanged(hasFocus);",
+        "        super.onWindowFocusChanged(hasFocus);\n"
+        "        if (hasFocus) {\n"
+        "            ecCtrlKeys.clear(); ecDialogKeys.clear();\n"
+        "            if (imeWanted && !ecDialogActive) imeShow();\n"
+        "            else artcraftRestoreCanvasFocus();\n"
         "        }")
     if not source.rstrip().endswith("}"):
         raise RuntimeError("STOP: expected Activity class closing brace")
@@ -116,13 +155,15 @@ def rewrite(source):
 # FLAG_CANCELED_LONG_PRESS=0x100. SOURCE_KEYBOARD=0x101. Physical Back
 # aliases reach the existing EffectCraft BrowserBack-to-Escape input hook.
 NATIVE_ANCHOR = "                    if crate::ec_stylus_native_capture(id, code, action, repeat) {"
-NATIVE_INSERT = r'''                    let ec_scan = unsafe { ndk_sys::AKeyEvent_getScanCode(raw) };
-                    let ec_source = unsafe { ndk_sys::AInputEvent_getSource(raw) } as u32;
-                    let ec_keyboard_back = ec_scan != 0 || (id >= 0 && (ec_source & 0x101) == 0x101);
-                    if code == 4 && !ec_keyboard_back {
+NATIVE_INSERT = r'''                    let ec_meta = unsafe { ndk_sys::AKeyEvent_getMetaState(raw) } as u32;
+                    // Android CTRL_ON=0x1000, SHIFT_ON=0x1, ALT_ON=0x2, META_ON=0x10000.
+                    let ec_save_as = code == 47 && (ec_meta & 0x1001) == 0x1001
+                        && (ec_meta & 0x10002) == 0;
+                    if code == 4 || code == 111 || ec_save_as {
                         let flags = unsafe { ndk_sys::AKeyEvent_getFlags(raw) } as u32;
                         if action == 1 && repeat == 0 && (flags & (0x20 | 0x100)) == 0 {
-                            crate::EC_NATIVE_BACK_PENDING.store(true, std::sync::atomic::Ordering::Release);
+                            let bit = if ec_save_as { 2 } else { 1 };
+                            crate::EC_NATIVE_EDITOR_PENDING.fetch_or(bit, std::sync::atomic::Ordering::Release);
                         }
                         queue.finish_event(ndk_event, true);
                         return true;
@@ -131,21 +172,20 @@ NATIVE_INSERT = r'''                    let ec_scan = unsafe { ndk_sys::AKeyEven
 LIB_INSERT = r'''
 // EffectCraft-only system Back bridge, after pre-dispatch to the IME.
 #[cfg(feature = "native-activity")]
-pub(crate) static EC_NATIVE_BACK_PENDING: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
+pub(crate) static EC_NATIVE_EDITOR_PENDING: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(0);
 
 #[cfg(feature = "native-activity")]
 impl AndroidApp {
     pub fn ec_drain_native_back_to_background(&self) {
-        if !EC_NATIVE_BACK_PENDING.swap(false, std::sync::atomic::Ordering::AcqRel) {
-            return;
-        }
+        let actions = EC_NATIVE_EDITOR_PENDING.swap(0, std::sync::atomic::Ordering::AcqRel);
+        if actions == 0 { return; }
         let vm = unsafe { JavaVM::from_raw(self.vm_as_ptr().cast()) };
         let result = vm.attach_current_thread(|env| -> jni::errors::Result<()> {
             let raw = self.activity_as_ptr() as jni::sys::jobject;
             let activity = unsafe { env.as_cast_raw::<jni::objects::JObject>(&raw)? };
-            env.call_method(&*activity, jni::jni_str!("ecNativeBackToBackground"),
-                jni::jni_sig!("()V"), &[])?;
+            env.call_method(&*activity, jni::jni_str!("ecNativeEditorKeys"),
+                jni::jni_sig!("(I)V"), &[jni::objects::JValue::Int(actions as i32)])?;
             Ok(())
         });
         if let Err(err) = result {
@@ -165,7 +205,7 @@ WINIT_INSERT = '''
 '''
 
 def rewrite_native_queue(source):
-    if "EC_NATIVE_BACK_PENDING" in source:
+    if "EC_NATIVE_EDITOR_PENDING" in source:
         raise RuntimeError("STOP: native Back already patched")
     return once(source, NATIVE_ANCHOR, NATIVE_INSERT + NATIVE_ANCHOR)
 
@@ -181,7 +221,7 @@ def apply(root):
     lib=root/"vendor/android-activity/src/lib.rs"
     winit=root/"vendor/winit/src/platform_impl/android/mod.rs"
     lib_source=lib.read_text(encoding="utf-8")
-    if "EC_NATIVE_BACK_PENDING" in lib_source:
+    if "EC_NATIVE_EDITOR_PENDING" in lib_source:
         raise RuntimeError("STOP: native Back bridge already exists")
     updates={
         activity: rewrite(activity.read_text(encoding="utf-8")),

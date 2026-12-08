@@ -422,6 +422,118 @@ public final class __CLASS__ extends NativeActivity {
         }
     }
 
+    private int ecDp(float value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private void ecCancelSave(long id) {
+        requestIds.remove(REQ_SAVE);
+        suggestedNames.remove(id);
+        enqueueCancel(id, "save");
+    }
+
+    // Native themed, keyboard-accessible project format sheet. The second step
+    // remains ACTION_CREATE_DOCUMENT, so provider grants and MIME checks are unchanged.
+    private void ecShowProjectSaveDialog(long id, String name) {
+        final String extension = ecProjectExtension(name);
+        String stem = name.substring(0, name.length() - extension.length());
+        if (stem.isEmpty()) stem = "Untitled";
+
+        android.widget.LinearLayout body = new android.widget.LinearLayout(this);
+        body.setOrientation(android.widget.LinearLayout.VERTICAL);
+        body.setPadding(ecDp(24), ecDp(8), ecDp(24), ecDp(12));
+
+        android.widget.TextView intro = new android.widget.TextView(this);
+        intro.setText("Save an editable project, then choose where to store it.");
+        intro.setTextSize(14);
+        body.addView(intro);
+
+        android.widget.TextView fileLabel = new android.widget.TextView(this);
+        fileLabel.setText("FILE NAME");
+        fileLabel.setTextSize(12);
+        fileLabel.setTypeface(null, android.graphics.Typeface.BOLD);
+        fileLabel.setPadding(0, ecDp(20), 0, ecDp(4));
+        body.addView(fileLabel);
+
+        android.widget.EditText filename = new android.widget.EditText(this);
+        filename.setSingleLine(true);
+        filename.setText(stem);
+        filename.setSelectAllOnFocus(true);
+        filename.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        filename.setContentDescription("Project file name");
+        body.addView(filename);
+
+        android.widget.TextView formatLabel = new android.widget.TextView(this);
+        formatLabel.setText("FILE FORMAT");
+        formatLabel.setTextSize(12);
+        formatLabel.setTypeface(null, android.graphics.Typeface.BOLD);
+        formatLabel.setPadding(0, ecDp(20), 0, ecDp(6));
+        body.addView(formatLabel);
+
+        android.widget.RadioGroup formats = new android.widget.RadioGroup(this);
+        formats.setOrientation(android.widget.RadioGroup.VERTICAL);
+        android.widget.RadioButton nativeFormat = new android.widget.RadioButton(this);
+        nativeFormat.setId(android.view.View.generateViewId());
+        nativeFormat.setText("EffectCraft Project  (.ecproj)\nNative editable project");
+        nativeFormat.setTextSize(15);
+        nativeFormat.setMinHeight(ecDp(62));
+        nativeFormat.setPadding(ecDp(8), ecDp(6), ecDp(8), ecDp(6));
+        android.widget.RadioButton xmlFormat = new android.widget.RadioButton(this);
+        xmlFormat.setId(android.view.View.generateViewId());
+        xmlFormat.setText("EffectCraft XML Project  (.ecprojx)\nEditable XML project");
+        xmlFormat.setTextSize(15);
+        xmlFormat.setMinHeight(ecDp(62));
+        xmlFormat.setPadding(ecDp(8), ecDp(6), ecDp(8), ecDp(6));
+        formats.addView(nativeFormat);
+        formats.addView(xmlFormat);
+        formats.check(".ecprojx".equals(extension) ? xmlFormat.getId() : nativeFormat.getId());
+        body.addView(formats);
+
+        android.widget.TextView hint = new android.widget.TextView(this);
+        hint.setText("Both formats retain the editable project. Choose a destination in Android Files.");
+        hint.setTextSize(12);
+        hint.setPadding(0, ecDp(12), 0, 0);
+        body.addView(hint);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.addView(body);
+
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
+            .setTitle("Save As")
+            .setView(scroll)
+            .setNegativeButton("Cancel", (d, w) -> ecCancelSave(id))
+            .setPositiveButton("Choose location", null)
+            .setOnCancelListener(d -> ecCancelSave(id))
+            .create();
+        dialog.setOnKeyListener((d, key, event) -> {
+            if (key == KeyEvent.KEYCODE_ESCAPE) {
+                if (event.getAction() == KeyEvent.ACTION_UP) dialog.cancel();
+                return true;
+            }
+            return false;
+        });
+        dialog.setOnShowListener(d -> {
+            if (dialog.getWindow() != null) {
+                dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+                int width = Math.min(ecDp(540), getResources().getDisplayMetrics().widthPixels - ecDp(32));
+                dialog.getWindow().setLayout(width, android.view.WindowManager.LayoutParams.WRAP_CONTENT);
+            }
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                String raw = filename.getText().toString().trim();
+                String suffix = ecProjectExtension(raw);
+                if (!suffix.isEmpty()) raw = raw.substring(0, raw.length() - suffix.length()).trim();
+                if (raw.isEmpty() || raw.equals(".") || raw.equals("..") || !safeName(raw).equals(raw)) {
+                    filename.setError("Enter a valid project file name");
+                    return;
+                }
+                String selected = formats.getCheckedRadioButtonId() == xmlFormat.getId() ? ".ecprojx" : ".ecproj";
+                dialog.dismiss();
+                startSaveDocument(id, raw + selected);
+            });
+        });
+        dialog.show();
+    }
+
     public void safRequestSave(long id, String suggestedName) {
         runOnUiThread(() -> {
             if (requestIds.containsKey(REQ_SAVE)) {
@@ -434,25 +546,7 @@ public final class __CLASS__ extends NativeActivity {
             if (ecProjectFormats() && ".ecproj".equals(ecProjectExtension(name))) {
                 requestIds.put(REQ_SAVE, id);
                 try {
-                    String stem = name.substring(0, name.length() - ".ecproj".length());
-                    if (stem.isEmpty()) stem = "untitled";
-                    final String baseName = stem;
-                    new android.app.AlertDialog.Builder(this)
-                        .setTitle("Save As — project format")
-                        .setItems(new CharSequence[] {
-                            "EffectCraft Project (.ecproj)",
-                            "EffectCraft XML Project (.ecprojx)"
-                        }, (dialog, which) -> startSaveDocument(id,
-                            baseName + (which == 1 ? ".ecprojx" : ".ecproj")))
-                        .setNegativeButton(android.R.string.cancel, (dialog, which) -> {
-                            requestIds.remove(REQ_SAVE);
-                            enqueueCancel(id, "save");
-                        })
-                        .setOnCancelListener(dialog -> {
-                            requestIds.remove(REQ_SAVE);
-                            enqueueCancel(id, "save");
-                        })
-                        .show();
+                    ecShowProjectSaveDialog(id, name);
                 } catch (Exception e) {
                     requestIds.remove(REQ_SAVE);
                     enqueueError(id, "save", e.toString());

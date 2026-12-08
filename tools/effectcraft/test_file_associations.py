@@ -44,5 +44,11 @@ class FileManagerTests(unittest.TestCase):
         self.assertIn('lower.endsWith(".ecprojx")', source)
         self.assertIn("application/x-effectcraft-project+xml", source)
 
+    def test_save_as_dialog(self):
+        source = (ROOT / "templates/android/SafActivity.java").read_text()
+        for marker in ("ecShowProjectSaveDialog", "Project file name", "RadioGroup",
+                       "Choose location", "startSaveDocument(id, raw + selected)", "setOnKeyListener"):
+            self.assertIn(marker, source)
+
 if __name__ == "__main__":
     unittest.main()

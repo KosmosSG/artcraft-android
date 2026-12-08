@@ -26,7 +26,8 @@
     "mixed dark/light panel chrome",
     "intermittent stylus hover stutter",
     "Android.2 overall looks great; Google Play Protect harmful app blocked during installation",
-    "Build #10 owner: all OK except both screen-edge Back gestures do not minimise; screenshot shows view.3d.last toast."
+    "Build #10 owner: all OK except both screen-edge Back gestures do not minimise; screenshot shows view.3d.last toast.",
+    "Build #12: Ctrl+Shift+S does not open Save As, ESC minimises app and does not exit typing, typing fails after resume."
   ],
   "updater_policy": "release metadata and explicit HTTPS browser handoff; no in-app APK downloader or installer",
   "play_protect_status": "Android.2 blocked; classification and appeal pending; no production release authorized",
@@ -34,7 +35,7 @@
   "previous_published_bytes": 36087718,
   "owner_material_growth_approval": false,
   "golden_gate": "Review-only for isolated owner test: code review and size best effort, record other findings and device-pending checks; no production signing or publication",
-  "back_gesture": "Physical Escape and keyboard Back aliases stay in editor; system Back minimises. HONOR hardware verification pending.",
+  "back_gesture": "Keyboard Back/ESC never requests background; API 34+ positively identified predictive edge gestures may minimise. Legacy ambiguous Back stays in editor; device validation required.",
   "prior_audit_status": "Build 9: ARM64 compilation passed; 84 tests passed, 4 skipped; RustSec reported zero vulnerabilities; APK size exception explicitly approved by owner; revalidate all checks in next run.",
   "security_dependency_pins": {
     "serde_json": "1.0.157",
@@ -59,6 +60,8 @@
   "android7_features": [
     "Save As project format selection and native SAF picker",
     "Physical Escape separation from system Back",
-    "File Manager associations and guarded external project open"
+    "File Manager associations and guarded external project open",
+    "Redesigned Save As dialog with editable filename and radio selection",
+    "Keyboard Ctrl+Shift+S routed to Save As; Escape and ambiguous Back keys routed inside editor"
   ]
 }

@@ -20,6 +20,8 @@ on:
       - tools/effectcraft/test_v0260_rustsec.py
       - tools/effectcraft/test_back_minimize.py
       - tools/effectcraft/test_file_associations.py
+      - tools/effectcraft/integrate_updater.py
+      - tools/effectcraft/android_updater.rs
       - lib/build-common.sh
       - lib/file_associations.py
       - templates/android/SafActivity.java
@@ -76,6 +78,8 @@ jobs:
             tools/effectcraft/test_v0260_rustsec.py \
             tools/effectcraft/test_back_minimize.py \
             tools/effectcraft/test_file_associations.py \
+            tools/effectcraft/integrate_updater.py \
+            tools/effectcraft/android_updater.rs \
             lib/build-common.sh \
             lib/file_associations.py \
             templates/android/SafActivity.java \
@@ -329,10 +333,10 @@ jobs:
           with zipfile.ZipFile(apk) as z:
               dex=b"".join(z.read(n) for n in z.namelist() if n.endswith(".dex"))
               native=b"".join(z.read(n) for n in z.namelist() if n.startswith("lib/arm64-v8a/") and n.endswith(".so"))
-          assert b"ecNativeBackToBackground" in native, "native Back JNI bridge missing"
+          assert b"ecNativeEditorKeys" in native, "native editor key JNI bridge missing"
           for marker in (b"moveTaskToBack", b"registerOnBackInvokedCallback", b"unregisterOnBackInvokedCallback", b"ecBackgroundTask", b"ecNativeBackToBackground"):
               assert marker in dex, ("missing compiled back gesture marker", marker)
-          for marker in (b"ecKeyboardBack", b"ecBackAsEscape", b"newIncomingEffectCraftStage", b"Save As"):
+          for marker in (b"ecNativeEditorKeys", b"ecShowProjectSaveDialog", b"newIncomingEffectCraftStage", b"Choose location"):
               assert marker in dex, ("missing Android.7 integration marker", marker)
           print("PASS: compiled Android Back, keyboard Escape and file integration markers present")
           PY

@@ -35,7 +35,9 @@ jobs:
           sdk = Path(os.environ.get("ANDROID_HOME") or os.environ["ANDROID_SDK_ROOT"])
           tools = [p for p in (sdk/"build-tools").iterdir() if (p/"aapt2").is_file() and (p/"apksigner").is_file()]
           assert tools, "Android build tools unavailable"
-          bt = max(tools, key=lambda p: tuple(map(int,re.findall(r"\d+",p.name))))
+          bt = sdk/"build-tools"/"35.0.0"
+          assert bt in tools, "Pinned Android build tools 35.0.0 unavailable"
+          print(f"Using {bt}", flush=True)
           cert = "c05372ea57ecf5571a7ac27716179606a2a1a8e57f213d1e3e8beb41f4360b65"
           downloads = root/"baseline-options"
           downloads.mkdir()
@@ -64,9 +66,20 @@ jobs:
                   assert "name='com.artcraft.wordcraft'" in package, "Not production package"
                   assert "versionName='0.19.1-android.1'" in package, "Unexpected version"
                   signed = subprocess.check_output([str(bt/"apksigner"),"verify","--verbose","--print-certs",str(apk)],text=True,stderr=subprocess.STDOUT)
-                  fingerprints = re.findall(r"Signer #\d+ certificate SHA-256 digest:\s*([0-9a-fA-F:]+)",signed)
-                  item["certificate_sha256"] = [v.replace(":","").lower() for v in fingerprints]
-                  assert item["certificate_sha256"] == [cert], "Not enrolled WordCraft certificate"
+                  # Preserve the complete verifier output for diagnostics. A
+                  # missing parsed fingerprint is NOT a certificate mismatch.
+                  (root/f"baseline-signer-{index}.txt").write_text(signed)
+                  print(signed, flush=True)
+                  fingerprints = []
+                  for line in signed.splitlines():
+                      match = re.fullmatch(r"\s*(?:Signer\s+#?\d+\s+)?certificate\s+SHA[- ]?256(?:\s+digest|\s+fingerprint)?\s*:\s*([0-9a-fA-F: ]+)\s*", line, re.I)
+                      if match:
+                          value = re.sub(r"[:\s]", "", match.group(1)).lower()
+                          if re.fullmatch(r"[0-9a-f]{64}", value):
+                              fingerprints.append(value)
+                  item["certificate_sha256"] = fingerprints
+                  assert fingerprints, "Signer fingerprint could not be parsed; inspect verifier output"
+                  assert fingerprints == [cert], "Verified signing certificate differs from enrolled WordCraft identity"
                   with zipfile.ZipFile(apk) as z:
                       assert z.testzip() is None, "ZIP CRC failure"
                       libs = [e for e in z.namelist() if e.startswith("lib/") and e.endswith(".so")]
@@ -145,6 +158,7 @@ jobs:
             audit/size-audit.json
             audit/baseline-release.json
             audit/baseline-selection.json
+            audit/baseline-signer-*.txt
             audit/*-elf-sections.txt
             audit/*-elf-segments.txt
           if-no-files-found: error

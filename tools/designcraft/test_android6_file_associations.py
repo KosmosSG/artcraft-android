@@ -22,11 +22,14 @@ for ext in extensions:
         for typed in (False, True):
             candidates = [d for f in view for d in f.get("data", [])
                 if d.get("scheme") == scheme and d.get("path_pattern", "").endswith("." + ext)
-                and d.get("host") == "*" and ("mime_type" in d) == typed]
+                and d.get("host") == "*" and (d.get("mime_type") == "*/*" if typed else "mime_type" not in d)]
             assert len(candidates) == 1, (ext, scheme, typed, candidates)
             if typed:
                 assert candidates[0]["mime_type"] == "*/*"
+                assert any(d.get("scheme") == scheme and d.get("path_pattern", "").endswith("." + ext) and d.get("mime_type") == "application/octet-stream" and d.get("host") == "*" for f in view for d in f.get("data", []))
 for f in view:
+    if any("path_pattern" in d for d in f.get("data", [])):
+        assert len(f["data"]) == 1, "Keep extension and URI schemes independently resolvable"
     for d in f.get("data", []):
         if d.get("mime_type") in ("*/*", "application/octet-stream"):
             assert d.get("host") and d.get("path_pattern"), "Never claim unrelated files"

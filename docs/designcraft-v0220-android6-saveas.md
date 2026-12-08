@@ -12,3 +12,7 @@ Baseline: published designcraft-v0.22.0-android.5, commit 8cc67af19c1ae4ab22724c
 ## Build #2 follow-up
 
 The first run 48079574674 stopped before native compilation because the reviewed dependency lock still named the local Android.5 launcher. The Android.6 copy changes only that local version and retains exact reviewed dependency versions and --locked validation. Added scoped source contracts for all five file extensions, both content/file URI schemes, MIME and default chooser filters, and cold/warm intent routing, plus compiled manifest checks. The system default remains an Android user choice; actual HONOR File Manager behavior needs device testing.
+
+## Device feedback / Build 3
+
+Owner reports ESC still backgrounds app and File Manager asks again after Always. NativeActivity now consumes Escape before pre-dispatch, with narrowly guarded keyboard BACK fallback and matching Java policy. Native and Java signals are delivered as editor Escape. Genuine system Back remains unchanged. Preferred file registration now separates each MIME and each extension/scheme, with exact octet-stream extension matches and restricted wildcard fallback. Android/OEM resolver still owns defaults; the isolated package coexists with production and may compete. IDML is the supported InDesign extension (not ADML). Test native policy plus manifest; owner device verification required. Monotonic versionCode 16800022, no signing or publication.

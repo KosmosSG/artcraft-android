@@ -1,4 +1,4 @@
-name: DesignCraft v0.22.0 Android.6 Save As, native picker, file association and ESC test
+name: DesignCraft v0.22.0 Android.6 Save As, native picker, preferred file association and native ESC test (Build 3)
 # Engineering-only preflight; isolated package, no production signer or release.
 on:
   push:
@@ -94,6 +94,9 @@ jobs:
           cp -a "$GITHUB_WORKSPACE/." "$RUNNER_TEMP/designcraft-builder/"
           python3 tools/designcraft/prepare_v0220_android6_builder.py "$RUNNER_TEMP/designcraft-builder"
           python3 tools/designcraft/test_android6_file_associations.py "$RUNNER_TEMP/designcraft-builder"
+          python3 -m py_compile tools/designcraft/stage_v0220_android6_native_escape.py
+          rustc --edition 2021 --test tools/designcraft/dc_editor_escape_policy.rs -o "$RUNNER_TEMP/dc-editor-escape-tests"
+          "$RUNNER_TEMP/dc-editor-escape-tests"
           grep -Fq 'ImportRequest { purpose: "android-font".into(), target: None, wanted: Vec::new() }' "$RUNNER_TEMP/designcraft-builder/tools/designcraft/v016_android.rs"
           python3 tools/designcraft/test_v0220_android4_feedback.py "$RUNNER_TEMP/designcraft-builder/tools/designcraft/dc_stylus_wheel.rs"
           python3 - "$RUNNER_TEMP/designcraft-builder/lib/build-common.sh" <<'PY'
@@ -181,6 +184,7 @@ jobs:
           staged='python3 "$ROOT/tools/designcraft/stage_v0220_android5_back.py" "$ANDROID_DIR/java/com/artcraft/designcraft/test/DesignCraftActivity.java"\n'
           staged+='python3 "$ROOT/tools/designcraft/apply_android6_reviewed_lock.py" "$RUNNER_TEMP/dc-dependency-probe"\n'
           staged+='python3 "$ROOT/tools/designcraft/stage_v0220_android6_saveas.py" "$PWD"\n'
+          staged+='python3 "$ROOT/tools/designcraft/stage_v0220_android6_native_escape.py" "$PWD"\n'
           # At this point the builder is already in the staged launcher directory.
           staged=staged.replace('$ANDROID_DIR/java','java')
           staged+='sha256sum ../../Cargo.lock > "$RUNNER_TEMP/dc-cargo-lock.sha256"\n'
@@ -199,6 +203,9 @@ jobs:
           grep -Fq 'moveTaskToBack(true)' source/designcraft/apps/designcraft-android/java/com/artcraft/designcraft/test/DesignCraftActivity.java
           grep -Fq 'registerOnBackInvokedCallback' source/designcraft/apps/designcraft-android/java/com/artcraft/designcraft/test/DesignCraftActivity.java
           grep -Fq 'dcHandleEscape(event)' source/designcraft/apps/designcraft-android/java/com/artcraft/designcraft/test/DesignCraftActivity.java
+          grep -Fq 'keyboardBackFallback' source/designcraft/apps/designcraft-android/java/com/artcraft/designcraft/test/DesignCraftActivity.java
+          grep -Fq 'dc_editor_escape_capture' source/designcraft/vendor/android-activity/src/native_activity/mod.rs
+          grep -Fq 'dc_editor_escape_take' source/designcraft/apps/designcraft-android/src/v016_android.rs
           grep -Fq 'application/x-designcraft' source/designcraft/apps/designcraft-android/java/com/artcraft/designcraft/test/DesignCraftActivity.java
           grep -Fq 'dcSaveAs' source/designcraft/crates/ui-egui/src/dialogs.rs
           grep -Fq 'dc_save_replies' source/designcraft/apps/designcraft-android/src/lib.rs
@@ -234,7 +241,7 @@ jobs:
           ! grep -Fq 'Show / Hide Wheel' source/designcraft/crates/ui-egui/src/menus/bar.rs
           grep -Fq '✓ Stylus Wheel On' source/designcraft/crates/ui-egui/src/menus/bar.rs
           grep -Fq 'artcraftSelectSharedFonts' source/designcraft/crates/ui-egui/src/menus/ui_commands.rs
-      - name: Repackage isolated test APK with monotonic versionCode 16800021 (TEMP signed only)
+      - name: Repackage isolated test APK with monotonic versionCode 16800022 (TEMP signed only)
         run: |
           set -euo pipefail
           BUILDER="$RUNNER_TEMP/designcraft-builder"
@@ -258,7 +265,7 @@ jobs:
           BADGING="$("$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$APK")"
           grep -q "name='com.artcraft.designcraft.test'" <<<"$BADGING"
           grep -q "versionName='0.22.0-android.6'" <<<"$BADGING"
-          grep -q "versionCode='16800021'" <<<"$BADGING"
+          grep -q "versionCode='16800022'" <<<"$BADGING"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree "$APK" AndroidManifest.xml > "$RUNNER_TEMP/dc-manifest.txt"
           grep -Fq 'enableOnBackInvokedCallback' "$RUNNER_TEMP/dc-manifest.txt"
           grep -Fq 'application/x-designcraft' "$RUNNER_TEMP/dc-manifest.txt"
@@ -310,7 +317,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: DesignCraft-v0.22.0-android.6-ARM64-TEST
+          name: DesignCraft-v0.22.0-android.6-Build3-ARM64-TEST
           path: |
             ${{ runner.temp }}/designcraft-builder/output/designcraft-0.22.0-android.6-debug.apk
             ${{ runner.temp }}/SHA256SUMS.txt

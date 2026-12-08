@@ -39,8 +39,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = 'df37bde971db342cb5e4a7844a216b137f9bda63'
-          test "$(git diff --name-only HEAD^ HEAD | sort)" = "$(printf '%s\n' '.github/workflows/effectcraft-v0260-android6-production-release.yml' 'tools/effectcraft/verify_v0260_production_equivalence.py' | sort)"
+          git merge-base --is-ancestor 'df37bde971db342cb5e4a7844a216b137f9bda63' HEAD
+          test "$(git diff --name-only 'df37bde971db342cb5e4a7844a216b137f9bda63' HEAD | sort)" = "$(printf '%s\n' '.github/workflows/effectcraft-v0260-android6-production-release.yml' 'tools/effectcraft/verify_v0260_production_equivalence.py' | sort)"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/48008979852" | jq -e '.conclusion=="success" and .head_sha=="df37bde971db342cb5e4a7844a216b137f9bda63" and .head_branch=="integration/effectcraft-v0260-android1-20261207"'
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/48008979852/artifacts" > "$RUNNER_TEMP/artifacts.json"
           jq -e '.artifacts | any(.id==16147125265 and .expired==false and .digest=="sha256:72968f45a18fcd213407df98f8b707fdd79c589f0863b782a55f46e0bca4a0bb")' "$RUNNER_TEMP/artifacts.json"
@@ -397,7 +397,7 @@ jobs:
           python3 tools/golden_pretest_gate.py evidence/golden-pretest-evidence.json "$APK" --app effectcraft --source 'df37bde971db342cb5e4a7844a216b137f9bda63' --sha256 "$DIGEST"
           cp evidence/golden-pretest-evidence.json candidate/
 
-      - name: Verify exact tested payload equivalence before permanent signing
+      - name: Verify production identity, exact native payload and owner-authorized DEX difference
         shell: bash
         run: |
           set -euo pipefail
@@ -407,7 +407,7 @@ jobs:
           cmp "$RUNNER_TEMP/tested/upstream-dependencies.lock" candidate/upstream-dependencies.lock
           cp "$RUNNER_TEMP/tested/golden-pretest-evidence.json" candidate/APPROVED-TEST-GOLDEN-EVIDENCE.json
           cp evidence/rustsec-audit.json candidate/
-          printf '%s\n' 'Owner accepted Build #11 and explicitly requested permanent signing and public release on 2026-12-08.' 'Owner approved retaining 44.59 MB; cap 45 MB. Device-only quantitative benchmarks remain unmeasured.' > candidate/OWNER-APPROVAL.txt
+          printf '%s\n' 'Owner accepted Build #11 and explicitly requested permanent signing and public release on 2026-12-08.' 'Owner approved retaining 44.59 MB; cap 45 MB. Device-only quantitative benchmarks remain unmeasured.' 'After disclosure of the DEX comparison failure in run 48014907570, owner explicitly requested: Just sign and publish will do. Release-only approval does not certify exact DEX equivalence or final production device behavior.' > candidate/OWNER-APPROVAL.txt
       - name: Preserve production presign recovery artifact
         uses: actions/upload-artifact@v4
         with:
@@ -436,7 +436,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Verify original certificate and permanently sign equivalent production APK
+      - name: Verify original certificate and permanently sign owner-authorized production APK
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -467,7 +467,7 @@ jobs:
           BEFORE=candidate/EffectCraft-v0.26.0-android.6-ARM64-TEST.apk
           APK=release/EffectCraft-v0.26.0-android.6-arm64-v8a.apk
           sha256sum -c candidate/SHA256SUMS.txt
-          jq -e --arg digest "$(sha256sum "$BEFORE" | cut -d' ' -f1)" '.equivalent==true and .production_sha256==$digest' candidate/payload-equivalence.json
+          jq -e --arg digest "$(sha256sum "$BEFORE" | cut -d' ' -f1)" '.production_sha256==$digest and .native_payload_byte_identical==true and .resources_package_only==true and .manifest_package_only==true and .dex_integrity_verified==true and (.equivalent==true or .release_only_approval==true)' candidate/payload-equivalence.json
           "$SDK/zipalign" -P 16 -f 4 "$BEFORE" "$RUNNER_TEMP/aligned.apk"
           "$SDK/apksigner" sign --min-sdk-version 24 --ks "$KEY" --ks-key-alias effectcraft --ks-pass env:STOREPASS --key-pass env:KEYPASS --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false --out "$APK" "$RUNNER_TEMP/aligned.apk"
           "$SDK/apksigner" verify --verbose --print-certs "$APK" > release/signature.txt
@@ -499,11 +499,13 @@ jobs:
           assert "application-debuggable" not in s
           assert "REQUEST_INSTALL_PACKAGES" not in Path("release/permissions.txt").read_text()
           eq=json.loads(Path("candidate/payload-equivalence.json").read_text())
-          assert eq["equivalent"] and eq["production_sha256"]==hashlib.sha256(before.read_bytes()).hexdigest()
+          assert eq["production_sha256"]==hashlib.sha256(before.read_bytes()).hexdigest()
+          assert all(eq[k] is True for k in ("native_payload_byte_identical","resources_package_only","manifest_package_only","dex_integrity_verified"))
+          assert eq["equivalent"] is True or eq["release_only_approval"] is True
           eq.update(final_signed_sha256=hashlib.sha256(after.read_bytes()).hexdigest(),final_signed_bytes=after.stat().st_size,original_certificate_sha256=expected,signing_payload_unchanged=True,source_commit="df37bde971db342cb5e4a7844a216b137f9bda63",owner_test_run=48008979852,owner_release_authorized=True)
           Path("release/RELEASE-VERIFICATION.json").write_text(json.dumps(eq,indent=2)+"\n")
           PY
-          cp candidate/APPROVED-TEST-GOLDEN-EVIDENCE.json candidate/golden-pretest-evidence.json candidate/OWNER-APPROVAL.txt candidate/rustsec-audit.json release/
+          cp candidate/APPROVED-TEST-GOLDEN-EVIDENCE.json candidate/golden-pretest-evidence.json candidate/OWNER-APPROVAL.txt candidate/rustsec-audit.json candidate/DEX-COMPARISON.diff release/
           (cd release && sha256sum EffectCraft-v0.26.0-android.6-arm64-v8a.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
@@ -537,15 +539,15 @@ jobs:
           done
           (cd release && sha256sum -c SHA256SUMS.txt)
           SHA="$(awk 'NR==1{print $1}' release/SHA256SUMS.txt)"
-          jq -e --arg sha "$SHA" '.final_signed_sha256==$sha and .equivalent==true and .signing_payload_unchanged==true and .owner_release_authorized==true' release/RELEASE-VERIFICATION.json
+          jq -e --arg sha "$SHA" '.final_signed_sha256==$sha and .signing_payload_unchanged==true and .owner_release_authorized==true and .native_payload_byte_identical==true and .resources_package_only==true and .manifest_package_only==true and .dex_integrity_verified==true and (.equivalent==true or .release_only_approval==true)' release/RELEASE-VERIFICATION.json
           cat > release-notes.md <<'EOF'
           EffectCraft v0.26.0-android.6 — ARM64 Android.
           Official Storytold upstream v0.26.0; independently maintained Android port.
           Includes approved Ec branding, dark mode, stylus wheel and hover, native Back task minimisation, keyboard shortcuts, and secure browser updater. SAM 2 Roto Brush retained. Eleven previously identified RustSec findings resolved; final audit reports zero.
           Owner approved Build #11 and release on 8 December 2026. APK size exception approved; all ten preflight assessments recorded. Quantitative device-only performance, GPU, memory, battery and thermal measurements remain unmeasured, not independently certified.
-          Original package and permanent signer verified against previous release; production package-only equivalence and unchanged signing payload verified.
+          Original package and permanent signer verified against previous release. Native payload and non-DEX resources verified; manifest and resource table checked for package-only changes. Production Java/D8 bytecode differs from the isolated test package; full DEX equivalence was not established. Owner explicitly authorized proceeding after disclosure of that difference. Exact production signing payload verified unchanged. Retest the production-signed app before relying on important work.
           EOF
           gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target 'df37bde971db342cb5e4a7844a216b137f9bda63' --title 'EffectCraft v0.26.0-android.6 — ARM64' --notes-file release-notes.md --latest \
-            release/EffectCraft-v0.26.0-android.6-arm64-v8a.apk release/SHA256SUMS.txt release/RELEASE-VERIFICATION.json release/OWNER-APPROVAL.txt release/APPROVED-TEST-GOLDEN-EVIDENCE.json release/golden-pretest-evidence.json release/signature.txt release/rustsec-audit.json
+            release/EffectCraft-v0.26.0-android.6-arm64-v8a.apk release/SHA256SUMS.txt release/RELEASE-VERIFICATION.json release/OWNER-APPROVAL.txt release/APPROVED-TEST-GOLDEN-EVIDENCE.json release/golden-pretest-evidence.json release/signature.txt release/rustsec-audit.json release/DEX-COMPARISON.diff
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" | jq -e --arg sha "sha256:$SHA" '.draft==false and .prerelease==false and any(.assets[]; .name=="EffectCraft-v0.26.0-android.6-arm64-v8a.apk" and .digest==$sha)'
           echo "Published https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"

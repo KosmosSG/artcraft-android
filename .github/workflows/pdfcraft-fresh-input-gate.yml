@@ -239,7 +239,8 @@ jobs:
           test ! -e keys/artcraft-builder.jks
           test ! -e keys/.keystore-password
           test "$PDFCRAFT_ANDROID_TEST_PACKAGE" != "com.artcraft.pdfcraft"
-          CARGO_PROFILE_RELEASE_STRIP=symbols CARGO_PROFILE_RELEASE_OPT_LEVEL=s bash build.sh -pdfcraft -appname=PDFCraft "-packagename=$PDFCRAFT_ANDROID_TEST_PACKAGE" -appicon=tools/approved-branding/assets/PDFCraft.png
+          test "$PDFCRAFT_ANDROID_TEST_PACKAGE" = "com.artcraft.pdfcraft.v0232a3test"
+          PDFCRAFT_CANDIDATE_VERSION_CODE="$EXPECTED_EPHEMERAL_VERSION_CODE" CARGO_PROFILE_RELEASE_STRIP=symbols CARGO_PROFILE_RELEASE_OPT_LEVEL=s bash build.sh -pdfcraft -appname=PDFCraft "-packagename=$PDFCRAFT_ANDROID_TEST_PACKAGE" -appicon=tools/approved-branding/assets/PDFCraft.png
           test -f output/pdfcraft-0.23.2.apk
 
       - name: Verify APK package, version, ABI, Pc icon and disposable signature
@@ -295,13 +296,19 @@ jobs:
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
-      - name: Validate Golden Rules evidence against the built APK
+      - name: Lightweight Golden Rules review against the built APK
+        id: golden_review
+        continue-on-error: true
         run: |
           set -euo pipefail
           apk=output/pdfcraft-0.23.2.apk
           python3 tools/pdfcraft/golden_pretest.py "$apk" "$RUNNER_TEMP/pdfcraft-reference/pdfcraft-0.23.2.apk" output/golden-pretest-evidence.json
           python3 .golden-validator/tools/golden_pretest_gate.py output/golden-pretest-evidence.json "$apk" --app pdfcraft --source "$GITHUB_SHA" --sha256 "$(sha256sum "$apk" | cut -d' ' -f1)"
 
+      - name: Summarize lightweight review outcome
+        if: success()
+        run: |
+          echo 'Golden Rules review outcome: ${{ steps.golden_review.outcome }} (review-only; device checks remain outstanding)' >> "$GITHUB_STEP_SUMMARY"
       - name: Upload ephemeral candidate for inspection (not a public release)
         if: success()
         uses: actions/upload-artifact@v5

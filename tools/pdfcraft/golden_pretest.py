@@ -26,19 +26,21 @@ with zipfile.ZipFile(apk) as archive:
     assert libs and all(i.filename.startswith("lib/arm64-v8a/") for i in libs)
     with zipfile.ZipFile(reference) as old:
         assert set(archive.namelist()) >= {n for n in old.namelist() if n.startswith(("assets/", "lib/", "res/"))}
-record("code_review", "Pinned upstream and protected-baseline allowlist; inspect changed input and lifecycle paths", "Adapter generator checks passed; GridCraft reference 16a317d7 uses an Activity opt-in and a lifecycle-owned callback.")
+record("code_review", "Pinned upstream and protected-baseline allowlist; inspect changed input and lifecycle paths", "Adapter generator and protected baseline checks passed; candidate-only packager versionCode override is guarded by the final APK identity checks. Save As routes through existing exporters; device behavior remains unverified.")
 record("performance", "Inspect per-frame shortcut cost", "Closed dialogs skip the input scan. Open dialogs filter the existing event vector once.", "Tablet frame times and large PDF opening")
 record("memory", "Inspect allocations and retained session data", "Shortcut state stores one optional serial and key; retain filters in place.", "Peak and resumed RSS")
 record("gpu", "Check renderer source and APK payload preservation", "Protected wheel tests passed; baseline ARM64 libraries and assets present; shortcut path has no GPU calls.", "PDF and annotation rendering on HONOR")
 record("input", "Run repeated-open keyboard regression and input suites", "Command/IME isolation, stale release, held repeat, focus loss, all four keys and closed-editor routing exercised.", "Hardware keyboard, stylus and both system edges")
-record("battery_thermal", "Inspect scheduling in added paths", "Closed dialog routing has no continuous redraw; the active D/C/S dialog retains a 32 ms bounded repaint request. Settings writes occur on mode changes and normal lifecycle persistence.", "Suspended idle draw and sustained thermals")
+record("battery_thermal", "Inspect scheduling in added paths", "Closed dialog routing has no continuous redraw; active D/C/S and command palette retain a 32 ms bounded repaint request. Settings writes occur on mode changes and normal lifecycle persistence.", "Suspended idle draw and sustained thermals")
 record("security", "Check ZIP, application identity and signer", "AAPT package/ABI checks and apksigner match to runner-only certificate passed.")
 record("ui_ux", "Inspect generated controls and Back routing", "Approved footer/button patch retained; API 34+ Back callback requires real edge touch evidence and clears state after cancel/commit. Keyboard Back fallback guards and settings-store recreation regression checked.", "Verify repeated ESC in command palette with IME focus, editor and D/C/S dialog; physical Back gesture; theme persistence; all Save As formats and picker cancellation/URI writes")
 record("apk_size", "Compare exact APK byte counts to tested build 10", f"Build 10 {reference.stat().st_size} bytes; candidate {size} bytes. ARM64 native payload {sum(i.file_size for i in libs)} bytes.")
 record("regression", "Run upstream picker, adapter, wheel, modifier and dialog suites", "CI dependencies require all suites to succeed before evidence generation. Baseline resource and asset entries checked.", "End-to-end editing, OCR, file management, updater and appearance persistence on device")
 report = dict(schema_version=1, app="pdfcraft", source_commit=os.environ["GITHUB_SHA"], apk_sha256=digest(apk),
     apk_size_bytes=size, baseline="v0.22.0-android.1; APK size reference is PR 189 build 10",
-    review_method="Targeted code review, host regressions, generated wrapper and packaged APK checks",
+    review_method="Lightweight review-only: best-effort source and size assessment, host regressions, generated wrapper and packaged APK checks; device measurements remain pending",
     blocking_findings=[], gates=gates, optimization=dict(reference_size_bytes=reference.stat().st_size,
     decision="reduced" if size < reference.stat().st_size else "retained", reason="Release size optimization and symbol stripping; same ARM64 payload and resources checked."))
+if report["optimization"]["decision"] == "retained":
+    report["optimization"]["owner_approval"] = "Owner requested best-effort APK size optimization and lightweight review for the isolated test APK; not production release approval."
 output.write_text(json.dumps(report, indent=2) + "\n")

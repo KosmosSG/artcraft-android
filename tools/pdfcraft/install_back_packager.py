@@ -23,6 +23,24 @@ def extract(crate, version, digest, work):
 with tempfile.TemporaryDirectory() as folder:
     work = Path(folder)
     packager = extract("cargo-apk2", "1.5.0", "36e7a84b003ed4d118b67377e576e05ed313a18934713d3254c236ca42fbf02f", work)
+    # The pinned packager ignores prerelease suffixes when deriving versionCode.
+    # Opt in only for the isolated candidate invocation; all other invocations
+    # retain the upstream calculation, including production builds.
+    apk_source = packager / "src/apk.rs"
+    apk_code = apk_source.read_text()
+    before = "let version_code = VersionCode::from_semver(&package_version)?.to_code(1);"
+    after = '''let version_code = match std::env::var("PDFCRAFT_CANDIDATE_VERSION_CODE") {
+            Ok(value) => {
+                let code: u32 = value.parse().expect("PDFCraft candidate versionCode must be an integer");
+                assert!((1..=2_100_000_000).contains(&code), "Invalid Android versionCode");
+                code
+            }
+            Err(std::env::VarError::NotPresent) => VersionCode::from_semver(&package_version)?.to_code(1),
+            Err(error) => panic!("Invalid PDFCraft candidate versionCode: {error}"),
+        };'''
+    if apk_code.count(before) != 1:
+        raise ValueError("Pinned packager versionCode derivation changed")
+    apk_source.write_text(apk_code.replace(before, after, 1))
     locked = tomllib.loads((packager / "Cargo.lock").read_text())["package"]
     dep, = [p for p in locked if p["name"] == "ndk-build2"]
     ndk = extract(dep["name"], dep["version"], dep["checksum"], work)

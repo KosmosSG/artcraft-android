@@ -22,12 +22,16 @@ assert "SDK_INT >= 33" in patches["Register modern Android Back"]
 assert "SDK_INT >= 33" in patches["Unregister modern Android Back"]
 assert "FcBackApi33.unregister" in patches["Unregister modern Android Back"]
 route = patches["Keep system Back separate from editor shortcuts"]
-for marker in ("KEYCODE_BACK", "KEYCODE_ESCAPE", "SOURCE_KEYBOARD", "FLAG_SOFT_KEYBOARD",
-               "getScanCode() == 1", "!device.isVirtual()", "KEYBOARD_TYPE_ALPHABETIC",
-               "if (!keyboardBack) return super.dispatchKeyEvent(event)",
-               "event.getAction()", "event.getRepeatCount()", "event.getMetaState()",
-               "event.getFlags() & ~android.view.KeyEvent.FLAG_FALLBACK"):
+for marker in ("KEYCODE_BACK", "KEYCODE_ESCAPE", "getScanCode() == 1", "!device.isVirtual()",
+               "KEYBOARD_TYPE_ALPHABETIC", "device.isExternal()", "fcEscapePending.set(true)",
+               "fcDialogAction.compareAndSet(0, 2)", "fcWheelWakeNative()", "getAndSet(false)",
+               "onKeyDown", "onKeyUp", "if (fcConsumeEditorEscape(event)) return true;"):
     assert marker in route, marker
+assert route.count("if (fcConsumeEditorEscape(event)) return true;") == 3
+assert route.index("if (fcConsumeEditorEscape(event)) return true;", route.index("dispatchKeyEvent")) < route.index("return super.dispatchKeyEvent(event)")
+assert "new android.view.KeyEvent" not in route
+assert "take_editor_escape()" in patches["Direct editor Escape event"]
+assert "for pressed in [true, false]" in patches["Direct editor Escape event"]
 assert "moveTaskToBack" not in route
 assert "fcDialogActive" in patches["FilmCraft modal dispatch"]
 assert "super.onKeyDown(event.getKeyCode(), event)" in patches["Escape release Android IME focus"]

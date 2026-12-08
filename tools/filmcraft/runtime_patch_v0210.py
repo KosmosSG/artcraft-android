@@ -38,14 +38,14 @@ def patch_text(rust: str, java: str, manifest: str, java_overlay: str) -> tuple[
         raise RuntimeError("Refusing to patch an unknown FilmCraft Android launcher")
     if 'public final class FilmCraftActivity extends GameActivity' not in java:
         raise RuntimeError("Expected FilmCraft's own SAF/IME Java activity")
-    if "package com.artcraft.filmcraft.candidate_v0211a3;" not in java:
+    if "package com.artcraft.filmcraft.candidate_v0211a4;" not in java:
         raise RuntimeError("Generated FilmCraft Java package differs from the isolated candidate")
-    if "com.artcraft.filmcraft.test" in java_overlay or "com.artcraft.filmcraft.candidate_v0211a3" not in java_overlay:
+    if "com.artcraft.filmcraft.test" in java_overlay or "com.artcraft.filmcraft.candidate_v0211a4" not in java_overlay:
         raise RuntimeError("FilmCraft updater overlay does not recognize the candidate package")
     for bridge in ('safRequestOpen(', 'safRequestSave(', 'imeShow(', 'imeHide('):
         if bridge not in java:
             raise RuntimeError(f"FilmCraft SAF/IME bridge is missing: {bridge}")
-    if 'package = "com.artcraft.filmcraft.candidate_v0211a3"' not in manifest:
+    if 'package = "com.artcraft.filmcraft.candidate_v0211a4"' not in manifest:
         raise RuntimeError("FilmCraft package identity differs; inspect before porting features")
     if 'java_sources = "java"' not in manifest:
         raise RuntimeError("FilmCraft Java SAF bridge is missing")
@@ -230,20 +230,47 @@ def patch_text(rust: str, java: str, manifest: str, java_overlay: str) -> tuple[
         "            fcBackCallback = null;\n"
         "        }", "Unregister modern Android Back")
     java = require_once(java, "    @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {",
+        "    private final java.util.concurrent.atomic.AtomicBoolean fcEscapePending = new java.util.concurrent.atomic.AtomicBoolean();\n"
+        "    public boolean fcTakeEditorEscape() { return fcEscapePending.getAndSet(false); }\n"
+        "    private boolean fcIsEditorEscape(android.view.KeyEvent event) {\n"
+        "        if (event == null) return false;\n"
+        "        if (event.getKeyCode() == android.view.KeyEvent.KEYCODE_ESCAPE) return true;\n"
+        "        if (event.getKeyCode() != android.view.KeyEvent.KEYCODE_BACK) return false;\n"
+        "        android.view.InputDevice device = event.getDevice();\n"
+        "        return event.getScanCode() == 1 || (device != null && !device.isVirtual()\n"
+        "            && (device.getKeyboardType() == android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC\n"
+        "                || (android.os.Build.VERSION.SDK_INT >= 29 && device.isExternal()\n"
+        "                    && event.getScanCode() != 0)));\n"
+        "    }\n"
+        "    private boolean fcConsumeEditorEscape(android.view.KeyEvent event) {\n"
+        "        if (!fcIsEditorEscape(event)) return false;\n"
+        "        if (event.getAction() == android.view.KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0 && event.hasNoModifiers()) {\n"
+        "            if (fcDialogActive) fcDialogAction.compareAndSet(0, 2);\n"
+        "            else fcEscapePending.set(true);\n"
+        "            if (imeWanted) { if (imeView != null) imeView.clearFocus(); imeHide(); artcraftRestoreCanvasFocus(); }\n"
+        "            try { fcWheelWakeNative(); } catch (UnsatisfiedLinkError ignored) {}\n"
+        "        }\n"
+        "        return true;\n"
+        "    }\n"
+        "    @Override public boolean onKeyDown(int code, android.view.KeyEvent event) {\n"
+        "        if (fcConsumeEditorEscape(event)) return true;\n"
+        "        return super.onKeyDown(code, event);\n"
+        "    }\n"
+        "    @Override public boolean onKeyUp(int code, android.view.KeyEvent event) {\n"
+        "        if (fcConsumeEditorEscape(event)) return true;\n"
+        "        return super.onKeyUp(code, event);\n"
+        "    }\n"
         "    @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {\n"
-        "        // Physical keyboard Back aliases are editor Escape, not navigation.\n"
-        "        if (event != null && event.getKeyCode() == android.view.KeyEvent.KEYCODE_BACK) {\n"
-        "            android.view.InputDevice device = event.getDevice();\n"
-        "            boolean keyboardBack = (event.getFlags() & android.view.KeyEvent.FLAG_SOFT_KEYBOARD) == 0\n"
-        "                && event.isFromSource(android.view.InputDevice.SOURCE_KEYBOARD)\n"
-        "                && (event.getScanCode() == 1 || (device != null && !device.isVirtual()\n"
-        "                    && device.getKeyboardType() == android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC));\n"
-        "            if (!keyboardBack) return super.dispatchKeyEvent(event);\n"
-        "            event = new android.view.KeyEvent(event.getDownTime(), event.getEventTime(),\n"
-        "                event.getAction(), android.view.KeyEvent.KEYCODE_ESCAPE, event.getRepeatCount(),\n"
-        "                event.getMetaState(), event.getDeviceId(), event.getScanCode(),\n"
-        "                event.getFlags() & ~android.view.KeyEvent.FLAG_FALLBACK, event.getSource());\n"
-        "        }\n", "Keep system Back separate from editor shortcuts")
+        "        if (fcConsumeEditorEscape(event)) return true;\n"
+        "        if (event != null && event.getKeyCode() == android.view.KeyEvent.KEYCODE_BACK)\n"
+        "            return super.dispatchKeyEvent(event);\n", "Keep system Back separate from editor shortcuts")
+    rust = require_once(rust, "        self.handle_clipboard_shortcuts(raw);",
+        "        if self.features.take_editor_escape() {\n"
+        "            for pressed in [true, false] {\n"
+        "                raw.events.push(egui::Event::Key { key: egui::Key::Escape, physical_key: Some(egui::Key::Escape), pressed, repeat: false, modifiers: egui::Modifiers::NONE });\n"
+        "            }\n"
+        "        }\n"
+        "        self.handle_clipboard_shortcuts(raw);", "Direct editor Escape event")
     return rust, java, manifest
 
 
@@ -280,7 +307,7 @@ def main() -> None:
             assert name in rust, name
         assert 'filmcraft-v[0-9]+' in overlay
         assert "com.artcraft.filmcraft.test" not in overlay
-        assert overlay.count('"com.artcraft.filmcraft.candidate_v0211a3".equals(getPackageName())') == 6
+        assert overlay.count('"com.artcraft.filmcraft.candidate_v0211a4".equals(getPackageName())') == 6
         assert 'private static final String FC_PUBLIC_PACKAGE = "com.artcraft.filmcraft";' in overlay
         assert 'Test APK cannot install an update to the published FilmCraft package' in overlay
         # Fail before making any writes when given a wrong Java package.
@@ -320,7 +347,7 @@ def main() -> None:
     if not (project / ".artcraft-android-builder-generated").is_file():
         raise SystemExit("Not a builder-owned generated FilmCraft crate")
     src = project / "src" / "lib.rs"
-    java = project / "java" / Path(*"com.artcraft.filmcraft.candidate_v0211a3".split(".")) / "FilmCraftActivity.java"
+    java = project / "java" / Path(*"com.artcraft.filmcraft.candidate_v0211a4".split(".")) / "FilmCraftActivity.java"
     manifest = project / "Cargo.toml"
     if not all(path.is_file() for path in (src, java, manifest)):
         raise SystemExit("Incomplete FilmCraft SAF launcher; no changes made")

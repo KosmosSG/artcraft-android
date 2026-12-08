@@ -636,6 +636,21 @@ public final class __CLASS__ extends NativeActivity {
         throw new Exception("Could not find a free name for the selected document in " + dir);
     }
 
+    // Do not overwrite a staged project while its editor may still be open.
+    private File newIncomingEffectCraftStage(String name, Uri uri) throws Exception {
+        File first = newStageFile(name, uri);
+        if (!first.exists()) return first;
+        int dot = name.lastIndexOf('.');
+        String stem = dot > 0 ? name.substring(0, dot) : name;
+        String ext = dot > 0 ? name.substring(dot) : "";
+        for (int i = 0; i < 100; i++) {
+            String unique = stem + " (" + java.util.UUID.randomUUID().toString().substring(0, 8) + ")" + ext;
+            File next = newStageFile(unique, uri);
+            if (!next.exists()) return next;
+        }
+        throw new Exception("Could not allocate a new project working copy");
+    }
+
     private static String safeName(String name) {
         String clean = name.replace('\\', '/');
         int slash = clean.lastIndexOf('/');
@@ -723,7 +738,18 @@ public final class __CLASS__ extends NativeActivity {
         io.execute(() -> {
             for (Uri uri : uris) {
                 try {
-                    File stage = newStageFile(displayName(uri), uri);
+                    String name = displayName(uri);
+                    if (ecProjectFormats()) {
+                        String scheme = uri.getScheme();
+                        if (!"content".equals(scheme) && !"file".equals(scheme))
+                            throw new Exception("Unsupported document URI");
+                        String lower = name.toLowerCase(java.util.Locale.ROOT);
+                        if (!lower.endsWith(".ecproj") && !lower.endsWith(".ecprojx")
+                                && !lower.endsWith(".ectemplate"))
+                            throw new Exception("Unsupported EffectCraft document type");
+                    }
+                    File stage = ecProjectFormats()
+                        ? newIncomingEffectCraftStage(name, uri) : newStageFile(name, uri);
                     copyUriToFile(uri, stage);
                     rememberUri(stage, uri);
                     intentPaths.offer(stage.getAbsolutePath());
@@ -765,6 +791,9 @@ public final class __CLASS__ extends NativeActivity {
 
     private static String mimeFor(String fileName) {
         String lower = fileName.toLowerCase(java.util.Locale.ROOT);
+        if (lower.endsWith(".ecproj")) return "application/x-effectcraft-project";
+        if (lower.endsWith(".ecprojx")) return "application/x-effectcraft-project+xml";
+        if (lower.endsWith(".ectemplate")) return "application/x-effectcraft-template";
         if (lower.endsWith(".png")) return "image/png";
         if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
         if (lower.endsWith(".webp")) return "image/webp";

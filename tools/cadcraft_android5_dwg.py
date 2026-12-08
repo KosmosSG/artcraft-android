@@ -221,7 +221,7 @@ cadcraft-io = { path = "../../crates/io" }
     # Configure the shared craft-dwg worker from the Activity JNI entry point.
     bridge = Path(__file__).with_name("cadcraft_android_updater_bridge.rs")
     b = bridge.read_text()
-    marker = "#[unsafe(no_mangle)]\npub extern \"system\" fn Java_com_artcraft_cadcraft_candidatev0210a1_CadCraftActivity_cadWheelButtonNative("
+    marker = "#[unsafe(no_mangle)]\npub extern \"system\" fn Java_com_artcraft_cadcraft_candidatev0210a6_CadCraftActivity_cadWheelButtonNative("
     jni = '''#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_artcraft_cadcraft_candidatev0210a6_CadCraftActivity_cadSetDwgWorkerPath(
     mut env: jni::JNIEnv<'_>,

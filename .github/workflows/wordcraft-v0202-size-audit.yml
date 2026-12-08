@@ -25,19 +25,68 @@ jobs:
           echo "6caf5b40d0cd1d3844c3bf82f0368835242ccc784267faa6dd33d08ab067d98b  $candidate" | sha256sum -c
           gh release view wordcraft-v0.19.1-android.1 --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease,assets > audit/baseline-release.json
           python3 - <<'PY'
-          import json
+          import hashlib, json, os, re, shutil, subprocess, zipfile
           from pathlib import Path
-          d = json.loads(Path("audit/baseline-release.json").read_text())
+          root = Path("audit")
+          d = json.loads((root/"baseline-release.json").read_text())
           assert d["tagName"] == "wordcraft-v0.19.1-android.1" and not d["isDraft"] and not d["isPrerelease"]
-          names = [a["name"] for a in d["assets"] if a["name"].lower().endswith(".apk")]
-          assert names, "No published APK"
-          preferred = [n for n in names if n.lower() == "wordcraft-v0.19.1-android.1-arm64-v8a.apk"]
-          if not preferred:
-              assert len(names) == 1, "Ambiguous baseline APK names"
-              preferred = names
-          Path("audit/baseline-asset.txt").write_text(preferred[0])
+          assets = [a for a in d["assets"] if a["name"].lower().endswith(".apk")]
+          assert assets, "No published APK"
+          sdk = Path(os.environ.get("ANDROID_HOME") or os.environ["ANDROID_SDK_ROOT"])
+          tools = [p for p in (sdk/"build-tools").iterdir() if (p/"aapt2").is_file() and (p/"apksigner").is_file()]
+          assert tools, "Android build tools unavailable"
+          bt = max(tools, key=lambda p: tuple(map(int,re.findall(r"\d+",p.name))))
+          cert = "c05372ea57ecf5571a7ac27716179606a2a1a8e57f213d1e3e8beb41f4360b65"
+          downloads = root/"baseline-options"
+          downloads.mkdir()
+          report = []
+          valid = []
+          for index, asset in enumerate(assets):
+              name = asset["name"]
+              item = {"name": name, "release_size": asset["size"]}
+              report.append(item)
+              print(f"Checking release asset: {name} ({asset['size']} bytes)", flush=True)
+              try:
+                  assert re.fullmatch(r"[A-Za-z0-9_.+-]+\.apk", name, re.I), "Unsafe or nonliteral asset name"
+                  folder = downloads/str(index)
+                  folder.mkdir()
+                  subprocess.run(["gh","release","download",d["tagName"],"--repo",os.environ["GITHUB_REPOSITORY"],"--pattern",name,"--dir",str(folder)],check=True)
+                  apk = folder/name
+                  assert apk.stat().st_size == asset["size"], "Release metadata size mismatch"
+                  with apk.open("rb") as stream:
+                      digest = hashlib.file_digest(stream,"sha256").hexdigest()
+                  if asset.get("digest"):
+                      assert asset["digest"] == "sha256:"+digest, "Release digest mismatch"
+                  item["sha256"] = digest
+                  badging = subprocess.check_output([str(bt/"aapt2"),"dump","badging",str(apk)],text=True)
+                  package = next(line for line in badging.splitlines() if line.startswith("package:"))
+                  item["package_badging"] = package
+                  assert "name='com.artcraft.wordcraft'" in package, "Not production package"
+                  assert "versionName='0.19.1-android.1'" in package, "Unexpected version"
+                  signed = subprocess.check_output([str(bt/"apksigner"),"verify","--verbose","--print-certs",str(apk)],text=True,stderr=subprocess.STDOUT)
+                  fingerprints = re.findall(r"Signer #\d+ certificate SHA-256 digest:\s*([0-9a-fA-F:]+)",signed)
+                  item["certificate_sha256"] = [v.replace(":","").lower() for v in fingerprints]
+                  assert item["certificate_sha256"] == [cert], "Not enrolled WordCraft certificate"
+                  with zipfile.ZipFile(apk) as z:
+                      assert z.testzip() is None, "ZIP CRC failure"
+                      libs = [e for e in z.namelist() if e.startswith("lib/") and e.endswith(".so")]
+                      assert libs and all(e.startswith("lib/arm64-v8a/") for e in libs), "Not ARM64-only"
+                  item["verified"] = True
+                  valid.append((name,digest,apk))
+              except (AssertionError, OSError, subprocess.CalledProcessError, StopIteration, zipfile.BadZipFile) as exc:
+                  item["verified"] = False
+                  item["reason"] = str(exc)
+                  print(f"Rejected {name}: {exc}", flush=True)
+          (root/"baseline-selection.json").write_text(json.dumps(report,indent=2)+"\n")
+          assert valid, "No verified production APK matched package, version, ARM64 and enrolled signing identity"
+          assert len({x[1] for x in valid}) == 1, "Multiple distinct verified production APKs; explicit baseline decision required"
+          # Multiple filenames may be byte-identical aliases. Select one only
+          # after exact SHA-256 equality, never by name alone.
+          name,digest,apk = sorted(valid,key=lambda x:x[0].lower())[0]
+          shutil.copyfile(apk,root/"baseline"/name)
+          (root/"baseline-asset.txt").write_text(name)
+          print(f"Selected verified baseline: {name}; sha256={digest}; matching aliases={len(valid)}")
           PY
-          gh release download wordcraft-v0.19.1-android.1 --repo "$GITHUB_REPOSITORY" --pattern "$(cat audit/baseline-asset.txt)" --dir audit/baseline
       - name: Compare exact APK bytes, native ELF sections and ZIP packaging
         shell: bash
         run: |
@@ -88,12 +137,14 @@ jobs:
           print(json.dumps(report,indent=2))
           PY
       - name: Upload measurement evidence only (no APK or keys)
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: wordcraft-exact-apk-size-audit
           path: |
             audit/size-audit.json
             audit/baseline-release.json
+            audit/baseline-selection.json
             audit/*-elf-sections.txt
             audit/*-elf-segments.txt
           if-no-files-found: error

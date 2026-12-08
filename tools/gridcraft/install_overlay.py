@@ -50,11 +50,11 @@ def stage_candidate_android_version(builder: Path):
     revised = source.replace(anchor,
         '        # GRIDCRAFT_ANDROID_VERSION_NAME_V1: app-info display only; keep upstream semver.\n'
         '        build_gradle(android_meta["package"], min_sdk, target_sdk,\n'
-        '                     16782340 if app == "gridcraft" and version == "0.20.0"\n'
-        '                     and android_meta["package"] == "com.artcraft.gridcraft.gesture.candidate" else code,\n'
-        '                     "0.20.0-android.5-test" if app == "gridcraft"\n'
+        '                     16782341 if app == "gridcraft" and version == "0.20.0"\n'
+        '                     and android_meta["package"] == "com.artcraft.gridcraft.edgefix.candidate" else code,\n'
+        '                     "0.20.0-android.6-test" if app == "gridcraft"\n'
         '                     and version == "0.20.0"\n'
-        '                     and android_meta["package"] == "com.artcraft.gridcraft.gesture.candidate"\n'
+        '                     and android_meta["package"] == "com.artcraft.gridcraft.edgefix.candidate"\n'
         '                     else "0.19.1-android.8" if app == "gridcraft"\n'
         '                     and version == "0.19.1"\n'
         '                     and android_meta["package"] == "com.artcraft.gridcraft"\n'
@@ -67,7 +67,7 @@ def stage_candidate_android_version(builder: Path):
     if revised.count(exported_anchor) != 1:
         raise RuntimeError("Pinned Android manifest Activity anchor changed")
     revised = revised.replace(exported_anchor,
-        '        if android_meta.get("package") in ("com.artcraft.gridcraft", "com.artcraft.gridcraft.gesture.candidate"):\n'
+        '        if android_meta.get("package") in ("com.artcraft.gridcraft", "com.artcraft.gridcraft.edgefix.candidate"):\n'
         '            attrs.append(\'android:enableOnBackInvokedCallback="true"\')\n'
         + exported_anchor, 1)
     compile(revised, str(generator), "exec")

@@ -102,80 +102,32 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Rust for ARM64
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android
-
-      - name: Configure Android SDK and NDK
+      - name: Recover exact verified production build without recompiling
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16144709807" > "$RUNNER_TEMP/recovery-meta.json"
+          jq -e '.id == 16144709807 and .name == "PDFCraft-v0.23.2-production-build-DISPOSABLE-NOT-UPDATE" and .expired == false and .digest == "sha256:59a3f3af65f4bb8b2c92e773f74a8a5338f484617e15aa6f20aa440f91a6075a" and .workflow_run.id == 48007663404 and .workflow_run.head_sha == "bbb6b6c303b98159c1b1e495c15df8ca9437c939"' "$RUNNER_TEMP/recovery-meta.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48007663404/jobs" | jq -e '[.jobs[] | select(.id == 147277666866 and .name == "sign") | .steps[] | select(.conclusion == "success" and (.name == "Build production-package ARM64 APK from the reviewed source" or .name == "Verify production package, version, ARM64 and launcher icon" or .name == "Retain verified production build for signing recovery"))] | length == 3'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16144709807/zip" > "$RUNNER_TEMP/production-recovery.zip"
+          printf '%s  %s\n' 59a3f3af65f4bb8b2c92e773f74a8a5338f484617e15aa6f20aa440f91a6075a "$RUNNER_TEMP/production-recovery.zip" | sha256sum -c -
+          python3 - <<'PY'
+          import os,zipfile
+          from pathlib import Path
+          target=Path("output")
+          target.mkdir(exist_ok=True)
+          expected={"pdfcraft-0.23.2.apk","package.txt","manifest.txt","archive.txt"}
+          with zipfile.ZipFile(Path(os.environ["RUNNER_TEMP"])/"production-recovery.zip") as z:
+              assert z.testzip() is None and set(z.namelist()) == expected and len(z.namelist()) == len(expected)
+              z.extractall(target)
+          PY
+          test -s output/pdfcraft-0.23.2.apk
+          echo "PASS: exact previously verified production APK recovered; no Rust/Gradle rebuild"
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print -quit)"
-          test -n "$SDKMANAGER"
-          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
-          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-          "$SDKMANAGER" --install "ndk;27.2.12479018" "platforms;android-35"
-          test -d "$SDK_ROOT/ndk/27.2.12479018"
-          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
-
-      - name: Install Pillow before branding regression tests
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 -m venv "$RUNNER_TEMP/pdfcraft-tools"
-          "$RUNNER_TEMP/pdfcraft-tools/bin/pip" install --disable-pip-version-check --no-input Pillow
-          echo "$RUNNER_TEMP/pdfcraft-tools/bin" >> "$GITHUB_PATH"
-
-      - name: Run the protected Android adapter and feature-regression suite
-        run: python3 tools/test_pdfcraft_adapter.py source/pdfcraft
-
-      - name: Run existing Android host regression checks
-        run: python3 -m unittest discover -s tools/pdfcraft -p 'test_*.py' -v
-
-      - name: Exercise protected wheel geometry and actions against pinned egui
-        run: python3 tools/pdfcraft/wheel_host_tests.py
-
-      - name: Test keyboard modifiers against upstream egui 0.37
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/pdfcraft-input-tests/src"
-          cp templates/android/pdfcraft_modifiers.rs "$RUNNER_TEMP/pdfcraft-input-tests/src/lib.rs"
-          cp tools/pdfcraft/dcs_keys.rs "$RUNNER_TEMP/pdfcraft-input-tests/src/"
-          echo 'mod dcs_keys;' >> "$RUNNER_TEMP/pdfcraft-input-tests/src/lib.rs"
-          cat > "$RUNNER_TEMP/pdfcraft-input-tests/Cargo.toml" <<'EOF'
-          [package]
-          name = "pdfcraft-input-tests"
-          version = "0.1.0"
-          edition = "2024"
-          [dependencies]
-          egui = { git = "https://github.com/storytold/egui.git", rev = "f5025284445ea19c35f746d96fc0b75468b3f560" }
-          EOF
-          cargo test --manifest-path "$RUNNER_TEMP/pdfcraft-input-tests/Cargo.toml"
-
-      - name: Recreate and verify protected Android.10 Pc artwork
-        shell: bash
-        run: |
-          set -euo pipefail
-          "$RUNNER_TEMP/pdfcraft-tools/bin/python" tools/pdfcraft/pc_brand.py
-          "$RUNNER_TEMP/pdfcraft-tools/bin/python" -c "from PIL import Image; im=Image.open('tools/approved-branding/assets/PDFCraft.png'); im.verify(); assert im.size==(256,256)"
-
-      - name: Install pinned packager with Activity Back opt-in support
-        run: python3 tools/pdfcraft/install_back_packager.py
-
-      - name: Build production-package ARM64 APK from the reviewed source
-        shell: bash
-        run: |
-          set -euo pipefail
-          test ! -e keys/artcraft-builder.jks
-          test ! -e keys/.keystore-password
-          export PDFCRAFT_REF PDFCRAFT_SHA PDFCRAFT_ANDROID_VERSION_NAME
-          CARGO_PROFILE_RELEASE_STRIP=symbols CARGO_PROFILE_RELEASE_OPT_LEVEL=s bash build.sh -pdfcraft -appname=PDFCraft -packagename="$PROD_PACKAGE" -appicon=tools/approved-branding/assets/PDFCraft.png
-          test -s output/pdfcraft-0.23.2.apk
 
       - name: Verify production package, version, ARM64 and launcher icon
         shell: bash
@@ -212,18 +164,6 @@ jobs:
           if grep -Eq '\.(jks|p12|keystore)$' output/archive.txt; then
             echo "::error::Private signing material found in APK"; exit 1
           fi
-
-      - name: Retain verified production build for signing recovery
-        uses: actions/upload-artifact@v5
-        with:
-          name: PDFCraft-v0.23.2-production-build-DISPOSABLE-NOT-UPDATE
-          path: |
-            output/pdfcraft-0.23.2.apk
-            output/package.txt
-            output/manifest.txt
-            output/archive.txt
-          retention-days: 7
-          if-no-files-found: error
 
       - name: Sign with the permanent PDFCraft identity and verify update compatibility
         shell: bash
@@ -263,22 +203,21 @@ jobs:
           grep -F 'Verified using v2 scheme (APK Signature Scheme v2): true' release/signature-v2.txt || { echo "::error::APK v2 verification failed"; exit 1; }
           grep -F 'Verified using v3 scheme (APK Signature Scheme v3): true' release/signature-v3.txt || { echo "::error::APK v3 verification failed"; exit 1; }
           echo "PASS: independently verified APK signature schemes v2 and v3"
-          ACTUAL="$(python3 - <<'PY'
-          import re
-          for line in open('release/signature.txt'):
-              if 'certificate sha-256 digest:' in line.lower():
-                  digest=line.split('digest:',1)[1].strip()
-                  if re.fullmatch(r'[0-9a-fA-F]{64}',digest):
-                      print(digest.lower()); break
+          # Newer apksigner labels certificates "V2 Signer" and "V3.0
+          # Signer", not only "Signer #1". Require one signer and fingerprint.
+          python3 - <<'PY'
+          import os,re
+          from pathlib import Path
+          expected=os.environ["CERT_SHA256"].lower()
+          pattern=r"^\s*(?:Signer\s+#\d+|V\d+(?:\.\d+)?\s+Signer):\s*certificate SHA-256 digest:\s*([0-9a-f]{64})\s*$"
+          for name in ("signature.txt","signature-v2.txt","signature-v3.txt"):
+              report=Path("release",name).read_text()
+              matches=re.findall(pattern,report,re.I|re.M)
+              assert re.search(r"^Number of signers:\s*1\s*$",report,re.M), f"{name}: expected one signer"
+              assert len(matches)==1, f"{name}: expected exactly one certificate fingerprint, got {len(matches)}"
+              assert matches[0].lower()==expected, f"{name}: permanent signer fingerprint mismatch"
+              print(f"PASS: {name} certificate matches permanent PDFCraft identity")
           PY
-          )"
-          test -n "$ACTUAL" || { echo "::error::Missing signer fingerprint"; exit 1; }
-          test "${ACTUAL,,}" = "${CERT_SHA256,,}" || { echo "::error::Permanent signer fingerprint mismatch"; exit 1; }
-          for report in release/signature-v2.txt release/signature-v3.txt; do
-            scheme_cert="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$report" | tr -d ':' | tr A-F a-f)"
-            test "$scheme_cert" = "${CERT_SHA256,,}" || { echo "::error::Signer mismatch in $report"; exit 1; }
-          done
-          echo "PASS: permanent fingerprint verified for both signing schemes"
           "$ANDROID_HOME/build-tools/$BT/zipalign" -c -P 16 4 "$APK"
           "$ANDROID_HOME/build-tools/$BT/aapt2" dump badging "$APK" > release/package.txt
           grep -q "package: name='$PROD_PACKAGE'" release/package.txt
@@ -357,11 +296,13 @@ jobs:
         run: |
           set -euo pipefail
           TAG="$RELEASE_TAG"
-          gh api --paginate "repos/$GITHUB_REPOSITORY/git/refs/tags" > tags.json
-          if jq -e --arg ref "refs/tags/$TAG" 'any(.[]; .ref == $ref)' tags.json >/dev/null; then
-            echo "::error::Release tag already exists; refusing to overwrite it."
-            exit 1
-          fi
+          test -n "$GH_TOKEN"
+          for endpoint in "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" "repos/$GITHUB_REPOSITORY/releases/tags/$TAG"; do
+            if gh api "$endpoint" > "$RUNNER_TEMP/pdfcraft-existing.json" 2> "$RUNNER_TEMP/pdfcraft-existing.err"; then
+              echo "::error::Release or tag already exists; refusing overwrite"; exit 1
+            fi
+            grep -F 'HTTP 404' "$RUNNER_TEMP/pdfcraft-existing.err"
+          done
           (cd release && sha256sum -c SHA256SUMS.txt)
           APK_SHA="$(awk 'NR==1 {print $1}' release/SHA256SUMS.txt)"
           cat > release-notes.md <<EOF
@@ -376,7 +317,7 @@ jobs:
           Version: $VERSION_NAME (versionCode $VERSION_CODE)
           ABI: arm64-v8a
           APK SHA-256: $APK_SHA
-          The APK was rebuilt for the production package and signed with the existing permanent PDFCraft certificate; CI independently checked the previous production APK's signer and confirmed a higher versionCode.
+          The production APK was recovered unchanged from verified build artifact 16144709807 (run 48007663404), then permanently signed without recompiling; CI independently checked both v2/v3 certificate fingerprints, the previous production APK signer and increasing versionCode.
           This is an independently maintained Android port, not an official Storytold distribution.
           The production-signed APK still requires owner device verification before relying on it for important PDF workflows.
           EOF

@@ -63,12 +63,12 @@ jobs:
               scope=classify(path)
               counts[(tool,scope)]+=1
               findings.append(dict(tool=tool,rule=rule,level=level,path=path,line=line,scope=scope,source=source))
-          sarifs=list(root.rglob("*.sarif"))
+          sarifs=[p for p in root.rglob("*.sarif") if p.is_file()]
           assert sarifs,"No SARIF report files found"
           # Every retained SARIF report must parse; empty reports are valid only with a runs array.
           expected=["mobsfscan-sarif-report","bandit-sarif-report","semgrep-sarif-report","gitleaks-results.sarif","osv-scanner-sarif-report","trivy-sarif-report"]
           for name in expected:
-              assert list((root/name).rglob("*.sarif")), f"Missing SARIF: {name}"
+              assert any(p.is_file() for p in (root/name).rglob("*.sarif")), f"Missing SARIF: {name}"
           for file in sarifs:
               data=json.loads(file.read_text())
               assert isinstance(data.get("runs"),list), str(file)

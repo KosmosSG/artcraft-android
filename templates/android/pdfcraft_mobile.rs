@@ -92,6 +92,25 @@ impl Mobile {
         mobile
     }
 
+    pub fn dcs_exchange(&self, session: Option<u64>) -> Option<egui::Key> {
+        let vm = unsafe { JavaVM::from_raw(self.app.vm_as_ptr() as *mut _) };
+        let code = vm.attach_current_thread(|env| -> jni::errors::Result<i32> {
+            let raw = self.app.activity_as_ptr() as jni::sys::jobject;
+            let activity = unsafe { env.as_cast_raw::<JObject>(&raw)? };
+            let serial = session.and_then(|s| i64::try_from(s).ok()).unwrap_or(-1);
+            match env.call_method(&*activity, jni_str!("pdfDcsExchange"), jni_sig!("(J)I"), &[JValue::Long(serial)]) {
+                Ok(value) => value.i(),
+                Err(error) => { env.exception_clear(); Err(error) }
+            }
+        }).ok()?;
+        match code {
+            32 => Some(egui::Key::D),
+            31 => Some(egui::Key::C),
+            47 => Some(egui::Key::S),
+            111 => Some(egui::Key::Escape),
+            _ => None,
+        }
+    }
     fn pdf_stylus_get_layout(&self) -> Result<String, String> {
         let vm = unsafe { JavaVM::from_raw(self.app.vm_as_ptr() as *mut _) };
         vm.attach_current_thread(|env| -> jni::errors::Result<String> {

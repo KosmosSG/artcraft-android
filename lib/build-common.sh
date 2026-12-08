@@ -433,7 +433,7 @@ marker = android_dir / ".artcraft-android-builder-generated"
 # Bump this whenever the generated launcher template changes so stale wrappers (which live in the
 # source checkout and would otherwise be preserved forever) are regenerated automatically instead
 # of failing against a newer app API.
-GENERATOR_VERSION = "32-pdfcraft" if app == "pdfcraft" else "24"
+GENERATOR_VERSION = "33-pdfcraft" if app == "pdfcraft" else "24"
 
 # A complete adapter supplied by the user wins over auto-detection. This folder is maintained
 # inside the builder, while its contents are copied into this source checkout.
@@ -2291,12 +2291,27 @@ name = "android.permission.INTERNET"
                 "\n        if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) pdfMoveTaskToBackground();"
                 "\n        return true;"
                 "\n    }", 1)
+            # Catch hardware keys on the invisible IME host before the input
+            # method can translate them into commits. Only active D/C/S owns them.
+            ime_key = "public boolean onKeyDown(int keyCode, KeyEvent event) {"
+            if java_src.count(ime_key) != 1:
+                raise SystemExit("PDFCraft IME key host anchor changed")
+            java_src = java_src.replace(ime_key,
+                "public boolean onKeyPreIme(int keyCode, KeyEvent event) {\n"
+                "                    if (pdfDcsIntercept(event)) return true;\n"
+                "                    return super.onKeyPreIme(keyCode, event);\n"
+                "                }\n\n                @Override\n                " + ime_key, 1)
+            ime_show = "public void imeShow() {"
+            if java_src.count(ime_show) != 1:
+                raise SystemExit("PDFCraft IME show anchor changed")
+            java_src = java_src.replace(ime_show, ime_show +
+                "\n        if (pdfDcsSession >= 0L) return;", 1)
             for signature in ('public boolean onKeyDown(int keyCode, KeyEvent event) {', 'public boolean onKeyUp(int keyCode, KeyEvent event) {', 'public boolean sendKeyEvent(KeyEvent event) {'):
                 if java_src.count(signature) != 1: raise SystemExit("PDFCraft pen key bridge changed")
-                java_src = java_src.replace(signature, signature + '\n                    if (pdfStylusIntercept(event)) return true;', 1)
+                java_src = java_src.replace(signature, signature + '\n                    if (pdfDcsIntercept(event)) return true;\n                    if (pdfStylusIntercept(event)) return true;', 1)
             hover_hook = '        super.onWindowFocusChanged(hasFocus);'
             if java_src.count(hover_hook) != 1: raise SystemExit("PDFCraft focus callback changed")
-            java_src = java_src.replace(hover_hook, hover_hook + '\n        if (hasFocus) getWindow().getDecorView().post(() -> pdfInstallHover(getWindow().getDecorView()));\n        else pdfPenHover = "";', 1)
+            java_src = java_src.replace(hover_hook, hover_hook + '\n        if (hasFocus) getWindow().getDecorView().post(() -> pdfInstallHover(getWindow().getDecorView()));\n        else { pdfPenHover = ""; pdfDcsClearKeys(); }', 1)
             # PDFCRAFT_ANDROID7_LAUNCH_TRACE: instrument the actual generated
             # PDFCraft Activity only. No shared template or lifecycle behavior change.
             create_hook = "        super.onCreate(savedInstanceState);\n        applyImmersiveFullscreen();"
@@ -2898,10 +2913,19 @@ impl eframe::App for AndroidShell {{
             shell = shell.replace("    modifiers: AndroidModifiers,", "    dialog_keys: dcs_keys::DialogKeys,\n    modifiers: AndroidModifiers,", 1)
             shell = shell.replace("modifiers: AndroidModifiers::default()", "dialog_keys: Default::default(), modifiers: AndroidModifiers::default()", 1)
             shell = shell.replace(hook, """        let session = self.inner.android_dcs_session();
-        if let Some(key) = self.dialog_keys.route(session, raw) {
-            if let Some(serial) = session { self.inner.android_answer_dcs(ctx, serial, key); }
+        let native_key = self.pdf_mobile.dcs_exchange(session);
+        let fallback_key = self.dialog_keys.route(session, raw);
+        if let Some(serial) = session {
+            ctx.request_repaint_after(std::time::Duration::from_millis(32));
+            if let Some(key) = native_key.or(fallback_key) {
+                self.inner.android_answer_dcs(ctx, serial, key);
+            }
         }
 """ + hook, 1)
+            if shell.count("self.pdf_mobile.end_ui_sample(pdf_perf_start);") != 1:
+                raise SystemExit("PDFCraft DCS repaint anchor changed")
+            shell = shell.replace("self.pdf_mobile.end_ui_sample(pdf_perf_start);",
+                "self.pdf_mobile.end_ui_sample(pdf_perf_start);\n        if self.inner.android_dcs_session().is_some() { ui.ctx().request_repaint_after(std::time::Duration::from_millis(32)); }", 1)
             wheel_gate = "        let blocked = self.inner.android_wheel_input_blocked(ctx);"
         else:
             wheel_gate = "        let gate = self.inner.menu_gate(ctx);\n        let blocked = self.inner.active_ids().is_none() || gate.modal || gate.text_editing || egui::Popup::is_any_open(ctx);"

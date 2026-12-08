@@ -125,6 +125,12 @@ with tempfile.TemporaryDirectory() as folder:
     assert 'event.getKeyCode() == KeyEvent.KEYCODE_BACK' in java
     assert 'moveTaskToBack(true)' in java
     assert 'pdfRegisterBackCallback();' in java
+    assert 'PDFCRAFT_ANDROID_DCS_PRE_IME' in java
+    assert 'public boolean onKeyPreIme(int keyCode, KeyEvent event)' in java
+    assert 'pdfDcsDownTime == event.getDownTime()' in java
+    assert 'event.isFromSource(android.view.InputDevice.SOURCE_KEYBOARD)' in java
+    assert 'if (pdfDcsSession >= 0L) return;' in java
+    assert 'native_key.or(fallback_key)' in native
     assert 'unregisterOnBackInvokedCallback(pdfBackCallback)' in java
     assert 'runOnUiThread(this::applyImmersiveFullscreen)' in java
     background = java.split('private void pdfMoveTaskToBackground()', 1)[1].split('}', 1)[0]

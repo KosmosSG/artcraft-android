@@ -145,7 +145,75 @@ private void pdfInstallHover(View view) {
         for (int i = 0; i < group.getChildCount(); i++) pdfInstallHover(group.getChildAt(i));
     }
 }
+// PDFCRAFT_ANDROID_DCS_PRE_IME: one physical down/up pair per live dialog.
+private volatile long pdfDcsSession = -1L;
+private int pdfDcsArmed = 0, pdfDcsDevice = -1, pdfDcsAnswer = 0;
+private long pdfDcsDownTime = -1L;
+private boolean pdfDcsAnswered = false;
+private synchronized void pdfDcsClearKeys() {
+    pdfDcsArmed = 0;
+    pdfDcsDevice = -1;
+    pdfDcsDownTime = -1L;
+    pdfDcsAnswer = 0;
+}
+public synchronized int pdfDcsExchange(long session) {
+    if (pdfDcsSession != session) {
+        pdfDcsClearKeys();
+        pdfDcsAnswered = false;
+        pdfDcsSession = session;
+        if (session >= 0L) {
+            runOnUiThread(() -> {
+                if (pdfDcsSession != session) return;
+                // A previously focused invisible EditText can send a later
+                // physical key through the handwriting IME instead of winit.
+                imeHide();
+                if (imeView != null) imeView.setFocusable(false);
+            });
+        }
+    }
+    int answer = pdfDcsAnswer;
+    pdfDcsAnswer = 0;
+    return answer;
+}
+private synchronized boolean pdfDcsIntercept(KeyEvent event) {
+    if (pdfDcsSession < 0L) return false;
+    final int code = event.getKeyCode();
+    final boolean choice = code == KeyEvent.KEYCODE_D || code == KeyEvent.KEYCODE_C
+        || code == KeyEvent.KEYCODE_S || code == KeyEvent.KEYCODE_ESCAPE;
+    if (!choice) {
+        if (event.getAction() == KeyEvent.ACTION_DOWN) pdfDcsArmed = 0;
+        return false;
+    }
+    // Never interpret IME commits, synthesized soft-keyboard keys or pen
+    // buttons as a destructive command. Android's per-event modifier state
+    // is authoritative, independent of winit's cached modifier state.
+    android.view.InputDevice device = event.getDevice();
+    final boolean physical = device != null && !device.isVirtual()
+        && event.isFromSource(android.view.InputDevice.SOURCE_KEYBOARD)
+        && (event.getFlags() & KeyEvent.FLAG_SOFT_KEYBOARD) == 0;
+    final boolean plain = !event.isCtrlPressed() && !event.isAltPressed()
+        && !event.isShiftPressed() && !event.isMetaPressed()
+        && !event.isSymPressed() && !event.isFunctionPressed();
+    if (!physical || !plain || event.isCanceled() || !hasWindowFocus() || pdfDcsAnswered) {
+        pdfDcsArmed = 0;
+        return true;
+    }
+    if (event.getAction() == KeyEvent.ACTION_DOWN) {
+        pdfDcsArmed = event.getRepeatCount() == 0 ? code : 0;
+        pdfDcsDevice = event.getDeviceId();
+        pdfDcsDownTime = event.getDownTime();
+    } else if (event.getAction() == KeyEvent.ACTION_UP) {
+        if (pdfDcsArmed == code && pdfDcsDevice == event.getDeviceId()
+                && pdfDcsDownTime == event.getDownTime()) {
+            pdfDcsAnswer = code;
+            pdfDcsAnswered = true;
+        }
+        pdfDcsArmed = 0;
+    }
+    return true;
+}
 @Override public boolean dispatchKeyEvent(KeyEvent event) {
+    if (pdfDcsIntercept(event)) return true;
     if (pdfStylusIntercept(event)) return true;
     return super.dispatchKeyEvent(event);
 }

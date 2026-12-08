@@ -112,7 +112,8 @@ impl GridCraftTools {
             if result.is_err() { env.exception_clear(); }
             result?.z()
         });
-        if inner.android_handle_editor_escape(ctx, result.unwrap_or(false)) {
+        let native_press = result.unwrap_or(false);
+        if inner.android_handle_editor_escape(ctx, native_press) {
             let _ = self.vm.attach_current_thread(|env| -> jni::errors::Result<()> {
                 let raw = self.app.activity_as_ptr() as jni::sys::jobject;
                 let activity = unsafe { env.as_cast_raw::<JObject>(&raw)? };
@@ -121,7 +122,21 @@ impl GridCraftTools {
                 result.map(|_| ())
             });
         }
-        if active { ctx.request_repaint_after(std::time::Duration::from_millis(16)); }
+        else if native_press {
+            ctx.input_mut(|input| {
+                if !input.events.iter().any(|event| matches!(event,
+                    eframe::egui::Event::Key { key: eframe::egui::Key::Escape, pressed: true, .. })) {
+                    for pressed in [true, false] {
+                        input.events.push(eframe::egui::Event::Key {
+                            key: eframe::egui::Key::Escape, physical_key: None,
+                            pressed, repeat: false, modifiers: eframe::egui::Modifiers::NONE,
+                        });
+                    }
+                }
+            });
+            ctx.request_repaint();
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(if active { 16 } else { 100 }));
     }
     pub fn unsaved_dialog(&self, active: bool, ctx: &eframe::egui::Context) {
         if !active { ctx.data_mut(|d| d.remove::<u8>(eframe::egui::Id::new("gridcraft.unsaved.dcs"))); }

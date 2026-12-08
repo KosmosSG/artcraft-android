@@ -180,8 +180,11 @@ jobs:
             unzip -p "$apk" "$dex" > "$RUNNER_TEMP/cadcraft-native/current.dex"
             strings "$RUNNER_TEMP/cadcraft-native/current.dex" >> "$RUNNER_TEMP/cadcraft-native/dex-strings"
           done < <(unzip -Z1 "$apk" | grep -E '^classes[0-9]*[.]dex$')
-          for symbol in cadWheelButtonNative cadStylusHoverNative cadStylusIntercept cadMoveTaskToBackground moveTaskToBack registerOnBackInvokedCallback cadCheckUpdates currentTag; do
-            grep -Fq "$symbol" "$RUNNER_TEMP/cadcraft-native/dex-strings"
+          for symbol in cadWheelButtonNative cadStylusHoverNative cadStylusIntercept cadMoveTaskToBackground moveTaskToBack registerOnBackInvokedCallback cadCheckUpdates "Checking for CADCraft updates"; do
+            if ! grep -Fq "$symbol" "$RUNNER_TEMP/cadcraft-native/dex-strings"; then
+              echo "Missing expected Android DEX marker: $symbol"
+              exit 1
+            fi
           done
           aapt dump xmltree "$apk" AndroidManifest.xml > dist/manifest.txt
           unzip -Z1 "$apk" | grep -Fxq 'assets/cadcraft-dwg-worker'

@@ -28,15 +28,15 @@ All twelve are subject to [the ten-rule standard](ARTCRAFT_RELEASE_GOLDEN_RULES.
 
 ## Required builder integration
 
-For each next app-scoped workflow: preserve the baseline, conduct actual reviews and safe optimizations, run app-specific checks, build the optimized APK, verify package/version/ABI/ZIP/signature, create the evidence report based on real results, and invoke the shared validator **before** the owner-ready artifact upload. A failed validator must fail the handoff step. Do not generate fictitious reports or relabel internal diagnostics.
+For each next app-scoped workflow: preserve the baseline, conduct best-effort code review and APK size optimization, and perform mandatory security and regression checks, run app-specific checks, build the optimized APK, verify package/version/ABI/ZIP/signature, create the evidence report based on real results, and invoke the shared validator **before** the owner-ready artifact upload. A failed validator must fail the handoff step. Do not generate fictitious reports or relabel internal diagnostics.
 
-Use a trusted pinned checkout of the shared gate (the commit below contains the validator and tests); keep it separate from the app source. Example for an existing candidate job, after its identity and regression checks:
+Use a trusted pinned checkout of the shared gate (pin the reviewed commit containing the current expedited-policy validator and tests); keep it separate from the app source. Example for an existing candidate job, after its identity and regression checks:
 
 ```yaml
 - uses: actions/checkout@v4
   with:
     repository: KosmosSG/artcraft-android
-    ref: 1a6946ecaf3c745cb35a20134ec8a827c0b71dd0
+    ref: <trusted-reviewed-commit-with-expedited-policy-validator>
     path: golden-standard
     persist-credentials: false
 - name: Golden Rules gate before owner-test handoff
@@ -52,4 +52,8 @@ Use a trusted pinned checkout of the shared gate (the commit below contains the 
 # Existing upload-artifact step must include the validated APK and evidence report.
 ```
 
-The app workflow must supply actual measurements and findings. Do not pass an unoptimized artifact or a synthetic report. Keep physical-device-only checks explicitly pending; after owner testing, rerun applicable checks if the candidate changes and follow original permanent signing and exact production acceptance policies.
+The app workflow must supply actual measurements and findings. An otherwise verified APK may retain its size under standing owner approval; never pass a synthetic report. Keep physical-device-only checks explicitly pending; after owner testing, rerun applicable checks if the candidate changes and follow original permanent signing and exact production acceptance policies.
+
+## 8 December 2026 expedited policy
+
+Code review and APK size optimization are best-effort for all apps. The shared gate permits a documented `best_effort` preflight status only for `code_review` and `apk_size`; retained size no longer requires separate approval. Keep the eight other gates, actual APK binding, empty unresolved blocking findings, and permanent signing checks. Existing pinned workflows must adopt the updated validator before relying on these exceptions. Do not cancel active builds or duplicate completed checks solely to roll out this policy.

@@ -60,11 +60,28 @@ class TestPretestGate(unittest.TestCase):
         self.report["gates"]["memory"]["evidence"]=[]
         with self.assertRaises(ValueError): self.check()
 
-    def test_retained_needs_approval(self):
+    def test_retained_under_standing_approval(self):
         self.report["optimization"]["decision"]="retained"
-        with self.assertRaises(ValueError): self.check()
-        self.report["optimization"]["owner_approval"]="synthetic fixture"
         self.assertTrue(self.check())
+        del self.report["optimization"]["reference_size_bytes"]
+        self.assertTrue(self.check())
+
+    def test_best_effort_only_for_optional_gates(self):
+        for gate in ("code_review", "apk_size"):
+            self.report["gates"][gate].update(preflight_status="best_effort", reason="optional work limited")
+        self.assertTrue(self.check())
+        for gate in ("security", "regression", "input"):
+            report=copy.deepcopy(self.report)
+            report["gates"][gate].update(preflight_status="best_effort", reason="fixture")
+            with self.assertRaises(ValueError): self.check(report)
+
+    def test_best_effort_requires_reason(self):
+        self.report["gates"]["code_review"].update(preflight_status="best_effort")
+        with self.assertRaises(ValueError): self.check()
+
+    def test_reduced_requires_reference(self):
+        del self.report["optimization"]["reference_size_bytes"]
+        with self.assertRaises(ValueError): self.check()
 
     def test_false_reduction(self):
         self.report["optimization"]["reference_size_bytes"]=1

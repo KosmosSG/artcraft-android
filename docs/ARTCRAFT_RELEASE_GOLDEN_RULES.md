@@ -2,15 +2,15 @@
 
 Owner instruction adopted 7 December 2026. Applies to the ArtCraft Launcher, all current and future ArtCraft Android apps, upstream integrations, maintenance/hotfix releases, and publicly distributed previews. These gates add to—not replace—existing signing, versioning, feature preservation, release authorization and device-evidence requirements.
 
-## Gate 1 — code review (before final optimization and signing)
+## Gate 1 — code review (best-effort before signing)
 
-Review the pinned official upstream diff and the actual Android integration changes relative to the last approved production baseline. Prioritize Android adapters, Java/JNI/Rust bridges, shared code, patches and dependency changes; do not rewrite upstream merely to tidy code.
+When practical, review the pinned official upstream diff and the actual Android integration changes relative to the last approved production baseline. Prioritize Android adapters, Java/JNI/Rust bridges, shared code, patches and dependency changes; do not rewrite upstream merely to tidy code.
 
 - Check correctness, regressions, error handling, resource ownership, concurrency, memory usage, performance and compatibility.
 - Review input, stylus/touch/trackpad/keyboard, SAF, fonts, updater and branding where affected. Review permissions, dependency/security risks and APK/update verification.
 - Run relevant automated tests, lint/static analysis and compile checks; document coverage and any limitations.
 - Record the reviewed source commit, upstream pin, baseline, review findings, fixes and test results. Resolve every release-blocking finding (including critical/high security, data-loss and major regression risks). Re-review any changed source before publication; do not claim independent human review if review was automated.
-- No unresolved release-blocking finding, missing review or missing required check may pass.
+- Additional code review and external reviewer availability are best-effort, not independent release blockers. Record incomplete review honestly; known release-blocking findings and mandatory security, regression and identity checks still block.
 
 ## Gate 2 — performance optimization
 
@@ -40,12 +40,12 @@ Review Android permissions, scoped storage/SAF, JNI boundaries, untrusted docume
 
 Review approved branding, light/dark themes, typography, menus, dialogs, safe areas, scaling, accessibility, touch targets and error messages. Preserve established app-specific behavior, shortcuts and layouts; verify representative tablet orientations and keyboard/stylus interactions. Do not redesign unrelated approved UI merely to satisfy this gate.
 
-## Gate 9 — APK size optimization (before permanent signing)
+## Gate 9 — APK size optimization (best-effort before permanent signing)
 
 - Measure the unoptimized or comparable accepted candidate and the previous published APK in bytes; report the final APK bytes and percentage change. First releases may have no prior public APK; record that explicitly.
 - Inspect major APK entries/native libraries and dependencies. Use app-appropriate safe size optimizations (ARM64-only when required, stripping debug symbols, appropriate Rust optimization/LTO, resource or dependency reduction only when demonstrably safe).
 - Retain required fonts, codecs, artwork, document formats, native input and other approved features. Do not sacrifice runtime performance, stability, security or compatibility for an arbitrary size target. Compare optimized build performance where relevant.
-- Require a measurable reduction against the comparable candidate, or document why further safe reduction is not possible. Explain growth against the previous published release (e.g. upstream features); obtain explicit owner approval for material growth or optimization exceptions. A first build still requires a size assessment.
+- Pursue safe reductions when practical; report final APK bytes and comparison when available. A retained or larger APK is allowed under the owner's standing approval without an additional approval request or repeated build. Do not delay release solely to obtain a smaller APK.
 - Rerun affected regression and build checks after optimization. Verify final APK size, exact payload provenance, package, monotonic versionCode, ABI, permissions, ZIP integrity and certificate. Record the exact signed APK SHA-256; do not substitute a different build.
 
 ## Gate 10 — regression and feature verification
@@ -54,7 +54,7 @@ Compare the exact pinned integration and optimized artifact against the last acc
 
 ## Assessment depth and evidence
 
-All ten gates must be assessed for every release; not all require code changes. Compare against a pinned previous approved release or documented first-release baseline using reproducible scenarios. Choose app-appropriate metrics and acceptance thresholds before measuring. Record baseline/candidate results, method, environment, unit, regression tolerance and findings for applicable metrics. Never invent measurements; an unavailable hardware measurement is a limitation, not a pass. An app-specific not-applicable decision must identify why, what was checked and supporting evidence. Missing applicable checks or unresolved blockers halt publication. If existing release rules permit an exception for a non-blocking measurement, require explicit owner approval, rationale and risk; never waive security/signing/data-integrity gates or claim unperformed tests.
+All ten gates must be assessed for every release; not all require code changes. Compare against a pinned previous approved release or documented first-release baseline using reproducible scenarios. Choose app-appropriate metrics and acceptance thresholds before measuring. Record baseline/candidate results, method, environment, unit, regression tolerance and findings for applicable metrics. Never invent measurements; an unavailable hardware measurement is a limitation, not a pass. An app-specific not-applicable decision must identify why, what was checked and supporting evidence. Missing mandatory checks or unresolved blockers halt publication; incomplete best-effort code review and size optimization do not. For nonblocking measurements outside Gates 1 and 9, follow existing exception rules; never waive security/signing/data-integrity gates or claim unperformed tests.
 
 ### App-specific priorities
 
@@ -90,8 +90,8 @@ Perform all ten assessments and appropriate safe optimizations **before handing 
 
 Use `tools/golden_pretest_gate.py` with the candidate APK and expected app, source commit and digest from trusted build provenance. The report is data, not executable code. Include:
 - `schema_version: 1`, `app`, `source_commit`, `apk_sha256`, `apk_size_bytes`, `baseline` (prior approved release or documented first-release baseline), `review_method`, and `blocking_findings: []`.
-- `gates`: exactly the ten canonical IDs below; each record has `preflight_status` ("pass" or, only where defensible, "not_applicable"), `method`, nonempty `evidence` list, and `device_pending` list. "not_applicable" requires `reason`; code review, security, APK size and regression may not be skipped. A pass denotes preflight only, never physical-device certification.
-- `optimization`: `reference_size_bytes` (measured comparable pre-optimization candidate), `decision` ("reduced" or "retained"), `reason`, and `owner_approval` when retained without a measurable reduction. Previous published size and any material growth must be documented and approved under Gate 9.
+- `gates`: exactly the ten canonical IDs below; each record has `preflight_status` ("pass", defensible "not_applicable", or "best_effort" for Gates 1 and 9 only), `method`, nonempty `evidence` list, and `device_pending` list. "not_applicable" and "best_effort" require `reason`; security and regression may not be skipped. Use "best_effort" to disclose incomplete optional work, never to conceal findings. A pass denotes preflight only, never physical-device certification.
+- `optimization`: `reference_size_bytes` (measured comparable pre-optimization candidate when available; required for "reduced"), `decision` ("reduced" or "retained"), and `reason`. Retained size or growth has standing owner approval; record the comparison if available.
 
 Central automatic test preview publication verifies this report against the authenticated run commit and exact downloaded APK; it does not independently prove the truth of every measurement. App-scoped workflows must create the report from real checks and invoke the validator before upload/handoff. A release-only fix may omit owner test handoff only when already authorized under existing release policy; preflight remains mandatory.
 
@@ -103,10 +103,14 @@ No separate device-test APK is implied by this policy if the owner explicitly au
 
 ## Required release evidence
 
-Each app's publication workflow must check commit-bound review evidence, assessment of all ten named gates, and APK-bound optimization and regression evidence before publishing. Record reviewer/method, reviewed commit and upstream pin, baseline, findings and resolution, tests, optimization methods, candidate/prior/final sizes, exceptions and approval where applicable, final artifact checksum and signing/verification outcomes. Fail closed if evidence is absent, stale or mismatched. The central suite audit checks the policy configuration; it is not a substitute for the individual publication workflow enforcing these gates. Existing workflows and independent private signers require adoption of these checks before their next publication. Existing public artifacts are not changed retroactively.
+Each app's publication workflow must check commit-bound evidence of the review performed or its best-effort limitation, assessment of all ten named gates, and APK-bound size and regression evidence before publishing. Record reviewer/method, reviewed commit and upstream pin, baseline, findings and resolution, tests, optimization methods, candidate/prior/final sizes, exceptions and approval where applicable, final artifact checksum and signing/verification outcomes. Fail closed if evidence is absent, stale or mismatched. The central suite audit checks the policy configuration; it is not a substitute for the individual publication workflow enforcing these gates. Existing workflows and independent private signers require adoption of these checks before their next publication. Existing public artifacts are not changed retroactively.
 
 The canonical gate IDs, in order, are `code_review`, `performance`, `memory`, `gpu`, `input`, `battery_thermal`, `security`, `ui_ux`, `apk_size`, `regression`. The suite manifest and audit verify the required set and policy headings. Per-app and private signing workflows must still enforce real release evidence; passing this central audit alone is not publication authorization.
 
 ## Owner update — no duplicate final acceptance (8 December 2026)
 
 After successful testing of the optimized candidate and owner release approval, permanent signing and verified equivalent production packaging no longer require a second owner device-acceptance message. The app-specific publisher must bind the tested and final signed APK digests, source/build provenance, original certificate, payload equivalence and release authorization. A package-only difference requires documented review and verification of the manifest, DEX and resources; any unexpected or material runtime change requires renewed testing. Preserve all ten assessments, applicable checks and explicit disclosure/approval of any permitted nonblocking measurement exception. This change does not waive initial owner testing, security checks, permanent signing, regression verification, or authorization for each release.
+
+## Owner update — expedited release policy (8 December 2026)
+
+Applies immediately to the ArtCraft Launcher and every current and future ArtCraft Android app. Gates 1 (additional code review) and 9 (APK size optimization) are best-effort: external review failures, unavailable optional review, no measurable size reduction, or larger APKs alone do not block a release. Record actual work, limitations, final size and known findings. Do not restart successful builds or duplicate equivalent validation simply to meet these optional goals. Preserve the remaining eight assessments and mandatory build, security, data-integrity, regression, package/ABI/version, original permanent certificate, artifact provenance/equivalence, and release authorization checks. Never claim a failed or unperformed check passed. Use the updated shared validator and propagate this policy to per-app and private signing workflows at their next applicable revision. This update does not retroactively modify published assets.

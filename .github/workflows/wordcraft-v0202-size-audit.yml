@@ -1,0 +1,100 @@
+name: WordCraft exact APK size audit (read only)
+on:
+  push:
+    branches: [integration/wordcraft-v0201-clean-port-20261207]
+    paths: ['.github/workflows/wordcraft-v0202-size-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/wordcraft-v0201-clean-port-20261207'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Retrieve exact approved diagnostic APK and published baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p audit/current audit/baseline
+          gh run download 47970366275 --repo "$GITHUB_REPOSITORY" --name WordCraft-v0.20.2-android.3-ARM64-INTERNAL-VALIDATION --dir audit/current
+          candidate="audit/current/WordCraft-v0.20.2-android.3-ARM64-SEPARATE-TEMP-TEST.apk"
+          echo "6caf5b40d0cd1d3844c3bf82f0368835242ccc784267faa6dd33d08ab067d98b  $candidate" | sha256sum -c
+          gh release view wordcraft-v0.19.1-android.1 --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease,assets > audit/baseline-release.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          d = json.loads(Path("audit/baseline-release.json").read_text())
+          assert d["tagName"] == "wordcraft-v0.19.1-android.1" and not d["isDraft"] and not d["isPrerelease"]
+          names = [a["name"] for a in d["assets"] if a["name"].lower().endswith(".apk")]
+          assert names, "No published APK"
+          preferred = [n for n in names if n.lower() == "wordcraft-v0.19.1-android.1-arm64-v8a.apk"]
+          if not preferred:
+              assert len(names) == 1, "Ambiguous baseline APK names"
+              preferred = names
+          Path("audit/baseline-asset.txt").write_text(preferred[0])
+          PY
+          gh release download wordcraft-v0.19.1-android.1 --repo "$GITHUB_REPOSITORY" --pattern "$(cat audit/baseline-asset.txt)" --dir audit/baseline
+      - name: Compare exact APK bytes, native ELF sections and ZIP packaging
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, re, subprocess, zipfile
+          from pathlib import Path
+          root = Path("audit")
+          release = json.loads((root/"baseline-release.json").read_text())
+          baseline_name = (root/"baseline-asset.txt").read_text()
+          asset = next(a for a in release["assets"] if a["name"] == baseline_name)
+          results = {}
+          for label in ("baseline", "current"):
+              apk, = (root/label).glob("*.apk")
+              with apk.open("rb") as f:
+                  digest = hashlib.file_digest(f, "sha256").hexdigest()
+              if label == "baseline":
+                  assert apk.stat().st_size == asset["size"], "Baseline release metadata size mismatch"
+                  if asset.get("digest"):
+                      assert asset["digest"] == "sha256:" + digest
+              with zipfile.ZipFile(apk) as z:
+                  assert z.testzip() is None
+                  libs = [e for e in z.infolist() if e.filename.startswith("lib/") and e.filename.endswith(".so")]
+                  assert libs and all(e.filename.startswith("lib/arm64-v8a/") for e in libs)
+                  entries = [{"name": e.filename, "bytes": e.file_size, "compressed_bytes": e.compress_size, "method": e.compress_type} for e in sorted(z.infolist(), key=lambda e:e.compress_size, reverse=True)[:20]]
+                  native = [e for e in libs if e.filename.endswith("/libwordcraft_android.so")]
+                  assert len(native) == 1, "Native library name changed"
+                  n = native[0]
+                  so = root / (label + ".so")
+                  with so.open("wb") as out, z.open(n) as inp:
+                      import shutil
+                      shutil.copyfileobj(inp, out)
+                  elf = subprocess.check_output(["readelf", "-SW", str(so)], text=True)
+                  (root / (label + "-elf-sections.txt")).write_text(elf)
+                  program = subprocess.check_output(["readelf", "-lW", str(so)], text=True)
+                  (root / (label + "-elf-segments.txt")).write_text(program)
+                  sections = {}
+                  for line in elf.splitlines():
+                      m = re.match(r"\s*\[\s*\d+\]\s+(\S+)\s+(\S+)\s+[0-9a-fA-F]+\s+[0-9a-fA-F]+\s+([0-9a-fA-F]+)\s", line)
+                      if m and m.group(2) != "NOBITS":
+                          sections[m.group(1)] = sections.get(m.group(1), 0) + int(m.group(3),16)
+                  assert ".text" in sections, "ELF section parse failed"
+                  results[label] = dict(apk=apk.name, apk_bytes=apk.stat().st_size, sha256=digest, native_bytes=n.file_size, native_compressed_bytes=n.compress_size, native_zip_method=n.compress_type, largest_zip_entries=entries, elf_sections=sections)
+                  so.unlink()
+          a,b = results["baseline"],results["current"]
+          report = dict(results=results, apk_delta_bytes=b["apk_bytes"]-a["apk_bytes"], apk_delta_percent=100*(b["apk_bytes"]/a["apk_bytes"]-1), section_delta_bytes={k:b["elf_sections"].get(k,0)-a["elf_sections"].get(k,0) for k in sorted(set(a["elf_sections"])|set(b["elf_sections"]))})
+          (root/"size-audit.json").write_text(json.dumps(report,indent=2)+"\n")
+          print(json.dumps(report,indent=2))
+          PY
+      - name: Upload measurement evidence only (no APK or keys)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: wordcraft-exact-apk-size-audit
+          path: |
+            audit/size-audit.json
+            audit/baseline-release.json
+            audit/*-elf-sections.txt
+            audit/*-elf-segments.txt
+          if-no-files-found: error
+          retention-days: 14

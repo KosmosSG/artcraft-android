@@ -601,8 +601,7 @@ def save_format_selector(root):
                 enqueuePaths(id, "save",''')
     java = once(java, '        if (lower.endsWith(".pdf")) return "application/pdf";',
                 '''        if (lower.endsWith(".pdf")) return "application/pdf";
-        if (lower.endsWith(".ai") || lower.endsWith(".ait")) return "application/pdf";
-        if (lower.endsWith(".eps")) return "application/postscript";''')
+        if (lower.endsWith(".ai") || lower.endsWith(".ait") || lower.endsWith(".eps")) return "application/octet-stream";''')
     activity.write_text(java)
     print("PASS: native Save As format selection staged before Android SAF, with exact URI path validation")
 

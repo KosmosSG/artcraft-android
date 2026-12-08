@@ -42,7 +42,11 @@ require(measure["source_commit"]==SOURCE and measure["candidate_sha256"]==digest
 size=APK.stat().st_size
 require(measure["candidate_bytes"]==size and size<measure["unoptimized_bytes"],"no measured R8 reduction")
 require(measure["published_baseline_bytes"]==45816,"unexpected published baseline size")
-require(size<=R["maximum_candidate_bytes"],"additional size growth exceeds predeclared review threshold")
+if R["maximum_candidate_bytes"] is not None:
+    require(size<=R["maximum_candidate_bytes"],"additional size growth exceeds predeclared review threshold")
+else:
+    require("APK size no issue" in R["owner_approval"],"explicit owner size approval required")
+size_policy = ("Owner accepted measured size growth; no arbitrary size ceiling for this candidate." if R["maximum_candidate_bytes"] is None else f"Final size bounded by {R['maximum_candidate_bytes']} bytes.")
 before=test_summary(P/"unoptimized-tests")
 after=test_summary(P/"optimized-tests")
 require(before==after,"optimization changed test coverage")
@@ -116,7 +120,7 @@ report={"schema_version":1,"app":"artcraft-launcher","source_commit":SOURCE,"apk
  "apk_size":gate("Measured same-commit unoptimized and optimized builds; ZIP and package verification",[f"Unoptimized {measure['unoptimized_bytes']} bytes; optimized {size} bytes; published baseline 45,816 bytes","R8 optimization; no native ABI-specific binaries; exact candidate SHA-256 verified",R["owner_approval"]],[]),
  "regression":gate("Repeat native unit tests before and after R8; verify baseline and final APK identity",[test_evidence,"Catalogue retains 13 official and 28 community entries; version/tag/asset/digest/queue tests","Baseline diff, verified icon, signatures, package identities and ZIP evidence retained"],["Run owner device regression matrix including restart/recovery, update, install, cancellation, preview channel, existing app data and native UX"])
  },
- "optimization":{"reference_size_bytes":measure["unoptimized_bytes"],"decision":"reduced","reason":f"R8 reduced same-source build from {measure['unoptimized_bytes']} to {size} bytes; previous published baseline 45,816 bytes. Added native catalogue, integrity, certificate and queue functionality. Final size bounded by {R['maximum_candidate_bytes']} bytes; no functionality removed for size.","owner_approval":R["owner_approval"]}}
+ "optimization":{"reference_size_bytes":measure["unoptimized_bytes"],"decision":"reduced","reason":f"R8 reduced same-source build from {measure['unoptimized_bytes']} to {size} bytes; previous published baseline 45,816 bytes. Added native catalogue, integrity, certificate and queue functionality. {size_policy} No functionality removed for size.","owner_approval":R["owner_approval"]}}
 out=P/"golden-pretest-evidence.json"
 out.write_text(json.dumps(report,indent=2)+"\n")
 subprocess.run([sys.executable,str(ROOT/"tools/golden_pretest_gate.py"),str(out),str(APK),"--app","artcraft-launcher","--source",SOURCE,"--sha256",digest(APK)],check=True,cwd=ROOT)

@@ -1,7 +1,7 @@
 name: PDFCraft fresh input and ARM64 candidate gate
 on:
   push:
-    branches: [integration/pdfcraft-v0232-fresh]
+    branches: [fix/pdfcraft-v0232-android2-escape-appearance]
     paths:
       - '.github/workflows/pdfcraft-fresh-input-gate.yml'
       - 'tools/pdfcraft/fresh_home_input_tests.rs'
@@ -16,11 +16,11 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: pdfcraft-fresh-input-${{ github.ref }}
+  group: pdfcraft-android2-escape-appearance-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   upstream-input:
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/pdfcraft-v0232-fresh'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/fix/pdfcraft-v0232-android2-escape-appearance'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -94,13 +94,13 @@ jobs:
         run: xvfb-run -a cargo test --locked -p pdfcraft-ui-egui --test it file_open_returns_at_once_and_opens_the_pick_when_preparation_finishes -- --test-threads=1
   candidate:
     needs: upstream-input
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/pdfcraft-v0232-fresh'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/fix/pdfcraft-v0232-android2-escape-appearance'
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     env:
       PDFCRAFT_BASELINE_SHA: 0c6c55a14ed304c7465d953b5602539499c9b529
-      PDFCRAFT_ANDROID_VERSION_NAME: 0.23.2-android.1
-      PDFCRAFT_ANDROID_TEST_PACKAGE: com.artcraft.pdfcraft.v0232test2
+      PDFCRAFT_ANDROID_VERSION_NAME: 0.23.2-android.2
+      PDFCRAFT_ANDROID_TEST_PACKAGE: com.artcraft.pdfcraft.v0232a2test
       PDFCRAFT_REF: v0.23.2
       PDFCRAFT_SHA: 1955e5635f37405e001a086eb00f06762d3296a7
       EXPECTED_EPHEMERAL_VERSION_CODE: '16783106'
@@ -306,7 +306,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v5
         with:
-          name: PDFCraft-0.23.2-android.1-FRESH-TEST2-EPHEMERAL-NOT-UPDATE
+          name: PDFCraft-0.23.2-android.2-FIX-ESC-APPEARANCE-EPHEMERAL-NOT-UPDATE
           path: |
             output/pdfcraft-0.23.2.apk
             output/pdfcraft-badging.txt

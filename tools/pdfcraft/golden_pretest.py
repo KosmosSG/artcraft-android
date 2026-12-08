@@ -31,11 +31,11 @@ record("performance", "Inspect per-frame shortcut cost", "Closed dialogs skip th
 record("memory", "Inspect allocations and retained session data", "Shortcut state stores one optional serial and key; retain filters in place.", "Peak and resumed RSS")
 record("gpu", "Check renderer source and APK payload preservation", "Protected wheel tests passed; baseline ARM64 libraries and assets present; shortcut path has no GPU calls.", "PDF and annotation rendering on HONOR")
 record("input", "Run repeated-open keyboard regression and input suites", "Command/IME isolation, stale release, held repeat, focus loss, all four keys and closed-editor routing exercised.", "Hardware keyboard, stylus and both system edges")
-record("battery_thermal", "Inspect scheduling in added paths", "No timer or continuous redraw in shortcut filter. Callback registration belongs to the Activity lifecycle.", "Suspended idle draw and sustained thermals")
+record("battery_thermal", "Inspect scheduling in added paths", "Closed dialog routing has no continuous redraw; the active D/C/S dialog retains a 32 ms bounded repaint request. Settings writes occur on mode changes and normal lifecycle persistence.", "Suspended idle draw and sustained thermals")
 record("security", "Check ZIP, application identity and signer", "AAPT package/ABI checks and apksigner match to runner-only certificate passed.")
-record("ui_ux", "Inspect generated controls and Back routing", "Approved footer/button patch retained; generated Activity and compiled manifest checked.", "Verify focus restoration and resume with unsaved work")
+record("ui_ux", "Inspect generated controls and Back routing", "Approved footer/button patch retained; Android Escape fallback guard, settings-store attachment and repeated theme save/reopen regression checked.", "Verify ESC in editor and dialog, physical Back gesture and theme after quit/relaunch")
 record("apk_size", "Compare exact APK byte counts to tested build 10", f"Build 10 {reference.stat().st_size} bytes; candidate {size} bytes. ARM64 native payload {sum(i.file_size for i in libs)} bytes.")
-record("regression", "Run upstream picker, adapter, wheel, modifier and dialog suites", "CI dependencies require all suites to succeed before evidence generation. Baseline resource and asset entries checked.", "End-to-end editing, OCR, file management and updater")
+record("regression", "Run upstream picker, adapter, wheel, modifier and dialog suites", "CI dependencies require all suites to succeed before evidence generation. Baseline resource and asset entries checked.", "End-to-end editing, OCR, file management, updater and appearance persistence on device")
 report = dict(schema_version=1, app="pdfcraft", source_commit=os.environ["GITHUB_SHA"], apk_sha256=digest(apk),
     apk_size_bytes=size, baseline="v0.22.0-android.1; APK size reference is PR 189 build 10",
     review_method="Targeted code review, host regressions, generated wrapper and packaged APK checks",

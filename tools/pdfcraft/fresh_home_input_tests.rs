@@ -180,3 +180,20 @@ fn fresh_pdfcraft_reopened_dirty_dialog_rejects_previous_answer() {
     assert!(h.state().views.is_empty());
 }
 
+
+#[test]
+fn fresh_pdfcraft_android_settings_survive_full_recreation() {
+    use craft::theme::ModeChoice;
+    let dir = tempfile::tempdir().unwrap();
+    for choice in [ModeChoice::Dark, ModeChoice::Light, ModeChoice::System, ModeChoice::Dark] {
+        {
+            let mut h = harness(&[]);
+            h.state_mut().android_attach_settings(dir.path());
+            h.state_mut().set_theme_preference(choice);
+            h.state_mut().android_flush_settings();
+        }
+        let mut reopened = harness(&[]);
+        reopened.state_mut().android_attach_settings(dir.path());
+        assert_eq!(reopened.state().settings_snapshot().layout.theme, Some(choice));
+    }
+}

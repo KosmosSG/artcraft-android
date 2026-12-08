@@ -433,7 +433,7 @@ marker = android_dir / ".artcraft-android-builder-generated"
 # Bump this whenever the generated launcher template changes so stale wrappers (which live in the
 # source checkout and would otherwise be preserved forever) are regenerated automatically instead
 # of failing against a newer app API.
-GENERATOR_VERSION = "33-pdfcraft" if app == "pdfcraft" else "24"
+GENERATOR_VERSION = "34-pdfcraft" if app == "pdfcraft" else "24"
 
 # A complete adapter supplied by the user wins over auto-detection. This folder is maintained
 # inside the builder, while its contents are copied into this source checkout.
@@ -1768,9 +1768,9 @@ PERSIST_RECIPES = {
     },
     "pdfcraft": {
         "load": '''// v0.23.2 loads settings and recovery through AppServices and its settings store.
-    // Android installs HOME/XDG paths before PdfCraftApp::new(ctx), so no legacy
-    // restore/RecoveryStore calls belong in the launcher wrapper.''',
-        "save": '''// v0.23.2 persists through PdfCraftApp's eframe::App::save/settings service.''',
+    // Open the real settings store in Android app-private config storage.
+    inner.android_attach_settings(dir);''',
+        "save": '''inner.android_flush_settings();''',
     },
     "figcraft": {
         "load": '''if let Some(bytes) = persist_read(dir, "state.json") {
@@ -1962,6 +1962,9 @@ _persist = PERSIST_RECIPES.get(app)
 if _persist:
     _load = _persist["load"].replace("@UI@", ui_ident).replace("@ENGINE@", engine_ident)
     _save = _persist["save"].replace("@UI@", ui_ident).replace("@ENGINE@", engine_ident)
+    if app == "pdfcraft" and __import__("tomllib").loads((src / "Cargo.toml").read_text())["workspace"]["package"]["version"] != "0.23.2":
+        _load = "// Legacy PDFCraft preference integration remains unchanged."
+        _save = "// Legacy PDFCraft preference integration remains unchanged."
     persist_support = PERSIST_SUPPORT + f'''
 fn persist_load(inner: &mut {app_type}, dir: &std::path::Path) {{
 {_load}
@@ -2288,6 +2291,7 @@ name = "android.permission.INTERNET"
                 raise SystemExit("PDFCraft legacy Back dispatch anchor changed")
             java_src = java_src.replace(back_dispatch, back_dispatch +
                 "\n    if (event.getKeyCode() == KeyEvent.KEYCODE_BACK) {"
+                "\n        if ((event.getFlags() & KeyEvent.FLAG_FALLBACK) != 0 || event.getScanCode() == 1) return true;"
                 "\n        if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) pdfMoveTaskToBackground();"
                 "\n        return true;"
                 "\n    }", 1)

@@ -39,6 +39,38 @@ def patch(src: Path, *, test_harness: bool = False) -> None:
         path.write_text(new)
     elif replacement not in old or helper not in old:
         raise SystemExit("Incomplete PDFCraft runtime bootstrap")
+    # PDFCRAFT_ANDROID_SETTINGS: the desktop creator attaches the store;
+    # Android's standalone eframe wrapper never did. Match the real upstream
+    # apply/attach lifecycle, using the Android configuration directory.
+    prefs = src / "crates/ui-egui/src/app/prefs.rs"
+    prefs_code = prefs.read_text()
+    prefs_before = """    pub fn set_theme_preference(&mut self, preference: ModeChoice) {
+        self.theme_preference = preference;
+    }"""
+    prefs_after = """    pub fn set_theme_preference(&mut self, preference: ModeChoice) {
+        if self.theme_preference == preference { return; }
+        self.theme_preference = preference;
+        #[cfg(target_os = "android")]
+        self.save_settings();
+    }
+
+    // Android's generated launcher owns the persistent configuration folder.
+    // Explicit directory avoids desktop-only platform path resolution.
+    pub fn android_attach_settings(&mut self, dir: &std::path::Path) {
+        let store = settings::Store::open_with(craft::settings::OpenOptions::new(
+            craft::settings::Location::Dir(dir.join("pdfcraft")),
+        )).0;
+        self.apply_settings(store.get());
+        self.attach_settings(store);
+    }
+
+    pub fn android_flush_settings(&mut self) {
+        self.save_settings();
+    }"""
+    if prefs_after not in prefs_code:
+        if prefs_code.count(prefs_before) != 1:
+            raise SystemExit("PDFCraft settings API changed")
+        prefs.write_text(prefs_code.replace(prefs_before, prefs_after, 1))
     # Use the live stack entry and its monotonically assigned opening serial.
     # Completing through DialogHost restores focus and preserves the close guard.
     close = src / "crates/ui-egui/src/editing/close.rs"

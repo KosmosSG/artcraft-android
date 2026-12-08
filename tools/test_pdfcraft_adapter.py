@@ -123,6 +123,11 @@ with tempfile.TemporaryDirectory() as folder:
     assert 'controller.hide(WindowInsets.Type.systemBars());' not in java
     assert 'View.SYSTEM_UI_FLAG_HIDE_NAVIGATION' not in java
     assert 'event.getKeyCode() == KeyEvent.KEYCODE_BACK' in java
+    assert '(event.getFlags() & KeyEvent.FLAG_FALLBACK) != 0 || event.getScanCode() == 1' in java
+    assert java.index('event.getFlags() & KeyEvent.FLAG_FALLBACK') < java.index('if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) pdfMoveTaskToBackground();')
+    assert 'inner.android_attach_settings(dir);' in native
+    assert 'inner.android_flush_settings();' in native
+    assert 'self.attach_settings(store);' in (dst/'crates/ui-egui/src/app/prefs.rs').read_text()
     assert 'moveTaskToBack(true)' in java
     assert 'pdfRegisterBackCallback();' in java
     assert 'PDFCRAFT_ANDROID_DCS_PRE_IME' in java

@@ -112,6 +112,23 @@ class GridCraftJavaSyntaxTests(unittest.TestCase):
         installer = (JAVA.parent.parent / "install_overlay.py").read_text()
         self.assertIn('android:enableOnBackInvokedCallback="true"', installer)
 
+    def test_escape_never_falls_through_to_system_back(self):
+        src = JAVA.read_text()
+        handler = src.split("public boolean gcHandleEscape(", 1)[1].split("GC_SYSTEM_BACK_MINIMIZE_V1", 1)[0]
+        self.assertIn("KEYCODE_ESCAPE", handler)
+        self.assertIn("event.getScanCode() == 1", handler)
+        self.assertIn("return true; // consume both down and up", handler)
+        self.assertNotIn("moveTaskToBack", handler)
+        self.assertIn("if (gcHandleEscape(event)) return true;", src)
+        overlay = (JAVA.parent / "overlay.py").read_text()
+        self.assertIn("if (gcHandleEscape(event)) return true;", overlay)
+        self.assertIn("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", overlay)
+        self.assertIn("text/csv", overlay)
+        self.assertIn("text/tab-separated-values", overlay)
+        native = (JAVA.parent / "gridcraft_tools.rs").read_text()
+        self.assertIn("else if native_press", native)
+        self.assertIn("eframe::egui::Key::Escape", native)
+
     def test_java_fragment_is_valid_java_syntax_before_full_android_build(self):
         java_bin, javac_bin = shutil.which("java"), shutil.which("javac")
         self.assertIsNotNone(java_bin, "JDK must be present for build-source preflight")

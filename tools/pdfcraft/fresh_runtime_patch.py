@@ -179,6 +179,9 @@ pub(crate) fn open_android_save_as(app: &mut PdfCraftApp, ctx: &egui::Context) {
     let mut fields = DialogFields::new();
     fields.set("android_pdfcraft_filename", FieldValue::Text(name.clone()));
     fields.set("android_pdfcraft_filetype", FieldValue::Text("pdf".into()));
+    // CADCraft-inspired compact desktop dialog. Keep the host-owned modal
+    // and every existing encoder, save guard and Android SAF continuation.
+    let dialog_width = (ctx.content_rect().width() - 32.0).clamp(160.0, 360.0);
     let dialog = HostedParamDialog::new(ctx, ANDROID_SAVE_AS, fields, move |fields| {
         let formats = [
             ("pdf", "PDF document (.pdf)"),
@@ -193,13 +196,22 @@ pub(crate) fn open_android_save_as(app: &mut PdfCraftApp, ctx: &egui::Context) {
         ].into_iter().map(|(key, label)| (key.to_string(), Label::from(label))).collect();
         let valid = fields.text("android_pdfcraft_filename").and_then(save_as_stem).is_some();
         ParamDialog::new(ANDROID_SAVE_AS, "Save As", vec![
-            Param::new("android_pdfcraft_filename", "File name", ParamKind::text(name.clone())).max_chars(200).field_chars(32).select_on_focus(),
-            Param::new("android_pdfcraft_filetype", "File type", ParamKind::choice(formats, Some("pdf".into())))
+            Param::new("android_pdfcraft_filename", "File name", ParamKind::text(name.clone())).max_chars(200).select_on_focus(),
+            Param::new("android_pdfcraft_filetype", "File format", ParamKind::choice(formats, Some("pdf".into())))
         ])
         .values(Bind::bound(fields))
         .ok_label("Choose location".into())
         .ok_enabled(valid)
-        .footer_note("PDF saves the document; other formats export a copy. Images may require page and resolution settings.".to_string())
+        .alt_resets(false)
+        .closable(false)
+        .shaped(move |dialog| {
+            dialog.roomy(true).overlay(|overlay| overlay.size_limits(
+                craft::ui::contract::overlay::SizeLimits::new(
+                    egui::vec2(dialog_width, 0.0),
+                    egui::vec2(dialog_width, 1000000.0),
+                )
+            ))
+        })
     });
     crate::dialogs::host::open(app, dialog);
 }

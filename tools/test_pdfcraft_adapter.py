@@ -30,6 +30,9 @@ clipboard_patch = (root / 'tools/pdfcraft/android_craft_platform_clipboard_patch
 compile(clipboard_patch, '<craft-platform-clipboard-patch>', 'exec')
 assert 'PDFCRAFT_ANDROID_DCS' in clipboard_patch
 assert 'PDFCRAFT_ANDROID_SAVE_AS_STACKED_FIELDS' in clipboard_patch
+assert 'PDFCRAFT_ANDROID_SAVE_AS_CAD_STYLE' in clipboard_patch
+assert 'widget.tint(craft_theme::Rgba::rgb(184, 38, 56))' in clipboard_patch
+assert 'quiet && !button.android_dcs && !pdf_save_as' in clipboard_patch
 assert 'PDFCRAFT_ANDROID_PALETTE_EMPTY_LAYOUT' in clipboard_patch
 assert 'keys.push(Line::Heading)' in clipboard_patch
 assert 'enabled: false, heading: true, separator: false' in clipboard_patch
@@ -151,6 +154,10 @@ with tempfile.TemporaryDirectory() as folder:
         assert 'ParamKind::text(name.clone())' in export
         assert 'ParamKind::choice(formats' in export
         assert 'Choose location' in export
+        assert 'File format' in export
+        assert 'dialog.roomy(true)' in export
+        assert 'SizeLimits::new' in export
+        assert 'alt_resets(false)' in export
         assert 'self.android_save_as_name.take()' in (dst / 'crates/ui-egui/src/editing/save.rs').read_text()
         assert 'android_name.unwrap_or(stem)' in (dst / 'crates/ui-egui/src/workflows/files.rs').read_text()
         assert 'app.save_active(ctx, crate::SaveTarget::As)' in export

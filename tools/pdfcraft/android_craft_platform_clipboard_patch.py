@@ -245,7 +245,53 @@ rows = guarded_replace(rows,
         // PDFCRAFT_ANDROID_SAVE_AS_STACKED_FIELDS
         #[cfg(target_os = "android")]
         if self.key == "android_pdfcraft_filename" || self.key == "android_pdfcraft_filetype" {
-            field = field.layout(FieldLayout::Above);
+            field = field.layout(FieldLayout::Above).sizing(Sizing::FillWidth);
         }''')
 rows_path.write_text(rows)
 print("PASS: PDFCraft Save As filename and file type use stacked field layout")
+
+
+# PDFCRAFT_ANDROID_SAVE_AS_CAD_STYLE: keep the native framework controls,
+# but give the two Save As controls matching widths. Only this dialog's
+# unique field keys and accepting footer label are affected.
+rows = rows_path.read_text()
+rows = guarded_replace(rows,
+    '                    let mut field = TextField::new(line.name.clone(), Bind::given(value.clone())).id_salt("text");',
+    '''                    let mut field = TextField::new(line.name.clone(), Bind::given(value.clone())).id_salt("text");
+                    #[cfg(target_os = "android")]
+                    if line.key == "android_pdfcraft_filename" {
+                        field = field.sizing(Sizing::FillWidth);
+                    }''')
+rows = guarded_replace(rows,
+    '            let mut select = Select::new(line.name.clone(), Bind::given(value.clone()), &entries);',
+    '''            let mut select = Select::new(line.name.clone(), Bind::given(value.clone()), &entries);
+            #[cfg(target_os = "android")]
+            if line.key == "android_pdfcraft_filetype" {
+                select = select.sizing(Sizing::FillWidth);
+            }''')
+rows_path.write_text(rows)
+
+footer = footer_path.read_text()
+footer = guarded_replace(footer,
+    '                let quiet = Env::of(ui).get::<DialogButtonLook>() == DialogButtonLook::Quiet;',
+    '''                let quiet = Env::of(ui).get::<DialogButtonLook>() == DialogButtonLook::Quiet;
+                // This static label is set only by PDFCraft's Android Save As.
+                // Preserve the framework's real Accept/Cancel roles and shortcuts.
+                let pdf_save_as = cfg!(target_os = "android") && buttons.len() == 2
+                    && buttons.iter().any(|b| b.role == DialogRole::Accept && b.label.as_str() == "Choose location")
+                    && buttons.iter().any(|b| b.role == DialogRole::Cancel);''')
+footer = guarded_replace(footer,
+    '                    for at in display_order(&roles, os == Os::Windows, column) {',
+    '                    for at in display_order(&roles, os == Os::Windows && !pdf_save_as, column) {')
+footer = guarded_replace(footer,
+    'DialogRole::Cancel | DialogRole::Alternate if quiet && !button.android_dcs => Variant::GHOST,',
+    'DialogRole::Cancel | DialogRole::Alternate if quiet && !button.android_dcs && !pdf_save_as => Variant::GHOST,')
+footer = guarded_replace(footer,
+    '                        let mut widget = Button::new(button.label.clone()).variant(variant).enabled(button.enabled).least_width(least);',
+    '''                        let mut widget = Button::new(button.label.clone()).variant(variant).enabled(button.enabled).least_width(least);
+                        if pdf_save_as && button.role == DialogRole::Accept {
+                            // PDFCraft brand red, shaded for readable light text.
+                            widget = widget.tint(craft_theme::Rgba::rgb(184, 38, 56));
+                        }''')
+footer_path.write_text(footer)
+print("PASS: PDFCraft CAD-style Save As equal-width fields, outlined Cancel and red Accept")

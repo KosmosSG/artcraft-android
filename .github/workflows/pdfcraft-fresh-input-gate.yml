@@ -1,7 +1,7 @@
-name: PDFCraft Android.3 Save As and palette candidate
+name: PDFCraft Android.4 CAD-style Save As candidate
 on:
   push:
-    branches: [fix/pdfcraft-v0232-android3-save-as-palette]
+    branches: [fix/pdfcraft-v0232-android4-save-as-style]
     paths:
       - '.github/workflows/pdfcraft-fresh-input-gate.yml'
       - 'tools/pdfcraft/fresh_home_input_tests.rs'
@@ -16,11 +16,11 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: pdfcraft-android3-save-as-palette-${{ github.ref }}
+  group: pdfcraft-android4-save-as-style-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   upstream-input:
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/fix/pdfcraft-v0232-android3-save-as-palette'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/fix/pdfcraft-v0232-android4-save-as-style'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -35,6 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           git merge-base --is-ancestor 0c6c55a14ed304c7465d953b5602539499c9b529 HEAD
+          git merge-base --is-ancestor 6ad2c63fbb6978b4e1355558a577021cf1d1e23e HEAD
           git diff --name-only 0c6c55a14ed304c7465d953b5602539499c9b529 HEAD | tee /tmp/pdfcraft-changed
           cat > /tmp/pdfcraft-allowlist <<'EOF'
           .github/workflows/pdfcraft-fresh-input-gate.yml
@@ -95,16 +96,16 @@ jobs:
         run: xvfb-run -a cargo test --locked -p pdfcraft-ui-egui --test it file_open_returns_at_once_and_opens_the_pick_when_preparation_finishes -- --test-threads=1
   candidate:
     needs: upstream-input
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/fix/pdfcraft-v0232-android3-save-as-palette'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/fix/pdfcraft-v0232-android4-save-as-style'
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     env:
       PDFCRAFT_BASELINE_SHA: 0c6c55a14ed304c7465d953b5602539499c9b529
-      PDFCRAFT_ANDROID_VERSION_NAME: 0.23.2-android.3
-      PDFCRAFT_ANDROID_TEST_PACKAGE: com.artcraft.pdfcraft.v0232a3test4
+      PDFCRAFT_ANDROID_VERSION_NAME: 0.23.2-android.4
+      PDFCRAFT_ANDROID_TEST_PACKAGE: com.artcraft.pdfcraft.v0232a4test
       PDFCRAFT_REF: v0.23.2
       PDFCRAFT_SHA: 1955e5635f37405e001a086eb00f06762d3296a7
-      EXPECTED_EPHEMERAL_VERSION_CODE: '16783107'
+      EXPECTED_EPHEMERAL_VERSION_CODE: '16783109'
 
     steps:
       - name: Checkout the protected-baseline candidate
@@ -118,6 +119,7 @@ jobs:
         run: |
           set -euo pipefail
           git merge-base --is-ancestor "$PDFCRAFT_BASELINE_SHA" HEAD
+          git merge-base --is-ancestor 6ad2c63fbb6978b4e1355558a577021cf1d1e23e HEAD
           git diff --name-only "$PDFCRAFT_BASELINE_SHA" HEAD | sort > "$RUNNER_TEMP/changed-files.txt"
           cat > "$RUNNER_TEMP/expected-files.txt" <<'EOF'
           .github/workflows/pdfcraft-fresh-input-gate.yml
@@ -255,7 +257,7 @@ jobs:
           test ! -e keys/artcraft-builder.jks
           test ! -e keys/.keystore-password
           test "$PDFCRAFT_ANDROID_TEST_PACKAGE" != "com.artcraft.pdfcraft"
-          test "$PDFCRAFT_ANDROID_TEST_PACKAGE" = "com.artcraft.pdfcraft.v0232a3test4"
+          test "$PDFCRAFT_ANDROID_TEST_PACKAGE" = "com.artcraft.pdfcraft.v0232a4test"
           PDFCRAFT_CANDIDATE_VERSION_CODE="$EXPECTED_EPHEMERAL_VERSION_CODE" CARGO_PROFILE_RELEASE_STRIP=symbols CARGO_PROFILE_RELEASE_OPT_LEVEL=s bash build.sh -pdfcraft -appname=PDFCraft "-packagename=$PDFCRAFT_ANDROID_TEST_PACKAGE" -appicon=tools/approved-branding/assets/PDFCraft.png
           test -f output/pdfcraft-0.23.2.apk
 
@@ -329,7 +331,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v5
         with:
-          name: PDFCraft-0.23.2-android.3-SAVE-AS-NAME-EPHEMERAL-NOT-UPDATE
+          name: PDFCraft-0.23.2-android.4-CAD-STYLE-SAVE-AS-EPHEMERAL-NOT-UPDATE
           path: |
             output/pdfcraft-0.23.2.apk
             output/pdfcraft-badging.txt

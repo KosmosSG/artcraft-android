@@ -38,11 +38,45 @@ impl DialogKeys {
     }
 }
 
+// Palette dismissal is non-destructive and may receive an IME-forwarded
+// release without a corresponding egui press. Do not route when closed.
+pub fn route_palette_escape(open: bool, raw: &mut RawInput) -> bool {
+    if !open { return false; }
+    let mut close = false;
+    raw.events.retain(|event| {
+        if let Event::Key { key: Key::Escape, repeat, modifiers, .. } = event {
+            if *modifiers == egui::Modifiers::NONE {
+                close |= !*repeat;
+                return false;
+            }
+        }
+        true
+    });
+    close
+}
+
 #[cfg(test)]
 mod dialog_tests {
     use super::*;
     fn key(key: Key, pressed: bool, repeat: bool, modifiers: egui::Modifiers) -> Event {
         Event::Key { key, pressed, repeat, modifiers, physical_key: Some(key) }
+    }
+    #[test]
+    fn palette_escape_repeated_press_or_ime_release_preserves_other_keys() {
+        let plain = egui::Modifiers::NONE;
+        for pressed in [true, false, true, false] {
+            let text = Event::Text("search".into());
+            let mut raw = RawInput { events: vec![text.clone(), key(Key::Escape, pressed, false, plain)], ..Default::default() };
+            assert!(route_palette_escape(true, &mut raw));
+            assert_eq!(raw.events, vec![text]);
+            let esc = key(Key::Escape, pressed, false, plain);
+            let mut closed = RawInput { events: vec![esc.clone()], ..Default::default() };
+            assert!(!route_palette_escape(false, &mut closed));
+            assert_eq!(closed.events, vec![esc]);
+        }
+        let mut raw = RawInput { events: vec![key(Key::Escape, true, true, plain), key(Key::Escape, true, false, egui::Modifiers::CTRL)], ..Default::default() };
+        assert!(!route_palette_escape(true, &mut raw));
+        assert_eq!(raw.events.len(), 1);
     }
     #[test]
     fn repeated_openings_require_a_fresh_unmodified_pair_on_the_same_dialog() {

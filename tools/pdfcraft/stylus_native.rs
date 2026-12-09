@@ -167,3 +167,59 @@ fn native_pen_buttons_respect_opt_in_and_device_allowlist() {
     assert_eq!((after.2, after.3, after.4), (0, 19, true));
     pdf_stylus_configure(false, &[]);
 }
+
+
+// PDFCRAFT_PALETTE_NATIVE_PRE_DISPATCH: NativeActivity offers keys to the IME
+// before winit/egui. Claim only Escape (or Linux KEY_ESC mapped to Android Back)
+// while the live command palette owns the keyboard. No allocation or JNI here.
+#[cfg(feature = "native-activity")]
+static PDF_PALETTE_STATE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+#[cfg(feature = "native-activity")]
+pub fn pdf_palette_native_exchange(open: bool) -> bool {
+    use std::sync::atomic::Ordering::SeqCst;
+    if !open {
+        PDF_PALETTE_STATE.store(0, SeqCst);
+        return false;
+    }
+    // 0 closed, 1 open, 2 requested. Atomically publish/open and drain.
+    PDF_PALETTE_STATE.swap(1, SeqCst) == 2
+}
+
+#[cfg(feature = "native-activity")]
+pub fn pdf_palette_native_capture(code: i32, scan: i32, action: i32, repeat: i32, meta: i32, flags: i32) -> bool {
+    use std::sync::atomic::Ordering::SeqCst;
+    if !(code == 111 || (code == 4 && scan == 1)) ||
+        PDF_PALETTE_STATE.load(SeqCst) == 0 { return false; }
+    // Android meta bits: Shift, Alt, Sym, Function, Ctrl and Meta.
+    // Caps/Num/Scroll Lock do not turn Escape into a modified chord.
+    if meta & 0x770ff == 0 && flags & 0x20 == 0 && repeat == 0 && (action == 0 || action == 1) {
+        let _ = PDF_PALETTE_STATE.compare_exchange(1, 2, SeqCst, SeqCst);
+    }
+    true
+}
+
+#[cfg(all(test, feature = "native-activity"))]
+#[test]
+fn palette_pre_dispatch_repeated_openings_and_back_isolation() {
+    assert!(!pdf_palette_native_exchange(false));
+    assert!(!pdf_palette_native_capture(111, 1, 0, 0, 0, 0));
+    for _ in 0..4 {
+        assert!(!pdf_palette_native_exchange(true));
+        assert!(!pdf_palette_native_capture(4, 158, 0, 0, 0, 0));
+        assert!(!pdf_palette_native_capture(29, 30, 0, 0, 0, 0));
+        assert!(pdf_palette_native_capture(111, 1, 0, 1, 0, 0));
+        assert!(pdf_palette_native_capture(111, 1, 0, 0, 0x1000, 0));
+        assert!(pdf_palette_native_capture(111, 1, 1, 0, 0, 0x20));
+        assert!(!pdf_palette_native_exchange(true));
+        assert!(pdf_palette_native_capture(4, 1, 0, 0, 0, 0));
+        assert!(pdf_palette_native_exchange(true));
+        assert!(!pdf_palette_native_exchange(true));
+        assert!(!pdf_palette_native_exchange(false));
+    }
+    pdf_palette_native_exchange(true);
+    assert!(pdf_palette_native_capture(111, 1, 1, 0, 0, 0));
+    assert!(pdf_palette_native_exchange(true));
+    pdf_palette_native_exchange(false);
+    assert!(!pdf_palette_native_capture(111, 1, 1, 0, 0, 0));
+}

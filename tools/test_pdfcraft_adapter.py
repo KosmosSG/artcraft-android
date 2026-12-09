@@ -127,6 +127,11 @@ with tempfile.TemporaryDirectory() as folder:
     assert 'KEYBOARD_TYPE_ALPHABETIC' in java
     assert 'pdfPaletteIntercept(event)' in java
     assert 'pdfPaletteExchange' in java
+    assert 'pdfPaletteDismissFromBack()' in java
+    assert 'else pdfPaletteDismissFromBack();' in java
+    assert 'dcs_keys::route_palette_escape(palette, raw)' in native
+    assert 'android_activity::pdf_palette_native_exchange(open)' in (root/'templates/android/pdfcraft_mobile.rs').read_text()
+    assert 'crate::pdf_palette_native_capture(code, scan, action, repeat, meta, flags)' in (root/'tools/pdfcraft/stylus_native_patch.py').read_text()
     assert 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' in java
     assert 'application/vnd.openxmlformats-officedocument.presentationml.presentation' in java
     assert 'application/rtf' in java

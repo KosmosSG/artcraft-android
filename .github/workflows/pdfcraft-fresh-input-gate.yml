@@ -59,6 +59,7 @@ jobs:
           tools/pdfcraft/install_back_packager.py
           tools/pdfcraft/sidebar_scroll_patch.py
           tools/pdfcraft/stylus_native.rs
+          tools/pdfcraft/stylus_native_patch.py
           tools/pdfcraft/wheel_host_tests.py
           tools/pdfcraft/winit_v015_compat.py
           tools/test_pdfcraft_adapter.py
@@ -100,7 +101,7 @@ jobs:
     env:
       PDFCRAFT_BASELINE_SHA: 0c6c55a14ed304c7465d953b5602539499c9b529
       PDFCRAFT_ANDROID_VERSION_NAME: 0.23.2-android.3
-      PDFCRAFT_ANDROID_TEST_PACKAGE: com.artcraft.pdfcraft.v0232a3test
+      PDFCRAFT_ANDROID_TEST_PACKAGE: com.artcraft.pdfcraft.v0232a3test2
       PDFCRAFT_REF: v0.23.2
       PDFCRAFT_SHA: 1955e5635f37405e001a086eb00f06762d3296a7
       EXPECTED_EPHEMERAL_VERSION_CODE: '16783107'
@@ -141,6 +142,7 @@ jobs:
           tools/pdfcraft/install_back_packager.py
           tools/pdfcraft/sidebar_scroll_patch.py
           tools/pdfcraft/stylus_native.rs
+          tools/pdfcraft/stylus_native_patch.py
           tools/pdfcraft/wheel_host_tests.py
           tools/pdfcraft/winit_v015_compat.py
           tools/test_pdfcraft_adapter.py
@@ -211,6 +213,10 @@ jobs:
           egui = { git = "https://github.com/storytold/egui.git", rev = "f5025284445ea19c35f746d96fc0b75468b3f560" }
           EOF
           cargo test --manifest-path "$RUNNER_TEMP/pdfcraft-input-tests/Cargo.toml"
+          # Test the exact native pre-dispatch state machine, without Android/JNI.
+          sed -n '/^\/\/ PDFCRAFT_PALETTE_NATIVE_PRE_DISPATCH:/,$p' tools/pdfcraft/stylus_native.rs > "$RUNNER_TEMP/pdfcraft-native-palette.rs"
+          rustc --crate-name pdfcraft_native_palette --edition 2024 --test --cfg 'feature="native-activity"' "$RUNNER_TEMP/pdfcraft-native-palette.rs" -o "$RUNNER_TEMP/pdfcraft-native-palette-tests"
+          "$RUNNER_TEMP/pdfcraft-native-palette-tests"
 
       # The prior pdfcraft-cos --lib invocation ran zero tests; do not count it as a regression gate.
 
@@ -239,7 +245,7 @@ jobs:
           test ! -e keys/artcraft-builder.jks
           test ! -e keys/.keystore-password
           test "$PDFCRAFT_ANDROID_TEST_PACKAGE" != "com.artcraft.pdfcraft"
-          test "$PDFCRAFT_ANDROID_TEST_PACKAGE" = "com.artcraft.pdfcraft.v0232a3test"
+          test "$PDFCRAFT_ANDROID_TEST_PACKAGE" = "com.artcraft.pdfcraft.v0232a3test2"
           PDFCRAFT_CANDIDATE_VERSION_CODE="$EXPECTED_EPHEMERAL_VERSION_CODE" CARGO_PROFILE_RELEASE_STRIP=symbols CARGO_PROFILE_RELEASE_OPT_LEVEL=s bash build.sh -pdfcraft -appname=PDFCraft "-packagename=$PDFCRAFT_ANDROID_TEST_PACKAGE" -appicon=tools/approved-branding/assets/PDFCraft.png
           test -f output/pdfcraft-0.23.2.apk
 
@@ -313,7 +319,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v5
         with:
-          name: PDFCraft-0.23.2-android.3-SAVE-AS-PALETTE-EPHEMERAL-NOT-UPDATE
+          name: PDFCraft-0.23.2-android.3-ESC-REDO-EPHEMERAL-NOT-UPDATE
           path: |
             output/pdfcraft-0.23.2.apk
             output/pdfcraft-badging.txt

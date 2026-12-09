@@ -30,7 +30,12 @@ if 'crate::pdf_stylus_native_capture' not in s:
                 let code = unsafe { ndk_sys::AKeyEvent_getKeyCode(raw) };
                 let action = unsafe { ndk_sys::AKeyEvent_getAction(raw) };
                 let repeat = unsafe { ndk_sys::AKeyEvent_getRepeatCount(raw) };
-                if crate::pdf_stylus_native_capture(id, code, action, repeat) {
+                // Close the palette before the NativeActivity IME pre-dispatch can swallow Escape.
+                let scan = unsafe { ndk_sys::AKeyEvent_getScanCode(raw) };
+                let meta = unsafe { ndk_sys::AKeyEvent_getMetaState(raw) };
+                let flags = unsafe { ndk_sys::AKeyEvent_getFlags(raw) };
+                if crate::pdf_palette_native_capture(code, scan, action, repeat, meta, flags) ||
+                    crate::pdf_stylus_native_capture(id, code, action, repeat) {
                     queue.finish_event(ndk_event, true);
                     return true;
                 }

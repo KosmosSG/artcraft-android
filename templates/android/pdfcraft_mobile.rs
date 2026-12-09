@@ -93,6 +93,7 @@ impl Mobile {
     }
 
     pub fn palette_exchange(&self, open: bool) -> bool {
+        let native = android_activity::pdf_palette_native_exchange(open);
         let vm = unsafe { JavaVM::from_raw(self.app.vm_as_ptr() as *mut _) };
         vm.attach_current_thread(|env| -> jni::errors::Result<bool> {
             let raw = self.app.activity_as_ptr() as jni::sys::jobject;
@@ -101,7 +102,7 @@ impl Mobile {
                 Ok(value) => value.z(),
                 Err(error) => { env.exception_clear(); Err(error) }
             }
-        }).unwrap_or(false)
+        }).unwrap_or(false) || native
     }
 
     pub fn dcs_exchange(&self, session: Option<u64>) -> Option<egui::Key> {

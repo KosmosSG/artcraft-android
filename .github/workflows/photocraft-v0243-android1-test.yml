@@ -1,4 +1,4 @@
-name: PhotoCraft v0.24.3 Android.7 edge gesture repair ARM64 isolated TEST
+name: PhotoCraft v0.24.3 Android.7 Build 2 merged edge gesture ARM64 isolated TEST
 on:
   push:
     branches:
@@ -948,7 +948,7 @@ jobs:
               // OEM fallback if the Activity receives touch instead of predictive
               // Back animation callbacks. Reserve only a 12dp extreme edge strip;
               // ordinary panel/canvas, stylus and trackpad input stays untouched.
-              @Override public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+              private boolean pcHandleEdgeTouch(android.view.MotionEvent e) {
                   final int action=e.getActionMasked();
                   final long now=pcBackNow();
                   if (action==android.view.MotionEvent.ACTION_DOWN) {
@@ -960,7 +960,7 @@ jobs:
                               getWindow().getDecorView().getWidth(),pcDp(12),now);
                       }
                   }
-                  if (!pcEdgeTouchOwned) return super.dispatchTouchEvent(e);
+                  if (!pcEdgeTouchOwned) return false;
                   if (action==android.view.MotionEvent.ACTION_POINTER_DOWN || e.getPointerCount()>1) {
                       pcEdgeBackGate.keyboard(); // invalidate pending gesture evidence
                   } else if (action==android.view.MotionEvent.ACTION_MOVE) {
@@ -979,8 +979,26 @@ jobs:
                   return true;
               }
               '''
-          assert "dispatchTouchEvent(android.view.MotionEvent e)" not in s
+          # The reconstructed Android.6 already contains a trackpad/pinch
+          # dispatchTouchEvent override. Its parameter name differs from the
+          # edge helper's. Find the Java signature independent of whitespace.
+          touch_pattern=r'\bpublic\s+boolean\s+dispatchTouchEvent\s*\(\s*(?:android\.view\.)?MotionEvent\s+([A-Za-z_$][\w$]*)\s*\)\s*\{'
+          original=list(re.finditer(touch_pattern,s))
+          assert len(original)==1,("expected one reconstructed touch override",len(original))
           s=s[:a]+replacement+s[b:]
+          hooks=list(re.finditer(touch_pattern,s))
+          assert len(hooks)==1,("duplicate touch override",len(hooks))
+          hook=hooks[0]
+          arg=hook.group(1)
+          assert "artcraftTrackpadMoving" in s[hook.end():hook.end()+5000]
+          # Consume only owned touchscreen edge streams. All remaining input
+          # follows the exact existing trackpad/mouse and superclass route.
+          s=s[:hook.end()]+"\n        if (pcHandleEdgeTouch("+arg+")) return true;"+s[hook.end():]
+          assert len(list(re.finditer(touch_pattern,s)))==1
+          assert s.count("private boolean pcHandleEdgeTouch(")==1
+          assert s.count("if (pcHandleEdgeTouch("+arg+")) return true;")==1
+          assert "return super.dispatchTouchEvent("+arg+");" in s
+          print("PASS: exactly one dispatchTouchEvent override; edge helper delegates ordinary input to existing trackpad route")
           change('    @Override public void onBackPressed() {\n        pcRouteUnconfirmedBack();\n    }',
                  '    @Override public void onBackPressed() {\n        pcFinishSystemBack();\n    }')
           # Explicit key transitions invalidate any in-flight edge token.
@@ -1036,6 +1054,38 @@ jobs:
             adapters/photocraft/java/com/artcraft/photocraft/PcEdgeBackGate.java \
             preservation-report/PcEdgeBackGateTest.java
           java -cp "$RUNNER_TEMP/pc-edge-tests" com.artcraft.photocraft.PcEdgeBackGateTest | tee preservation-report/android7-edge-gesture-tests.txt
+      - name: Compile all reconstructed Android Java sources before ARM64 Rust build
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
+          test -s "$SDK_JAR"
+          # Stage with the same adapter prepare script as build-common.sh,
+          # then javac the entire staged Java tree, not merely the helper.
+          bash adapters/photocraft/prepare.sh photocraft PhotoCraft source/photocraft release ""
+          JAVA_ROOT=source/photocraft/apps/photocraft-android/java
+          ACTIVITY="$JAVA_ROOT/com/artcraft/photocraft/PhotoCraftActivity.java"
+          cmp "$ACTIVITY" adapters/photocraft/java/com/artcraft/photocraft/PhotoCraftActivity.java
+          python3 - "$ACTIVITY" <<'PY'
+          import re,sys
+          from pathlib import Path
+          s=Path(sys.argv[1]).read_text()
+          pattern=r'\bpublic\s+boolean\s+dispatchTouchEvent\s*\(\s*(?:android\.view\.)?MotionEvent\s+([A-Za-z_$][\w$]*)\s*\)\s*\{'
+          matches=list(re.finditer(pattern,s))
+          assert len(matches)==1,len(matches)
+          arg=matches[0].group(1)
+          assert s.count("if (pcHandleEdgeTouch("+arg+")) return true;")==1
+          assert s.count("private boolean pcHandleEdgeTouch(")==1
+          assert 'return super.dispatchTouchEvent('+arg+');' in s
+          assert 'pcEdgeBackGate.keyboard();' in s
+          assert 'pcDp(448)' in s and 'pcStyleSaveAction(cancel, false)' in s
+          print("PASS single merged override, ordinary trackpad delegation, ESC gate, and compact Save As")
+          PY
+          mkdir -p "$RUNNER_TEMP/pc-java-full-preflight"
+          find "$JAVA_ROOT" -name '*.java' -type f | sort > preservation-report/android7-build2-java-files.txt
+          test -s preservation-report/android7-build2-java-files.txt
+          javac -d "$RUNNER_TEMP/pc-java-full-preflight" -classpath "$SDK_JAR" @preservation-report/android7-build2-java-files.txt 2>&1 | tee preservation-report/android7-build2-java-preflight.txt
+          echo "PASS: all staged Android Java sources compiled against API 35" | tee -a preservation-report/android7-build2-java-preflight.txt
       - name: Install Android toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -1122,7 +1172,7 @@ jobs:
           import sys,zipfile
           with zipfile.ZipFile(sys.argv[1]) as z:
               dex=b"".join(z.read(n) for n in z.namelist() if n.startswith("classes") and n.endswith(".dex"))
-              for marker in (b"pcMoveTaskToBackground", b"pcCreateGestureBackCallback", b"pcFinishSystemBack", b"PcEdgeBackGate", b"PhotoCraft confirmed touch edge Back", b"pcRouteUnconfirmedBack", b"pcStyleSaveAction", b"moveTaskToBack", b"registerOnBackInvokedCallback", b"PhotoCraft system Back: task backgrounded=", b"PhotoCraft keyboard Escape routed", b"artcraftHardwareKeys", b"Save As", b"File format", b"File name", b"Choose location", b"File to save: ", b"pcSaveNameStem", b"pcOpenExternalUrl", b"Photoshop Large Document PSB"):
+              for marker in (b"pcMoveTaskToBackground", b"pcCreateGestureBackCallback", b"pcFinishSystemBack", b"pcHandleEdgeTouch", b"PcEdgeBackGate", b"PhotoCraft confirmed touch edge Back", b"pcRouteUnconfirmedBack", b"pcStyleSaveAction", b"moveTaskToBack", b"registerOnBackInvokedCallback", b"PhotoCraft system Back: task backgrounded=", b"PhotoCraft keyboard Escape routed", b"artcraftHardwareKeys", b"Save As", b"File format", b"File name", b"Choose location", b"File to save: ", b"pcSaveNameStem", b"pcOpenExternalUrl", b"Photoshop Large Document PSB"):
                   assert marker in dex,marker
           print("PASS: packaged Back handling, Save As formats and native browser bridge verified")
           PY
@@ -1159,7 +1209,7 @@ jobs:
             "Performance optimization":{"status":"not_measured"},
             "Memory optimization":{"status":"not_measured"},
             "GPU optimization":{"status":"not_measured"},
-            "Input optimization":{"status":"partial","detail":"Desktop input source checks plus host Java edge-gesture classifier tests; HONOR runtime verification pending"},
+            "Input optimization":{"status":"partial","detail":"Merged single touch override, full staged Java preflight and edge classifier regression; HONOR runtime verification pending"},
             "Battery and thermal optimization":{"status":"not_measured"},
             "Security hardening":{"status":"partial","detail":"Isolated package and disposable signer verified; dependency audit not completed"},
             "UI/UX optimization":{"status":"partial","detail":"Compact filename dropdown and saved shortcut search source checks; visual/device validation pending"},

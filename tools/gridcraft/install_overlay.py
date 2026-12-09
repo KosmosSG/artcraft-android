@@ -50,11 +50,11 @@ def stage_candidate_android_version(builder: Path):
     revised = source.replace(anchor,
         '        # GRIDCRAFT_ANDROID_VERSION_NAME_V1: app-info display only; keep upstream semver.\n'
         '        build_gradle(android_meta["package"], min_sdk, target_sdk,\n'
-        '                     16782341 if app == "gridcraft" and version == "0.20.0"\n'
-        '                     and android_meta["package"] == "com.artcraft.gridcraft.edgefix.candidate" else code,\n'
-        '                     "0.20.0-android.6-test" if app == "gridcraft"\n'
+        '                     16782343 if app == "gridcraft" and version == "0.20.0"\n'
+        '                     and android_meta["package"] == "com.artcraft.gridcraft.keyboard.candidate" else code,\n'
+        '                     "0.20.0-android.8-test" if app == "gridcraft"\n'
         '                     and version == "0.20.0"\n'
-        '                     and android_meta["package"] == "com.artcraft.gridcraft.edgefix.candidate"\n'
+        '                     and android_meta["package"] == "com.artcraft.gridcraft.keyboard.candidate"\n'
         '                     else "0.19.1-android.8" if app == "gridcraft"\n'
         '                     and version == "0.19.1"\n'
         '                     and android_meta["package"] == "com.artcraft.gridcraft"\n'
@@ -67,11 +67,63 @@ def stage_candidate_android_version(builder: Path):
     if revised.count(exported_anchor) != 1:
         raise RuntimeError("Pinned Android manifest Activity anchor changed")
     revised = revised.replace(exported_anchor,
-        '        if android_meta.get("package") in ("com.artcraft.gridcraft", "com.artcraft.gridcraft.edgefix.candidate"):\n'
+        '        if android_meta.get("package") in ("com.artcraft.gridcraft", "com.artcraft.gridcraft.keyboard.candidate"):\n'
         '            attrs.append(\'android:enableOnBackInvokedCallback="true"\')\n'
         + exported_anchor, 1)
     compile(revised, str(generator), "exec")
     generator.write_text(revised)
+
+
+def stage_desktop_keyboard(builder: Path):
+    """Preserve upstream Excel dispatch, not the generic egui browser zoom."""
+    root = builder / "source/gridcraft/crates/ui-egui/src"
+    def patch(path, old, new):
+        p = root / path
+        text = p.read_text()
+        if text.count(old) != 1:
+            raise RuntimeError(f"Desktop keyboard anchor changed: {path}")
+        p.write_text(text.replace(old, new, 1))
+
+    patch("app/input.rs",
+          "    pub fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {",
+          "    pub fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {\n"
+          "        // GC_ANDROID_DESKTOP_KEYS_V1: preserve spreadsheet Ctrl+-/+/0.\n"
+          "        ctx.options_mut(|o| o.zoom_with_keyboard = false);")
+
+    # Keep Excel whole-row/column semantics and use the existing engine dialogs.
+    # A plain Ctrl+= is a convenience alias on compact Android keyboards.
+    patch("ribbon/shortcuts.rs",
+          "Key::Plus | Key::Equals if shift || key == Key::Plus => match whole_lines(app)",
+          "Key::Plus | Key::Equals if !m.alt => match whole_lines(app)")
+
+    # Android keyboards may report Ctrl without the platform command alias.
+    # Normalise only grid keyboard events after focus/context checks.
+    patch("grid/keyboard.rs",
+          "let Some(m) = selection_mode_key(app, sh, key, m) else { continue };",
+          "let m = egui::Modifiers { command: m.command || m.ctrl, ..m };\n"
+          "                let Some(m) = selection_mode_key(app, sh, key, m) else { continue };")
+
+    # Arrow-key selection in the existing insert/delete dialog (Enter and Esc
+    # already belong to the upstream modal). Keep translated labels and theme.
+    patch("dialogs/show.rs",
+          'let cur = d.values.get(key).and_then(Json::as_str).unwrap_or("").to_string();\n                        if d.name == "dataValidation" {',
+          'let mut cur = d.values.get(key).and_then(Json::as_str).unwrap_or("").to_string();\n'
+          '                        if matches!(d.name.as_str(), "insertCells" | "deleteCells") && !options.is_empty() {\n'
+          '                            let delta = ui.input_mut(|i| {\n'
+          '                                if i.consume_key(egui::Modifiers::NONE, Key::ArrowDown) { 1isize }\n'
+          '                                else if i.consume_key(egui::Modifiers::NONE, Key::ArrowUp) { -1isize }\n'
+          '                                else { 0isize }\n'
+          '                            });\n'
+          '                            if delta != 0 {\n'
+          '                                let index = options.iter().position(|(v, _)| *v == cur).unwrap_or(0);\n'
+          '                                let next = (index as isize + delta).rem_euclid(options.len() as isize) as usize;\n'
+          '                                cur = options[next].0.to_string();\n'
+          '                                d.set_value(key, json!(cur));\n'
+          '                            }\n'
+          '                            ui.add_space(6.0);\n'
+          '                        }\n'
+          '                        if d.name == "dataValidation" {')
+    print("PASS: GridCraft desktop shortcut dispatch staged; upstream navigation and commands preserved")
 
 
 def install(builder: Path, additions: Path):
@@ -266,6 +318,8 @@ def install(builder: Path, additions: Path):
     if source_version in ("0.15.0", "0.16.1", "0.18.0", "0.19.1", "0.20.0"):
         stage_trackpad_primary_button(builder)
         stage_candidate_android_version(builder)
+    if source_version == "0.20.0":
+        stage_desktop_keyboard(builder)
     source.write_text(text.replace(TRIGGER, TRIGGER + "\n" + SNIPPET, 1))
     print("Installed isolated GridCraft native top Tools menu and Android source overlay.")
 

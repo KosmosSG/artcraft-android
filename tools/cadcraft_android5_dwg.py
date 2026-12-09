@@ -57,6 +57,11 @@ cadcraft-io = { path = "../../crates/io" }
         installCadDwgWorker();"""
     s = once(s, anchor, replacement, "Activity startup")
     method = r'''
+    public String cadDwgWorkerPath() {
+        File worker = new File(getApplicationInfo().nativeLibraryDir, "libcadcraft_dwg_worker.so");
+        return worker.isFile() && worker.canExecute() ? worker.getAbsolutePath() : "";
+    }
+
     private void installCadDwgWorker() {
         File worker = new File(getApplicationInfo().nativeLibraryDir, "libcadcraft_dwg_worker.so");
         try {
@@ -73,7 +78,7 @@ cadcraft-io = { path = "../../crates/io" }
     s = once(s, "    public void safRequestSave(long id, String suggestedName) {", method +
              "    public void safRequestSave(long id, String suggestedName) {", "worker installer method")
 
-    # Replace Android.4's stock single-choice AlertDialog with CADCraft-styled cards.
+    # Replace Android.4's selector with the EffectCraft-style compact dropdown and filename.
     old = '''                new android.app.AlertDialog.Builder(this)
                     .setTitle("Save As")
                     .setSingleChoiceItems(new String[] {
@@ -86,137 +91,258 @@ cadcraft-io = { path = "../../crates/io" }
                     .show();'''
     s = once(s, old, "                showCadSaveAsDialog(id, stem, selection[0]);", "Save As selector")
     dialog = r'''
+    private static String cadDrawingExtension(String name) {
+        String lower = name.toLowerCase(java.util.Locale.ROOT);
+        return lower.endsWith(".dwg") ? ".dwg" : lower.endsWith(".dxf") ? ".dxf" : "";
+    }
+
+    private int cadDp(float value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private void cadCancelSave(long id) {
+        requestIds.remove(REQ_SAVE);
+        suggestedNames.remove(id);
+        enqueueCancel(id, "save");
+    }
+
+    // Compact desktop-inspired dialog. Android's native provider picker is step two.
+    private android.graphics.drawable.GradientDrawable cadSaveSurface(int fill, int stroke, int radius) {
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(fill);
+        bg.setCornerRadius(cadDp(radius));
+        bg.setStroke(cadDp(1), stroke);
+        return bg;
+    }
+
     private void showCadSaveAsDialog(long id, String stem, int initial) {
-        boolean light = lightTheme;
-        int ink = light ? 0xFF1D2026 : 0xFFF1F2F4;
-        int muted = light ? 0xFF68707C : 0xFFADB3BC;
-        int surface = light ? 0xFFFFFFFF : 0xFF25282E;
-        int selectedSurface = light ? 0xFFFFF4F6 : 0xFF35272B;
-        int outline = light ? 0xFFE3E6EA : 0xFF41464F;
-        int accent = 0xFFD13153;
-        int[] choice = { initial };
-        float density = getResources().getDisplayMetrics().density;
-        int pad = (int)(20 * density);
+        if (stem.trim().isEmpty()) stem = "Drawing1";
+        boolean dark = !lightTheme;
+        final int panel = dark ? 0xff202020 : 0xfffafafa;
+        final int field = dark ? 0xff2b2b2b : 0xffeeeeee;
+        final int border = dark ? 0xff414141 : 0xffc9c9c9;
+        final int fg = dark ? 0xffe5e5e5 : 0xff222222;
+        final int accent = dark ? 0xffb52e49 : 0xffb52e49;
+        android.app.Dialog dialog = new android.app.Dialog(this);
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         android.widget.LinearLayout body = new android.widget.LinearLayout(this);
         body.setOrientation(android.widget.LinearLayout.VERTICAL);
-        body.setPadding(pad, pad, pad, (int)(8 * density));
-        android.graphics.drawable.GradientDrawable panel = new android.graphics.drawable.GradientDrawable();
-        panel.setColor(surface); panel.setCornerRadius(24 * density);
-        panel.setStroke(Math.max(1, (int)density), outline);
-        body.setBackground(panel);
+        body.setPadding(cadDp(22), cadDp(18), cadDp(22), cadDp(16));
+        body.setBackground(cadSaveSurface(panel, border, 10));
+        body.setFocusableInTouchMode(true);
+
         android.widget.TextView title = new android.widget.TextView(this);
-        title.setText("Save Drawing As"); title.setTextColor(ink); title.setTextSize(22);
-        title.setTypeface(null, android.graphics.Typeface.BOLD);
+        title.setText("Save As");
+        title.setTextColor(fg);
+        title.setTextSize(22);
         body.addView(title);
-        android.widget.TextView subtitle = new android.widget.TextView(this);
-        subtitle.setText("Choose your preferred drawing format.");
-        subtitle.setTextColor(muted); subtitle.setTextSize(14);
-        android.widget.LinearLayout.LayoutParams subLp = new android.widget.LinearLayout.LayoutParams(-1, -2);
-        subLp.topMargin = (int)(5 * density); subLp.bottomMargin = (int)(18 * density);
-        body.addView(subtitle, subLp);
-        boolean wide = getResources().getConfiguration().orientation ==
-            android.content.res.Configuration.ORIENTATION_LANDSCAPE &&
-            getResources().getConfiguration().smallestScreenWidthDp >= 600;
-        android.widget.LinearLayout cards = new android.widget.LinearLayout(this);
-        cards.setOrientation(wide ? android.widget.LinearLayout.HORIZONTAL : android.widget.LinearLayout.VERTICAL);
-        body.addView(cards);
-        String[] exts = {"DWG", "DXF"};
-        String[] desc = {"AutoCAD drawing", "Drawing exchange format"};
-        android.widget.LinearLayout[] cardViews = new android.widget.LinearLayout[2];
-        Runnable refresh = () -> {
-            for (int i = 0; i < 2; i++) {
-                android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-                bg.setColor(choice[0] == i ? selectedSurface : surface);
-                bg.setCornerRadius(16 * density);
-                bg.setStroke(Math.max(1, (int)(choice[0] == i ? 1.5f * density : density)),
-                    choice[0] == i ? accent : outline);
-                cardViews[i].setBackground(bg);
+
+        android.widget.TextView fileLabel = new android.widget.TextView(this);
+        fileLabel.setText("File name");
+        fileLabel.setTextColor(fg);
+        fileLabel.setTextSize(13);
+        fileLabel.setPadding(0, cadDp(16), 0, cadDp(5));
+        body.addView(fileLabel);
+        android.widget.EditText filename = new android.widget.EditText(this);
+        filename.setSingleLine(true);
+        filename.setText(stem);
+        filename.setHint("Drawing1");
+        filename.setTextColor(fg);
+        filename.setHintTextColor(dark ? 0xffaaaaaa : 0xff777777);
+        filename.setTextSize(14);
+        filename.setBackground(cadSaveSurface(field, border, 5));
+        filename.setPadding(cadDp(10), 0, cadDp(10), 0);
+        filename.setSelectAllOnFocus(true);
+        filename.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        filename.setContentDescription("Drawing file name");
+        body.addView(filename, new android.widget.LinearLayout.LayoutParams(-1, cadDp(40)));
+
+        android.widget.TextView formatLabel = new android.widget.TextView(this);
+        formatLabel.setText("File format");
+        formatLabel.setTextColor(fg);
+        formatLabel.setTextSize(13);
+        formatLabel.setPadding(0, cadDp(14), 0, cadDp(5));
+        body.addView(formatLabel);
+
+        String[] labels = {"AutoCAD Drawing (.dwg)", "Drawing Exchange Format (.dxf)"};
+        android.widget.Spinner formats = new android.widget.Spinner(this, android.widget.Spinner.MODE_DROPDOWN);
+        android.widget.ArrayAdapter<String> adapter = new android.widget.ArrayAdapter<String>(
+                this, android.R.layout.simple_spinner_item, labels) {
+            @Override public android.view.View getView(int pos, android.view.View convert, android.view.ViewGroup parent) {
+                android.widget.TextView text = (android.widget.TextView) super.getView(pos, convert, parent);
+                text.setText(labels[pos] + "  ▾");
+                text.setTextColor(fg);
+                text.setTextSize(14);
+                text.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                text.setPadding(cadDp(10), 0, cadDp(10), 0);
+                return text;
+            }
+            @Override public android.view.View getDropDownView(int pos, android.view.View convert, android.view.ViewGroup parent) {
+                android.widget.TextView text = (android.widget.TextView) super.getDropDownView(pos, convert, parent);
+                text.setTextColor(fg);
+                text.setTextSize(14);
+                text.setBackgroundColor(panel);
+                text.setMinHeight(cadDp(44));
+                text.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                return text;
             }
         };
-        for (int i = 0; i < 2; i++) {
-            final int index = i;
-            android.widget.LinearLayout card = new android.widget.LinearLayout(this);
-            card.setGravity(android.view.Gravity.CENTER_VERTICAL);
-            card.setOrientation(android.widget.LinearLayout.HORIZONTAL);
-            card.setPadding((int)(14*density), (int)(13*density), (int)(12*density), (int)(13*density));
-            android.widget.TextView icon = new android.widget.TextView(this);
-            icon.setText(exts[i]); icon.setTextColor(0xFFFFFFFF); icon.setTextSize(12);
-            icon.setTypeface(null, android.graphics.Typeface.BOLD);
-            icon.setGravity(android.view.Gravity.CENTER);
-            android.graphics.drawable.GradientDrawable badge = new android.graphics.drawable.GradientDrawable();
-            badge.setColor(accent); badge.setCornerRadius(8*density); icon.setBackground(badge);
-            card.addView(icon, new android.widget.LinearLayout.LayoutParams((int)(48*density),(int)(38*density)));
-            android.widget.LinearLayout copy = new android.widget.LinearLayout(this);
-            copy.setOrientation(android.widget.LinearLayout.VERTICAL);
-            android.widget.TextView label = new android.widget.TextView(this);
-            label.setText(exts[i] + "  ·  " + desc[i]); label.setTextColor(ink); label.setTextSize(14);
-            label.setTypeface(null, android.graphics.Typeface.BOLD);
-            android.widget.TextView detail = new android.widget.TextView(this);
-            detail.setText(i == 0 ? "Editable CAD drawing" : "Compatible text-based CAD");
-            detail.setTextColor(muted); detail.setTextSize(12);
-            copy.addView(label); copy.addView(detail);
-            android.widget.LinearLayout.LayoutParams cp = new android.widget.LinearLayout.LayoutParams(0,-2,1);
-            cp.leftMargin = (int)(12*density); card.addView(copy, cp);
-            android.widget.TextView mark = new android.widget.TextView(this);
-            mark.setText("✓"); mark.setTextColor(accent); mark.setTextSize(18);
-            card.addView(mark);
-            cardViews[i] = card;
-            android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(
-                wide ? 0 : -1, -2, wide ? 1 : 0);
-            if (wide && i == 1) lp.leftMargin = (int)(10*density);
-            if (!wide && i == 1) lp.topMargin = (int)(10*density);
-            cards.addView(card, lp);
-            card.setOnClickListener(v -> { choice[0] = index; refresh.run(); });
-            card.setFocusable(true); card.setClickable(true);
-        }
-        refresh.run();
-        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
-            .setView(body)
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Continue", null)
-            .create();
-        dialog.setOnCancelListener(d -> enqueueCancel(id, "save"));
-        dialog.setOnShowListener(d -> {
-            android.widget.Button cancel = dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE);
-            android.widget.Button next = dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
-            cancel.setTextColor(accent);
-            next.setTextColor(0xFFFFFFFF);
-            android.graphics.drawable.GradientDrawable fill = new android.graphics.drawable.GradientDrawable();
-            fill.setColor(accent); fill.setCornerRadius(12*density); next.setBackground(fill);
-            android.graphics.drawable.GradientDrawable border = new android.graphics.drawable.GradientDrawable();
-            border.setColor(surface); border.setCornerRadius(12*density); border.setStroke(Math.max(1,(int)density),outline);
-            cancel.setBackground(border);
-            cancel.setOnClickListener(v -> { dialog.dismiss(); enqueueCancel(id, "save"); });
-            next.setOnClickListener(v -> {
-                dialog.dismiss();
-                cadStartSave(id, stem + (choice[0] == 0 ? ".dwg" : ".dxf"));
-            });
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        formats.setAdapter(adapter);
+        formats.setSelection(initial);
+        formats.setBackground(cadSaveSurface(field, border, 5));
+        formats.setPopupBackgroundDrawable(cadSaveSurface(panel, border, 5));
+        formats.setDropDownWidth(-1);
+        formats.setContentDescription("Drawing file format");
+        body.addView(formats, new android.widget.LinearLayout.LayoutParams(-1, cadDp(40)));
+
+        android.widget.LinearLayout footer = new android.widget.LinearLayout(this);
+        footer.setGravity(android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL);
+        footer.setPadding(0, cadDp(18), 0, 0);
+        android.widget.Button cancel = new android.widget.Button(this);
+        cancel.setText("Cancel");
+        cancel.setAllCaps(false);
+        cancel.setTextColor(fg);
+        cancel.setBackground(cadSaveSurface(field, border, 5));
+        android.widget.Button choose = new android.widget.Button(this);
+        choose.setText("Choose location");
+        choose.setAllCaps(false);
+        choose.setTextColor(android.graphics.Color.WHITE);
+        choose.setBackground(cadSaveSurface(accent, accent, 5));
+        choose.setPadding(cadDp(16), 0, cadDp(16), 0);
+        footer.addView(cancel, new android.widget.LinearLayout.LayoutParams(cadDp(88), cadDp(40)));
+        android.widget.LinearLayout.LayoutParams action = new android.widget.LinearLayout.LayoutParams(-2, cadDp(40));
+        action.leftMargin = cadDp(10);
+        footer.addView(choose, action);
+        body.addView(footer);
+
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.addView(body);
+        dialog.setContentView(scroll);
+        dialog.setOnCancelListener(d -> cadCancelSave(id));
+        dialog.setCanceledOnTouchOutside(false);
+        cancel.setOnClickListener(v -> dialog.cancel());
+        choose.setOnClickListener(v -> {
+            String raw = filename.getText().toString().trim();
+            String suffix = cadDrawingExtension(raw);
+            if (!suffix.isEmpty()) raw = raw.substring(0, raw.length() - suffix.length()).trim();
+            if (raw.isEmpty() || raw.equals(".") || raw.equals("..") || !safeName(raw).equals(raw)) {
+                filename.setError("Enter a valid drawing file name");
+                return;
+            }
+            String selected = formats.getSelectedItemPosition() == 1 ? ".dxf" : ".dwg";
+            dialog.dismiss();
+            cadStartSave(id, raw + selected);
         });
-        dialog.setOnKeyListener((d, keyCode, event) -> {
-            if (keyCode != KeyEvent.KEYCODE_ESCAPE) return false;
-            if (event.getAction() == KeyEvent.ACTION_UP) dialog.cancel();
-            return true;
+        filename.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
+                choose.performClick();
+                return true;
+            }
+            return false;
+        });
+        dialog.setOnKeyListener((d, key, event) -> {
+            if (key == KeyEvent.KEYCODE_ESCAPE) {
+                if (event.getAction() == KeyEvent.ACTION_UP) dialog.cancel();
+                return true;
+            }
+            return false;
+        });
+        dialog.setOnShowListener(d -> {
+            if (dialog.getWindow() != null) {
+                dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
+                dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+                    | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+                int width = Math.min(cadDp(400), getResources().getDisplayMetrics().widthPixels - cadDp(32));
+                dialog.getWindow().setLayout(width, android.view.WindowManager.LayoutParams.WRAP_CONTENT);
+            }
+            body.requestFocus();
         });
         dialog.show();
-        android.view.Window window = dialog.getWindow();
-        if (window != null) {
-            window.setBackgroundDrawableResource(android.R.color.transparent);
-            window.setLayout(Math.min((int)(620*density),
-                getResources().getDisplayMetrics().widthPixels - (int)(32*density)), -2);
-        }
     }
 
 '''
     s = once(s, "    private void cadStartSave(long id, String name) {", dialog +
              "    private void cadStartSave(long id, String name) {", "premium Save As method")
+
+    # API 34+ only a progressed gesture can minimize. Physical keys stay in app.
+    s = once(s, '''        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                this::cadMoveTaskToBackground);
+        }''', '''        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                new android.window.OnBackAnimationCallback() {
+                    private boolean progressed;
+                    @Override public void onBackStarted(android.window.BackEvent event) {
+                        progressed = false;
+                    }
+                    @Override public void onBackProgressed(android.window.BackEvent event) {
+                        if (event.getProgress() > 0.01f) progressed = true;
+                    }
+                    @Override public void onBackCancelled() { progressed = false; }
+                    @Override public void onBackInvoked() {
+                        boolean confirmed = progressed;
+                        progressed = false;
+                        if (confirmed) cadMoveTaskToBackground();
+                    }
+                });
+        } else if (android.os.Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                this::cadLegacyBack);
+        }''', "gesture-confirmed back")
+    s = once(s, '''    @Override
+    public void onBackPressed() {
+        cadMoveTaskToBackground();
+    }''', '''    private long cadLastPhysicalBack = -10000L;
+    private void cadNotePhysicalBack(KeyEvent event) {
+        if (event != null && (event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE ||
+                (event.getKeyCode() == KeyEvent.KEYCODE_BACK && event.getDeviceId() > 0))) {
+            cadLastPhysicalBack = android.os.SystemClock.uptimeMillis();
+        }
+    }
+    private void cadLegacyBack() {
+        if (android.os.SystemClock.uptimeMillis() - cadLastPhysicalBack > 600)
+            cadMoveTaskToBackground();
+    }
+    @Override
+    public void onBackPressed() {
+        if (android.os.Build.VERSION.SDK_INT < 34) cadLegacyBack();
+    }''', "physical back guard")
+    for route in ("Activity.dispatchKeyEvent", "Activity.onKeyDown", "Activity.onKeyUp",
+                  "InputView.onKeyDown", "InputView.onKeyUp"):
+        anchor = 'if (cadStylusIntercept(event, "' + route + '")) return true;'
+        s = once(s, anchor, 'cadNotePhysicalBack(event);\n        ' + anchor, route)
+    # Never overwrite an Android document with empty or disguised DXF bytes.
+    s = once(s, '''            Uri uri = Uri.parse(uriText);
+            // Use plain "w" mode''', '''            Uri uri = Uri.parse(uriText);
+            File staged = new File(path);
+            if (path.toLowerCase(java.util.Locale.ROOT).endsWith(".dwg")) {
+                byte[] header = new byte[6];
+                try (java.io.DataInputStream in = new java.io.DataInputStream(new FileInputStream(staged))) {
+                    if (staged.length() < 256) return "ERROR: DWG conversion did not produce a complete drawing";
+                    in.readFully(header);
+                }
+                if (header[0] != 'A' || header[1] != 'C' ||
+                    header[2] < '0' || header[2] > '9' || header[3] < '0' || header[3] > '9' ||
+                    header[4] < '0' || header[4] > '9' || header[5] < '0' || header[5] > '9')
+                    return "ERROR: Refusing to save non-DWG content as a DWG drawing";
+            }
+            // Use plain "w" mode''', "DWG commit header guard")
+    s = once(s, 'getContentResolver().openOutputStream(uri, "w");',
+             'getContentResolver().openOutputStream(uri, "wt");', "truncate on commit")
+
     java.write_text(s)
 
     # Configure the shared craft-dwg worker from the Activity JNI entry point.
     bridge = source / "crates/cadcraft-android-updater-bridge/src/lib.rs"
     b = bridge.read_text()
-    marker = "#[unsafe(no_mangle)]\npub extern \"system\" fn Java_com_artcraft_cadcraft_candidatev0210a6_CadCraftActivity_cadWheelButtonNative("
+    marker = "#[unsafe(no_mangle)]\npub extern \"system\" fn Java_com_artcraft_cadcraft_candidatev0210a7_CadCraftActivity_cadWheelButtonNative("
     jni = '''#[unsafe(no_mangle)]
-pub extern "system" fn Java_com_artcraft_cadcraft_candidatev0210a6_CadCraftActivity_cadSetDwgWorkerPath(
+pub extern "system" fn Java_com_artcraft_cadcraft_candidatev0210a7_CadCraftActivity_cadSetDwgWorkerPath(
     mut env: jni::JNIEnv<'_>,
     _activity: JObject<'_>,
     path: JString<'_>,
@@ -259,7 +385,49 @@ mkdir -p "$NATIVE_DIR"
 install -m 755 "$WORKER_BIN" "$NATIVE_DIR/libcadcraft_dwg_worker.so"
 
 '''
+
+    # Initialize the exact codec used by the app, on its own native thread.
+    sh = once(sh, "fn install_cadcraft_io() {", r'''fn cad_configure_dwg_worker(app: &AndroidApp) {
+    let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr() as *mut _) };
+    let result = vm.attach_current_thread(|env| -> jni::errors::Result<String> {
+        let raw = app.activity_as_ptr() as jni::sys::jobject;
+        let activity = unsafe { env.as_cast_raw::<JObject>(&raw)? };
+        let path = env.call_method(&*activity, jni_str!("cadDwgWorkerPath"),
+            jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
+        if path.is_null() { return Ok(String::new()); }
+        Ok(JString::cast_local(env, path)?.try_to_string(env)?)
+    });
+    match result {
+        Ok(path) if !path.is_empty() && std::path::Path::new(&path).is_file() => {
+            cadcraft_io::dwg_worker::use_worker(std::path::PathBuf::from(&path),
+                vec![cadcraft_io::dwg_worker::WORKER_ARG.into()]);
+            log::info!("CADCRAFT_DWG_READY: native converter configured");
+        }
+        Ok(_) => log::error!("CADCRAFT_DWG_UNAVAILABLE: converter is not installed or executable"),
+        Err(error) => log::error!("CADCRAFT_DWG_UNAVAILABLE: {error}"),
+    }
+}
+
+fn install_cadcraft_io() {''', "native DWG initialization")
+    sh = once(sh, '    let saf_bridge = saf::Bridge::new(&android_app);',
+              '    cad_configure_dwg_worker(&android_app);\n    let saf_bridge = saf::Bridge::new(&android_app);',
+              "configure before opening drawings")
+    # The shared shell must not exit for keyboard-generated BrowserBack events.
+    sh = once(sh, '            self.back_pending = true;\n            log::info!("Android: back press mapped to Escape");',
+              '            self.back_pending = false;\n            log::info!("CADCraft: keyboard back mapped to Escape only");',
+              "remove shell exit path")
+
     shell.write_text(once(sh, anchor, block + anchor, "Android worker build step"))
+
+
+    io_source = source / "crates/io/src/lib.rs"
+    io = io_source.read_text()
+    io = once(io, '    let d = match (Format::from_path(name), ext(name).as_str()) {',
+        '''    if ext(name) == "dwg" {
+        return Err(IoError::Format("The file is empty, incomplete, or does not contain a valid DWG header. Save the drawing again from a valid source.".to_string()));
+    }
+    let d = match (Format::from_path(name), ext(name).as_str()) {''', "invalid DWG error")
+    io_source.write_text(io)
 
     # Keep the existing selector logic and Escape handling; the professional dialog is
     # installed above. The worker is mandatory for advertising DWG read/write.

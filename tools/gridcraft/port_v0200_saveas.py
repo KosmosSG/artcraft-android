@@ -71,7 +71,7 @@ fn android_save_as_modal(app: &mut SheetApp, ctx: &egui::Context, mut d: Dialog)
     let t = crate::theme::Tokens::get(ctx);
     let panel = if t.dark { egui::Color32::from_rgb(32, 32, 32) } else { egui::Color32::from_rgb(250, 250, 250) };
     let border = if t.dark { egui::Color32::from_rgb(72, 72, 72) } else { egui::Color32::from_rgb(205, 205, 205) };
-    let frame = egui::Frame::popup(&ctx.style())
+    let frame = egui::Frame::popup(&ctx.style_of(ctx.theme()))
         .fill(panel)
         .stroke(egui::Stroke::new(1.0, border))
         .corner_radius(egui::CornerRadius::same(12))

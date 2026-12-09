@@ -135,6 +135,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Validate staged live Save As filename and Escape routes
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p candidate-build-diagnostics
+          python3 candidate/tools/vectorcraft/test_v0253_save_preview_escape.py builder 2>&1 | tee candidate-build-diagnostics/save-preview-escape-validation.log
       # Reuse only an official, SHA-256 verified Gradle ZIP; avoid another
       # 20-minute Rust compile ending in a Gradle download HTTP 504.
       - name: Restore Gradle 8.11.1 distribution cache
@@ -457,6 +463,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Validate staged live Save As filename and Escape routes
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p candidate-build-diagnostics
+          python3 candidate/tools/vectorcraft/test_v0253_save_preview_escape.py builder 2>&1 | tee candidate-build-diagnostics/save-preview-escape-validation.log
       # Reuse only an official, SHA-256 verified Gradle ZIP; avoid another
       # 20-minute Rust compile ending in a Gradle download HTTP 504.
       - name: Restore Gradle 8.11.1 distribution cache
@@ -843,6 +855,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Validate staged live Save As filename and Escape routes
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p candidate-build-diagnostics
+          python3 candidate/tools/vectorcraft/test_v0253_save_preview_escape.py builder 2>&1 | tee candidate-build-diagnostics/save-preview-escape-validation.log
       # Reuse only an official, SHA-256 verified Gradle ZIP; avoid another
       # 20-minute Rust compile ending in a Gradle download HTTP 504.
       - name: Restore Gradle 8.11.1 distribution cache
@@ -1220,7 +1238,7 @@ jobs:
           4. This disposable-signed .16 build is a different package from production and Android.14; no production publishing or signing until user confirms device PASS.
 
           ## Android.11 additional device checks
-          1. Open a new document. Check Stylus Wheel On in Vc > Stylus Wheel (fresh candidate defaults ON; an existing OFF preference is respected).
+          - Build 31: enter a filename and change formats; verify the live File to save hint exactly matches the native picker title (including extension), no duplicate extension, invalid names remain in the dialog.\n          - Press physical ESC in canvas, text editing, D/C/S and Save As: it must not minimize; check both screen-edge swipes still minimize on HONOR.\n          1. Open a new document. Check Stylus Wheel On in Vc > Stylus Wheel (fresh candidate defaults ON; an existing OFF preference is respected).
           2. Hover HONOR Magic-Pencil 4s without touching and press its side button. The wheel should open; confirm the touch tip selects a segment.
           3. Test pen single, double press and no accidental wheel activation from finger/mouse/trackpad.
           4. Make a canvas change and use physical Ctrl+Z (Undo) then Ctrl+Shift+Z (Redo). Repeat after .ai import.
@@ -1256,7 +1274,7 @@ jobs:
           manifest = (p / "manifest-tree.txt").read_text()
           associations = all(x in manifest for x in ("android.intent.action.VIEW", "application/x-vectorcraft", "application/x-vectorcraft-template", "image/svg+xml"))
           rules = [
-              {"rule": 1, "name": "Code review", "status": "best-effort", "evidence": "Save bridge boundary corrected; existing source reconstruction and compiled gates completed before packaging."},
+              {"rule": 1, "name": "Code review", "status": "best-effort", "evidence": "Build 31 live filename helper and Escape routing checked; staged Java filename tests and existing compiled gates completed before packaging."},
               {"rule": 2, "name": "Performance optimisation", "status": "partial", "evidence": "Release opt-level 3 retained; LTO disabled and codegen units increased to reduce peak compile memory. Device performance not benchmarked."},
               {"rule": 3, "name": "Memory optimisation", "status": "unverified", "evidence": "No on-device memory profiling."},
               {"rule": 4, "name": "GPU optimisation", "status": "unverified", "evidence": "No on-device GPU profiling."},

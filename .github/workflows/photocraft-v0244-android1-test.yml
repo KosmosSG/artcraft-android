@@ -1,4 +1,4 @@
-name: PhotoCraft v0.24.4 Android.1 Build 1 isolated ARM64 TEST
+name: PhotoCraft v0.24.4 Android.1 Build 2 menu touch regression repair ARM64 TEST
 on:
   push:
     branches:
@@ -1085,7 +1085,32 @@ jobs:
             cat "$REPORT/v0244-overlay-apply.log"
             git -C "$UP" diff --name-only --diff-filter=U > "$REPORT/v0244-conflicts.txt"
             git -C "$UP" status --short > "$REPORT/v0244-conflict-status.txt"
-            exit 1
+            # Build 1 found one overlapping dialog-host hunk. Keep all new
+            # upstream dialog processing and reapply only the exact Android DCS wrapper.
+            test "$(cat "$REPORT/v0244-conflicts.txt")" = "crates/ui-egui/src/dialogs.rs"
+            python3 - "$UP" <<'PY'
+          import subprocess,sys
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          f="crates/ui-egui/src/dialogs.rs"
+          def stage(n):
+              return subprocess.check_output(["git","-C",str(root),"show",f":{n}:{f}"]).decode()
+          base,new,ported=(stage(n) for n in (1,2,3))
+          old="    app.framework.dialogs.run(ui);"
+          wrapper='''    #[cfg(target_os = "android")]
+              if !crate::discard_ui::run_android_question(app, ui) {
+                  app.framework.dialogs.run(ui);
+              }
+              #[cfg(not(target_os = "android"))]
+              app.framework.dialogs.run(ui);'''
+          # Match exact known Android-only wrapper, never replace the whole old file.
+          assert base.count(old)==1 and new.count(old)==1
+          assert base.replace(old,wrapper,1)==ported,"Unexpected additional Android dialog changes; manual review needed"
+          assert "find_replace_ui::show(app, ui.ctx());" in new
+          (root/f).write_text(new.replace(old,wrapper,1))
+          print("PASS preserved new upstream Find and Replace plus Android DCS wrapper")
+          PY
+            git -C "$UP" add crates/ui-egui/src/dialogs.rs
           fi
           cat "$REPORT/v0244-overlay-apply.log"
           git -C "$UP" diff --name-only --diff-filter=U > "$REPORT/v0244-conflicts.txt"
@@ -1130,6 +1155,75 @@ jobs:
           git diff --check HEAD -- adapters/photocraft vendor templates lib > "$REPORT/v0244-host-diff-check.txt" 2>&1 || true
           printf 'published_android=%s\nprior_upstream=%s\ntarget_upstream=%s\n' "$PUBLISHED_ANDROID7" "$TARGET_UPSTREAM" "$NEXT_UPSTREAM" > "$REPORT/v0244-pins.txt"
           test "$(git -C "$UP" rev-parse HEAD)" = "$NEXT_UPSTREAM"
+      - name: Repair production menu touch regression without replacing user settings
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("adapters/photocraft/src/ui_touch_scroll.rs")
+          s=p.read_text()
+          def edit(old,new):
+              global s
+              assert s.count(old)==1,(old,s.count(old))
+              s=s.replace(old,new,1)
+          # A stale popup finger must never swallow the next genuine tap.
+          # Reset on focus loss, pointer disappearance without a matching
+          # touch end, and on a new start that reuses a native touch ID.
+          edit('        let screen = raw.screen_rect.unwrap_or_else(|| ctx.content_rect());',
+               '''        let screen = raw.screen_rect.unwrap_or_else(|| ctx.content_rect());
+                  if !raw.focused || raw.events.iter().any(|e| matches!(e, Event::WindowFocused(false))) {
+                      self.fingers.clear();
+                      self.two_center = None;
+                      return;
+                  }
+                  let has_touch = raw.events.iter().any(|e| matches!(e, Event::Touch { .. }));
+                  if !has_touch && raw.events.iter().any(|e| matches!(e, Event::PointerGone)) {
+                      self.fingers.clear();
+                      self.two_center = None;
+                  }''')
+          # Real top-level menu buttons need their original Down/Up events.
+          # Delay taps only in the popup body, not the persistent top menu.
+          edit('                            let popup = Self::in_popup(ctx, *pos);',
+               '''                            let top_menu = pos.y < screen.top() + 32.0;
+                                      let popup = !top_menu && Self::in_popup(ctx, *pos);''')
+          edit('                        if self.fingers.len() < 4 && self.fingers.iter().all(|f| f.id != *id) {',
+               '''                        self.fingers.retain(|f| f.id != *id);
+                                  if self.fingers.len() < 4 {''')
+          # Recompute ownership after stale IDs are removed; if this batch
+          # begins on the menu bar, don't inherit a stale popup suppression.
+          edit('                            suppress_pointer |= popup;',
+               '''                            if top_menu && self.fingers.len() == 1 {
+                                          suppress_pointer = false;
+                                      } else {
+                                          suppress_pointer |= popup;
+                                      }''')
+          p.write_text(s)
+          # Reserve the upper menu strip for real controls. The existing
+          # OS predictive Back callback still supports both screen edges.
+          j=Path("adapters/photocraft/java/com/artcraft/photocraft/PhotoCraftActivity.java")
+          js=j.read_text()
+          old='if (e.getPointerCount()==1 && e.isFromSource(android.view.InputDevice.SOURCE_TOUCHSCREEN)'
+          new='if (e.getY() >= pcDp(48) && e.getPointerCount()==1 && e.isFromSource(android.view.InputDevice.SOURCE_TOUCHSCREEN)'
+          assert js.count(old)==1
+          j.write_text(js.replace(old,new,1))
+          # Record exact source changes; preserve other input routes.
+          assert 'delayed_taps.push(*pos)' in s and 'Event::MouseWheel' in s
+          assert 'fingers.clear()' in s and 'let popup = !top_menu' in s
+          print("PASS top menu native tap path, stale-touch recovery, popup wheel and edge gesture coexistence")
+          PY
+          git diff HEAD -- adapters/photocraft/src/ui_touch_scroll.rs adapters/photocraft/java/com/artcraft/photocraft/PhotoCraftActivity.java > preservation-report/v0244-menu-touch-host-review.patch
+          cat > preservation-report/menu-touch-device-regression.txt <<'EOF'
+          Owner reported published Android.7 touch regression not present in isolated test.
+          Candidate repair: top menu native pointer path, stale popup touch reset, edge fallback toolbar exclusion.
+          Root cause not established: test-vs-production package/preferences differ. Do not erase preferences.
+          Test on HONOR: fresh install AND existing production app upgrade with saved settings (separate approval).
+          Tap Pc, File, Edit, Image, Layer, Type, Select, Filter, View, Window, Help; select submenu and dismiss;
+          verify scrolling by touch and trackpad, mouse/stylus click, home links, canvas gestures, DCS/ESC,
+          left/right edge swipe below toolbar, resume from native picker and browser.
+          Before production, compare actual candidate/production DEX and native-library hashes, manifest differences,
+          and verify the exact permanent-signed package on device; do not silently treat candidate test as production parity.
+          EOF
       - name: Compile all reconstructed Android Java sources before ARM64 Rust build
         shell: bash
         run: |
@@ -1326,7 +1420,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: PhotoCraft-v0244-android1-build1-evidence
+          name: PhotoCraft-v0244-android1-build2-evidence
           path: |
             preservation-report/
             logs/photocraft*.log

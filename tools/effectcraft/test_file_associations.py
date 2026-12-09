@@ -53,11 +53,19 @@ class FileManagerTests(unittest.TestCase):
 
     def test_save_as_selected_format_highlight(self):
         source = (ROOT / "templates/android/SafActivity.java").read_text()
-        for marker in ("pos == formats.getSelectedItemPosition()", "selected ? selectedFill : panel",
-                       'selected ? "✓  " : "     "', "state_hovered", "state_focused",
-                       "state_pressed", 'selected ? ", selected" : ""',
-                       "formats.setDropDownWidth(right - left)"):
-            self.assertIn(marker, source)
+        start = source.index("private android.widget.TextView row(")
+        end = source.index("formats.setAdapter(adapter);", start)
+        adapter = source[start:end]
+        for marker in ("pos == formats.getSelectedItemPosition()", "state_activated",
+                       "text.setActivated(selected)", "ColorDrawable(selectedFill)",
+                       "state_hovered", "state_focused", "state_pressed",
+                       'selected ? ", selected" : ""', "Boolean.valueOf(dropdown).equals(convert.getTag())"):
+            self.assertIn(marker, adapter)
+        self.assertNotIn("✓", adapter)
+        self.assertNotIn("setTypeface", adapter)
+        bind = adapter[adapter.index("public android.view.View getDropDownView"):]
+        self.assertNotIn("new android.graphics.drawable", bind)
+        self.assertIn("formats.getDropDownWidth() != right - left", source)
 
 if __name__ == "__main__":
     unittest.main()

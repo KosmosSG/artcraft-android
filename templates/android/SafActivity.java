@@ -495,43 +495,53 @@ public final class __CLASS__ extends NativeActivity {
 
         String[] labels = {"EffectCraft Project (.ecproj)", "EffectCraft XML Project (.ecprojx)"};
         android.widget.Spinner formats = new android.widget.Spinner(this, android.widget.Spinner.MODE_DROPDOWN);
+        final int selectedFill = dark ? 0xff304968 : 0xffdce9fb;
+        final int focusFill = dark ? 0xff3c5674 : 0xffc7dcf8;
+        final int pressedFill = dark ? 0xff48678d : 0xffb5d0f5;
         android.widget.ArrayAdapter<String> adapter = new android.widget.ArrayAdapter<String>(
                 this, android.R.layout.simple_spinner_item, labels) {
-            @Override public android.view.View getView(int pos, android.view.View convert, android.view.ViewGroup parent) {
-                android.widget.TextView text = (android.widget.TextView) super.getView(pos, convert, parent);
-                text.setText(labels[pos] + "  ▾");
+            // Inflate/style each row only when necessary; reuse its drawable and
+            // toggle activation instead of allocating four drawables on every bind.
+            private android.widget.TextView row(android.view.View convert, boolean dropdown) {
+                if (convert instanceof android.widget.TextView
+                        && Boolean.valueOf(dropdown).equals(convert.getTag())) {
+                    return (android.widget.TextView) convert;
+                }
+                android.widget.TextView text = new android.widget.TextView(getContext());
+                text.setTag(Boolean.valueOf(dropdown));
                 text.setTextColor(fg);
                 text.setTextSize(14);
+                text.setSingleLine(true);
+                text.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 text.setGravity(android.view.Gravity.CENTER_VERTICAL);
                 text.setPadding(ecDp(10), 0, ecDp(10), 0);
+                if (dropdown) {
+                    text.setMinHeight(ecDp(44));
+                    android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
+                    states.addState(new int[] {android.R.attr.state_pressed}, new android.graphics.drawable.ColorDrawable(pressedFill));
+                    states.addState(new int[] {android.R.attr.state_activated}, new android.graphics.drawable.ColorDrawable(selectedFill));
+                    states.addState(new int[] {android.R.attr.state_focused}, new android.graphics.drawable.ColorDrawable(focusFill));
+                    states.addState(new int[] {android.R.attr.state_hovered}, new android.graphics.drawable.ColorDrawable(focusFill));
+                    states.addState(new int[] {}, new android.graphics.drawable.ColorDrawable(panel));
+                    text.setBackground(states);
+                }
+                return text;
+            }
+            @Override public android.view.View getView(int pos, android.view.View convert, android.view.ViewGroup parent) {
+                android.widget.TextView text = row(convert, false);
+                String label = labels[pos] + "  ▾";
+                if (!label.contentEquals(text.getText())) text.setText(label);
                 return text;
             }
             @Override public android.view.View getDropDownView(int pos, android.view.View convert, android.view.ViewGroup parent) {
-                android.widget.TextView text = (android.widget.TextView) super.getDropDownView(pos, convert, parent);
-                text.setTextColor(fg);
-                text.setTextSize(14);
+                android.widget.TextView text = row(convert, true);
                 final boolean selected = pos == formats.getSelectedItemPosition();
-                // Explicitly paint the committed selection: an opaque uniform row
-                // otherwise hides the native spinner's checked-item indication.
-                final int selectedFill = dark ? 0xff304968 : 0xffdce9fb;
-                final int focusFill = dark ? 0xff3c5674 : 0xffc7dcf8;
-                final int pressedFill = dark ? 0xff48678d : 0xffb5d0f5;
-                android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
-                states.addState(new int[] {android.R.attr.state_pressed}, new android.graphics.drawable.ColorDrawable(pressedFill));
-                states.addState(new int[] {android.R.attr.state_focused}, new android.graphics.drawable.ColorDrawable(focusFill));
-                states.addState(new int[] {android.R.attr.state_hovered}, new android.graphics.drawable.ColorDrawable(focusFill));
-                states.addState(new int[] {}, new android.graphics.drawable.ColorDrawable(selected ? selectedFill : panel));
-                text.setBackground(states);
-                text.setText((selected ? "✓  " : "     ") + labels[pos]);
-                text.setTypeface(null, selected ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+                if (!labels[pos].contentEquals(text.getText())) text.setText(labels[pos]);
+                text.setActivated(selected);
                 text.setContentDescription(labels[pos] + (selected ? ", selected" : ""));
-                text.setMinHeight(ecDp(44));
-                text.setPadding(ecDp(10), 0, ecDp(10), 0);
-                text.setGravity(android.view.Gravity.CENTER_VERTICAL);
                 return text;
             }
         };
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         formats.setAdapter(adapter);
         formats.setSelection(".ecprojx".equals(extension) ? 1 : 0);
         formats.setBackground(ecSaveSurface(field, border, 5));
@@ -539,7 +549,8 @@ public final class __CLASS__ extends NativeActivity {
         formats.setDropDownWidth(-1);
         // Match the dropdown to the actual selector width after layout.
         formats.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
-            if (right > left) formats.setDropDownWidth(right - left);
+            if (right > left && formats.getDropDownWidth() != right - left)
+                formats.setDropDownWidth(right - left);
         });
         formats.setContentDescription("Project file format");
         body.addView(formats, new android.widget.LinearLayout.LayoutParams(-1, ecDp(40)));

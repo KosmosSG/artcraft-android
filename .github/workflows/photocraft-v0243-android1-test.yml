@@ -1,4 +1,4 @@
-name: PhotoCraft v0.24.3 Android.5 desktop experience ARM64 isolated TEST
+name: PhotoCraft v0.24.3 Android.6 desktop experience ARM64 isolated TEST
 on:
   push:
     branches:
@@ -326,9 +326,9 @@ jobs:
           p=Path("adapters/photocraft/Cargo.toml")
           s=p.read_text()
           for a,b,n in [
-              ('package = "com.artcraft.photocraft.candidate_v0242a5"','package = "com.artcraft.photocraft.candidate_v0243a5"',1),
-              ('label = "PhotoCraft 0.24.2 Android.5 Test"','label = "PhotoCraft 0.24.3 Android.5 Test"',2),
-              ('version = "0.24.2-android.5"','version = "0.24.3-android.5"',1),
+              ('package = "com.artcraft.photocraft.candidate_v0242a5"','package = "com.artcraft.photocraft.candidate_v0243a6"',1),
+              ('label = "PhotoCraft 0.24.2 Android.5 Test"','label = "PhotoCraft 0.24.3 Android.6 Test"',2),
+              ('version = "0.24.2-android.5"','version = "0.24.3-android.6"',1),
           ]:
               assert s.count(a)==n,(a,s.count(a))
               s=s.replace(a,b)
@@ -659,6 +659,163 @@ jobs:
             tools/photocraft_keyboard_repair/PcHardwareKeyGate.java \
             tools/photocraft_keyboard_repair/PcHardwareKeyGateTest.java
           java -cp "$RUNNER_TEMP/pc-desktop-key-test" PcHardwareKeyGateTest | tee preservation-report/android5-key-gate.txt
+      - name: Separate physical Escape from confirmed edge Back; compact bordered Save As
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path("adapters/photocraft/java/com/artcraft/photocraft/PhotoCraftActivity.java")
+          s=p.read_text()
+          def change(old,new):
+              global s
+              assert s.count(old)==1,(old[:120],s.count(old))
+              s=s.replace(old,new,1)
+          # A bare Back invocation carries no proof of touch input. On OEM
+          # keyboards Escape can arrive through precisely this system route.
+          # Only a completed predictive edge gesture may background the task.
+          change('    @Override public void onBackPressed() {\n        pcMoveTaskToBackground();\n    }', '''    private void pcRouteUnconfirmedBack() {
+                  artcraftHardwareKeys.offer("111,0,1");
+                  artcraftHardwareKeys.offer("111,0,0");
+              }
+              @Override public void onBackPressed() {
+                  pcRouteUnconfirmedBack();
+              }
+              private android.window.OnBackInvokedCallback pcCreateBackCallback() {
+                  if (Build.VERSION.SDK_INT >= 34) return pcCreateGestureBackCallback();
+                  return this::pcRouteUnconfirmedBack;
+              }
+              @android.annotation.TargetApi(34)
+              private android.window.OnBackAnimationCallback pcCreateGestureBackCallback() {
+                  return new android.window.OnBackAnimationCallback() {
+                      private boolean edgeStarted;
+                      private boolean edgeMoved;
+                      private float startX;
+                      private int edge;
+                      @Override public void onBackStarted(android.window.BackEvent e) {
+                          edge = e.getSwipeEdge();
+                          startX = e.getTouchX();
+                          int width = getWindow().getDecorView().getWidth();
+                          edgeStarted = width > 0 && Float.isFinite(startX)
+                              && ((edge == android.window.BackEvent.EDGE_LEFT && startX >= 0 && startX <= pcDp(64))
+                                  || (edge == android.window.BackEvent.EDGE_RIGHT && startX <= width && startX >= width - pcDp(64)));
+                          edgeMoved = false;
+                      }
+                      @Override public void onBackProgressed(android.window.BackEvent e) {
+                          float dx = e.getTouchX() - startX;
+                          if (edgeStarted && e.getSwipeEdge() == edge && e.getProgress() > 0.05f
+                              && (edge == android.window.BackEvent.EDGE_LEFT ? dx : -dx) >= pcDp(12)) {
+                              edgeMoved = true;
+                          }
+                      }
+                      @Override public void onBackCancelled() {
+                          edgeStarted = false;
+                          edgeMoved = false;
+                      }
+                      @Override public void onBackInvoked() {
+                          boolean confirmed = edgeStarted && edgeMoved;
+                          onBackCancelled();
+                          if (confirmed) pcMoveTaskToBackground();
+                          else pcRouteUnconfirmedBack();
+                      }
+                  };
+              }''')
+          change('pcSystemBackCallback = this::pcMoveTaskToBackground;', 'pcSystemBackCallback = pcCreateBackCallback();')
+          # Consume explicit Escape and all hardware/ambiguous legacy Back
+          # transitions without forwarding to Android's default Back action.
+          start=s.index('        if (event.getKeyCode() == KeyEvent.KEYCODE_BACK) {',s.index('    public boolean dispatchKeyEvent(KeyEvent event) {'))
+          end=s.index('\n        }',start)+len('\n        }')
+          old=s[start:end]
+          assert 'pcMoveTaskToBackground();' in old
+          change(old,'''        if (event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE
+                          || event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+                      int action = event.getAction();
+                      if ((action == KeyEvent.ACTION_DOWN || action == KeyEvent.ACTION_UP)
+                              && !event.isCanceled()
+                              && pcHardwareKeyGate.accept(KeyEvent.KEYCODE_ESCAPE, action,
+                                  event.getRepeatCount(), event.getEventTime(), event.getDownTime(), event.getDeviceId())) {
+                          int flags = (event.isAltPressed() ? 1 : 0)
+                                  | (event.isCtrlPressed() ? 2 : 0)
+                                  | (event.isShiftPressed() ? 4 : 0);
+                          artcraftHardwareKeys.offer("111," + flags + "," + (action == KeyEvent.ACTION_DOWN ? "1" : "0"));
+                          if (action == KeyEvent.ACTION_DOWN) Log.i(TAG, "PhotoCraft keyboard Escape routed");
+                      }
+                      return true;
+                  }''')
+          # Apply the same safety policy to OEM keyboard shortcut delivery.
+          change('    public boolean dispatchKeyShortcutEvent(KeyEvent event) {',
+              '''    public boolean dispatchKeyShortcutEvent(KeyEvent event) {
+                      if (event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE || event.getKeyCode() == KeyEvent.KEYCODE_BACK)
+                          return dispatchKeyEvent(event);''')
+          assert s.count('pcMoveTaskToBackground();') == 1
+          assert 'if (confirmed) pcMoveTaskToBackground();' in s
+          # Scope dialog sizing and action styling to Save As only.
+          a=s.index('    private void showSaveFormatPicker(long id, String suggestedName) {')
+          b=s.index('    private int pcDp(float value)',a)
+          d=s[a:b]
+          def compact(old,new):
+              global d
+              assert d.count(old)==1,(old,d.count(old))
+              d=d.replace(old,new,1)
+          compact('pcDp(560)','pcDp(448)')
+          compact('content.setPadding(pcDp(20), pcDp(12), pcDp(20), pcDp(8));',
+                  'content.setPadding(pcDp(16), pcDp(10), pcDp(16), pcDp(6));')
+          compact('title.setTextSize(22);','title.setTextSize(20);')
+          compact('pcDp(38)));','pcDp(30)));')
+          compact('pcDp(46)));','pcDp(40)));')
+          compact('pcDp(44)));','pcDp(38)));')
+          compact('labelParams.topMargin = pcDp(18);','labelParams.topMargin = pcDp(12);')
+          compact('previewParams.topMargin = pcDp(12);','previewParams.topMargin = pcDp(8);')
+          compact('dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(Color.rgb(210, 210, 210));',
+                  '''android.widget.Button cancel = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
+                          pcStyleSaveAction(cancel, false);
+                          pcStyleSaveAction(dialog.getButton(AlertDialog.BUTTON_POSITIVE), true);''')
+          # Recognize ESC and ambiguous keyboard Back inside this native dialog.
+          compact('if (key != KeyEvent.KEYCODE_ESCAPE) return false;',
+                  'if (key != KeyEvent.KEYCODE_ESCAPE && key != KeyEvent.KEYCODE_BACK) return false;')
+          # Constrain long names and retain a scrollable form on smaller windows.
+          compact('preview.setTextSize(13);','preview.setTextSize(12);\n                  preview.setMaxLines(2);\n                  preview.setEllipsize(android.text.TextUtils.TruncateAt.END);')
+          helper='''    private void pcStyleSaveAction(android.widget.Button button, boolean primary) {
+                  int border = primary ? Color.rgb(80, 149, 244) : Color.rgb(101, 101, 101);
+                  int normal = primary ? Color.rgb(35, 62, 95) : Color.rgb(43, 43, 43);
+                  android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
+                  states.addState(new int[]{-android.R.attr.state_enabled},
+                          pcRounded(Color.rgb(39, 39, 39), Color.rgb(62, 62, 62), 6));
+                  states.addState(new int[]{android.R.attr.state_pressed},
+                          pcRounded(primary ? Color.rgb(54, 91, 137) : Color.rgb(69, 69, 69), border, 6));
+                  states.addState(new int[]{android.R.attr.state_focused},
+                          pcRounded(normal, Color.rgb(170, 202, 255), 6));
+                  states.addState(new int[]{}, pcRounded(normal, border, 6));
+                  button.setBackgroundTintList(null);
+                  button.setBackground(states);
+                  button.setTextColor(new android.content.res.ColorStateList(
+                          new int[][]{new int[]{-android.R.attr.state_enabled}, new int[]{}},
+                          new int[]{Color.rgb(125, 125, 125), Color.rgb(235, 235, 235)}));
+                  button.setAllCaps(false);
+                  button.setTextSize(13);
+                  button.setMinHeight(pcDp(44));
+                  button.setMinimumHeight(pcDp(44));
+                  button.setPadding(pcDp(12), pcDp(4), pcDp(12), pcDp(4));
+                  android.view.ViewGroup.LayoutParams lp = button.getLayoutParams();
+                  if (lp instanceof android.view.ViewGroup.MarginLayoutParams) {
+                      android.view.ViewGroup.MarginLayoutParams margins = (android.view.ViewGroup.MarginLayoutParams) lp;
+                      margins.setMarginStart(pcDp(6));
+                      margins.setMarginEnd(pcDp(2));
+                      button.setLayoutParams(margins);
+                  }
+              }
+          '''
+          s=s[:a]+d+helper+s[b:]
+          assert 'pcDp(448)' in d and 'pcStyleSaveAction(cancel, false)' in d
+          assert 'pcStyleSaveAction(dialog.getButton(AlertDialog.BUTTON_POSITIVE), true)' in d
+          assert 'filename.setText(pcSaveNameStem(suggestedName));' in d
+          assert 'launchSaveDocument(id, withExtension(entered, ext), ext);' in d
+          p.write_text(s)
+          Path("preservation-report/android6-escape-dialog.txt").write_text(
+              "Source checks: explicit and ambiguous Back consumed; only confirmed API34+ predictive edge gesture backgrounds; legacy Back safely stays in editor; Save As width 448dp vs 560dp; two bordered actions; filename and native picker retained. Device verification pending.\n")
+          print("PASS: gesture-confirmed Back, Escape containment and compact bordered Save As staged")
+          PY
       - name: Install Android toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -687,7 +844,7 @@ jobs:
           assert s.count(old)==1,"Unexpected ndk-build2 1.5.0 serializer"
           new=old+'''
                   // PhotoCraft test candidate only; preserve generated content.
-                  if self.package == "com.artcraft.photocraft.candidate_v0243a5" {
+                  if self.package == "com.artcraft.photocraft.candidate_v0243a6" {
                       assert!(buf.matches("<application").count() == 1);
                       assert!(!buf.contains("android:enableOnBackInvokedCallback="));
                       let filter = r#"<intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="content"/><data android:scheme="file"/><data android:mimeType="image/*"/><data android:mimeType="application/x-photocraft"/><data android:mimeType="application/vnd.adobe.photoshop"/><data android:mimeType="application/octet-stream"/><data android:mimeType="application/pdf"/></intent-filter>"#;
@@ -707,13 +864,13 @@ jobs:
           PY
           cargo install --path "$RUNNER_TEMP/pc-apk2/cargo-apk2" --offline --force
           cargo apk2 --version
-      - name: Compile Android.5 with preserved Android.5 features (TEST ONLY)
+      - name: Compile Android.6 with preserved Android.5 features (TEST ONLY)
         shell: bash
         run: |
           set -euo pipefail
           export ARTCRAFT_TARGET_SDK=35 ARTCRAFT_BUILD_TOOLS_VERSION=35.0.0
           export CARGO_BUILD_JOBS=2 CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_STRIP=symbols
-          export PHOTOCRAFT_OVERRIDE_VERSION=0.24.3-android.5
+          export PHOTOCRAFT_OVERRIDE_VERSION=0.24.3-android.6
           mkdir -p keys
           test ! -e keys/artcraft-builder.jks
           python3 - <<'PY' > keys/.keystore-password
@@ -729,12 +886,12 @@ jobs:
           bash build.sh -photocraft
           test -s output/photocraft-0.24.3.apk
           mkdir -p verified
-          cp output/photocraft-0.24.3.apk verified/PhotoCraft-v0.24.3-android.5-ARM64-TEMP-SIGNED.apk
+          cp output/photocraft-0.24.3.apk verified/PhotoCraft-v0.24.3-android.6-ARM64-TEMP-SIGNED.apk
       - name: Verify test APK package, version, ABI and disposable signature
         shell: bash
         run: |
           set -euo pipefail
-          APK=verified/PhotoCraft-v0.24.3-android.5-ARM64-TEMP-SIGNED.apk
+          APK=verified/PhotoCraft-v0.24.3-android.6-ARM64-TEMP-SIGNED.apk
           AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
           APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           "$AAPT" dump badging "$APK" | tee verified/package.txt
@@ -745,12 +902,12 @@ jobs:
           import sys,zipfile
           with zipfile.ZipFile(sys.argv[1]) as z:
               dex=b"".join(z.read(n) for n in z.namelist() if n.startswith("classes") and n.endswith(".dex"))
-              for marker in (b"pcMoveTaskToBackground", b"moveTaskToBack", b"registerOnBackInvokedCallback", b"PhotoCraft system Back: task backgrounded=", b"PhotoCraft keyboard Escape routed", b"artcraftHardwareKeys", b"Save As", b"File format", b"File name", b"Choose location", b"File to save: ", b"pcSaveNameStem", b"pcOpenExternalUrl", b"Photoshop Large Document PSB"):
+              for marker in (b"pcMoveTaskToBackground", b"pcCreateGestureBackCallback", b"pcRouteUnconfirmedBack", b"pcStyleSaveAction", b"moveTaskToBack", b"registerOnBackInvokedCallback", b"PhotoCraft system Back: task backgrounded=", b"PhotoCraft keyboard Escape routed", b"artcraftHardwareKeys", b"Save As", b"File format", b"File name", b"Choose location", b"File to save: ", b"pcSaveNameStem", b"pcOpenExternalUrl", b"Photoshop Large Document PSB"):
                   assert marker in dex,marker
           print("PASS: packaged Back handling, Save As formats and native browser bridge verified")
           PY
-          grep -Fq "name='com.artcraft.photocraft.candidate_v0243a5'" verified/package.txt
-          grep -Fq "versionName='0.24.3-android.5'" verified/package.txt
+          grep -Fq "name='com.artcraft.photocraft.candidate_v0243a6'" verified/package.txt
+          grep -Fq "versionName='0.24.3-android.6'" verified/package.txt
           grep -Fq 'android.intent.action.VIEW' verified/manifest.txt
           grep -Fq 'application/x-photocraft' verified/manifest.txt
           grep -Fq 'application/vnd.adobe.photoshop' verified/manifest.txt
@@ -774,7 +931,7 @@ jobs:
           python3 - <<'PY'
           import json
           from pathlib import Path
-          apk=Path("verified/PhotoCraft-v0.24.3-android.5-ARM64-TEMP-SIGNED.apk")
+          apk=Path("verified/PhotoCraft-v0.24.3-android.6-ARM64-TEMP-SIGNED.apk")
           review=Path("preservation-report/v0243-code-review-diff-check.txt")
           rules={
             "Code review":{"status":"reviewed_with_limits","detail":"Overlay whitespace check; semantic review and runtime verification not complete","diff_check":review.read_text()[:8000]},
@@ -794,7 +951,7 @@ jobs:
       - name: Upload verified test APK (not production or device verified)
         uses: actions/upload-artifact@v4
         with:
-          name: PhotoCraft-v0.24.3-android.5-ARM64-TEMP-SIGNED
+          name: PhotoCraft-v0.24.3-android.6-ARM64-TEMP-SIGNED
           path: verified/
           if-no-files-found: error
           retention-days: 14

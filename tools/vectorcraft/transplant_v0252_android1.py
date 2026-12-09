@@ -654,12 +654,13 @@ def save_format_selector(root):
                         break;
                     }
                 }
-                // Compact CADCraft-inspired Save As, with Vc terracotta accent.
+                // Compact CADCraft-inspired Save As, with approved Vc orange and maroon branding.
                 final int panel = Color.rgb(32, 32, 32);
                 final int field = Color.rgb(42, 42, 42);
                 final int border = Color.rgb(78, 78, 78);
                 final int text = Color.rgb(240, 240, 240);
-                final int accent = Color.rgb(199, 75, 55);
+                final int accent = Color.rgb(255, 159, 0); // #FF9F00, approved Vc logo
+                final int accentText = Color.rgb(45, 0, 0); // #2D0000, approved Vc maroon
                 android.app.Dialog dialog = new android.app.Dialog(this);
                 dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
                 android.widget.LinearLayout content = new android.widget.LinearLayout(this);
@@ -710,7 +711,7 @@ def save_format_selector(root):
                 row.topMargin = vcDp(19);
                 content.addView(actions, row);
                 android.widget.Button cancel = vcSaveButton("Cancel", field, border, text);
-                android.widget.Button choose = vcSaveButton("Choose location", accent, accent, Color.WHITE);
+                android.widget.Button choose = vcSaveButton("Choose location", accent, accent, accentText);
                 actions.addView(cancel, new android.widget.LinearLayout.LayoutParams(-2, vcDp(44)));
                 android.widget.LinearLayout.LayoutParams primary = new android.widget.LinearLayout.LayoutParams(-2, vcDp(44));
                 primary.leftMargin = vcDp(10);

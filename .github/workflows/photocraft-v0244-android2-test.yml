@@ -1,4 +1,4 @@
-name: PhotoCraft v0.24.4 Android.2 Build 1 appearance links and stylus Adjust repair ARM64 TEST
+name: PhotoCraft v0.24.4 Android.2 Build 2 appearance links and stylus Adjust repair ARM64 TEST
 on:
   push:
     branches:
@@ -1245,8 +1245,32 @@ jobs:
           # app.theme parameter contract as the official Appearance menu.
           theme_names=["pro","pro_medium","studio","solarized_dark","adwaita_dark","breeze_dark","soft_dark","pro_light_gray","pro_light","studio_light","classic","adwaita","breeze_light","soft_light"]
           theme_source=(u/"theme.rs").read_text()
-          for name in theme_names:
-              assert f"fn {name}(" in theme_source,name
+          # The pinned upstream declares these public constructors through
+          # palette_themes!, not individual handwritten fn declarations.
+          macro=re.search(r"(?s)macro_rules!\s+palette_themes\s*\{(.*?)\n\}",theme_source)
+          assert macro and 'pub fn $name() -> Self' in macro.group(1) and 'Self::from(Palette::$variant)' in macro.group(1),"upstream palette constructor macro changed"
+          table=re.search(r"(?s)palette_themes!\s*\{(.*?)\}",theme_source)
+          assert table,"missing upstream palette constructor invocation"
+          constructors=dict(re.findall(r"(\w+)\s*=>\s*(\w+)",table.group(1)))
+          pairs=dict((variant,(tid,dark)) for variant,tid,dark in re.findall(r'Palette::(\w+)\s*=>\s*\("([^"]+)",\s*(true|false)\)',theme_source))
+          expected=[
+              ("craft.pro","true"),("craft.artcraft","true"),("craft.studio","true"),
+              ("craft.solarized-dark","true"),("craft.adwaita","true"),("craft.breeze","true"),("craft.soft","true"),
+              ("craft.pro-light-gray","false"),("craft.pro","false"),("craft.studio","false"),
+              ("craft.classic","false"),("craft.adwaita","false"),("craft.breeze","false"),("craft.soft","false"),
+          ]
+          assert set(constructors)==set(theme_names),constructors
+          assert [pairs[constructors[name]] for name in theme_names]==expected,"theme id/mode mapping mismatch"
+          brand=(u/"panels/brand.rs").read_text()
+          for code,name in enumerate(theme_names,20):
+              assert re.search(r'theme_action\(ui,\s*"[^"]+",\s*crate::theme::AppTheme::'+name+r'\(\),\s*'+str(code)+r'\);',brand),(code,name)
+          assert 'action(ui, "Sync with System", 16);' in brand
+          assert 'action(ui, "Next Appearance Mode", 13);' in brand
+          invoke=(u/"menus/invoke.rs").read_text()
+          assert 'THEME_COMMAND => Some(theme_command(app, ctx, params))' in invoke
+          assert 'ThemeChoice::from_command' in invoke and 'app.pick_theme(ctx, &id, dark)' in invoke
+          assert 'prefs_ui::sync_appearance(app, ctx)' in invoke
+          print("PASS: all 14 macro-generated constructors, real palette IDs/modes, Pc action codes and upstream preference-backed theme dispatcher")
           start="            20..=33 => {"
           end="            13..=16 => {"
           pattern=r"(?ms)^            20\.\.=33 => \{\n.*?^            \}\n"
@@ -1555,7 +1579,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: PhotoCraft-v0244-android2-build1-evidence
+          name: PhotoCraft-v0244-android2-build2-evidence
           path: |
             preservation-report/
             logs/photocraft*.log

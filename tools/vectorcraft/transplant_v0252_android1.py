@@ -153,10 +153,15 @@ def ui(root, baseline):
     p.write_text(s+'\n#[cfg(target_os = "android")]\nfn android_updates_tab(ui: &mut egui::Ui) {\n'+body+'\n}\n')
     p=src/"unsaved.rs"
     s=p.read_text()
-    s=once(s,"h.open(UnsavedChangesDialog::new(scope, name).remaining(remaining));",'''let dialog = UnsavedChangesDialog::new(scope, name).remaining(remaining);
+    hosted = "h.open(HostedUnsavedChangesDialog::new(UnsavedChangesDialog::new(scope, name).remaining(remaining)));" in s
+    if not hosted:
+        s=once(s,"h.open(UnsavedChangesDialog::new(scope, name).remaining(remaining));",'''let dialog = UnsavedChangesDialog::new(scope, name).remaining(remaining);
         #[cfg(target_os = "android")]
         let dialog = dialog.document_wording(true);
         h.open(dialog);''')
+    else:
+        assert "use craft::ui::dialog::{HostedUnsavedChangesDialog, UnsavedChangesDialog};" in s
+    base_len = len(s)
     s+='''
 
 #[cfg(target_os = "android")]
@@ -191,6 +196,8 @@ impl VectorcraftApp {
     }
 }
 '''
+    if hosted:
+        s = s[:base_len] + s[base_len:].replace("::<UnsavedChangesDialog>", "::<HostedUnsavedChangesDialog>")
     p.write_text(s)
     # Preserve the selected imported-text fallback without dropping new missing-font questions.
     p=root/"source/vectorcraft/crates/tools/src/text.rs"
@@ -411,6 +418,8 @@ def device_regressions(root):
                     }
                 } else { match answer {''')
     src = once(src, '                };\n                (answer, reply)', '                } };\n                (answer, reply)')
+    if "document_wording: bool" not in src:
+        src = once(src, 'cfg!(target_os = "android") && self.document_wording && self.scope != CloseScope::Revert', 'cfg!(target_os = "android") && self.scope != CloseScope::Revert')
     dcs.write_text(src)
 
     host = root / "adapters/vectorcraft/src/lib.rs"
@@ -525,19 +534,19 @@ fn vc_menu_touch(ctx: &egui::Context, raw: &mut egui::RawInput) {
     anchor = "    let full = ui.available_rect_before_wrap();\n    if crate::menus::home_showing(app) {"
     replacement = """    let full = ui.available_rect_before_wrap();
     #[cfg(target_os = "android")]
-    ui.ctx().data_mut(|d| {
+    {
         let key = egui::Id::new("vc-android-home-rect").with(ui.ctx().viewport_id());
-        if crate::menus::home_showing(app) {
-            d.insert_temp(key, full);
-        } else {
-            d.remove::<egui::Rect>(key);
-        }
-    });
+        let showing = crate::menus::home_showing(app);
+        ui.ctx().data_mut(|d| {
+            d.insert_temp(key, showing.then_some(full));
+        });
+    }
     if crate::menus::home_showing(app) {"""
     canvas.write_text(once(source, anchor, replacement))
 
     src = host.read_text()
-    src = once(src, '    let mut owned = contact.is_some();', """    let home = ctx.data(|d| d.get_temp::<egui::Rect>(Id::new("vc-android-home-rect").with(ctx.viewport_id())));
+    src = once(src, '    let mut owned = contact.is_some();', """    let home_key = Id::new("vc-android-home-rect").with(ctx.viewport_id());
+    let home = ctx.data(|d| d.get_temp::<Option<egui::Rect>>(home_key).flatten());
     let menu_open = craft::menu::bar::is_open(ctx) || egui::Popup::is_any_open(ctx);
     let modal = overlay::any_open(ctx, overlay::OpenFilter::Modal)
         || overlay::modal_elsewhere(ctx, ctx.viewport_id());
@@ -868,6 +877,7 @@ def file_manager_associations(root):
         views = [f for f in tree.findall(".//intent-filter")
                  if f.find("action").get(ns + "name") == "android.intent.action.VIEW"]
         assert views
+        assert tree.find(".//activity").get(ns + "enableOnBackInvokedCallback") == "true"
         for view in views:
             assert view.find("category").get(ns + "name") == "android.intent.category.DEFAULT"
             for data in view.findall("data"):

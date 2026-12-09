@@ -1347,8 +1347,10 @@ jobs:
           edit(p,'        let suggested = self.suggested_name(ext);\n        #[cfg(target_os = "android")]',
               '''        let suggested = name.map(|n| format!("{n}.{ext}")).unwrap_or_else(|| self.suggested_name(ext));
                   #[cfg(target_os = "android")]''')
-          edit(p,'                        return self.android_save_copy_bytes(&filename, Ok(bytes));',
-              '''                        return self.android_save_copy_bytes(if name_override_placeholder { &suggested } else { &filename }, Ok(bytes));'''.replace('name_override_placeholder','explicit_name'))
+          # The protected Android.3 overlay generates this line at a different
+          # indentation level. Match the exact Rust statement, not its spaces.
+          edit(p,'return self.android_save_copy_bytes(&filename, Ok(bytes));',
+              'return self.android_save_copy_bytes(if explicit_name { &suggested } else { &filename }, Ok(bytes));')
           edit(p,'        let suggested = name.map(|n| format!("{n}.{ext}")).unwrap_or_else(|| self.suggested_name(ext));',
               '''        #[cfg(target_os = "android")]
                   let explicit_name = name.is_some();
@@ -1454,7 +1456,14 @@ jobs:
           # checked by the repeated Ctrl+Shift+S regression.
           assert 'Save as type' in (ui/'android_save_as.rs').read_text()
           assert 'self.android_pending_copy == Some(id)' in (ui/'lib.rs').read_text()
-          assert 'self.android_save_copy_bytes' in p.read_text()
+          files=p.read_text()
+          assert files.count('return self.android_save_copy_bytes(if explicit_name { &suggested } else { &filename }, Ok(bytes));')==1
+          assert files.count('let explicit_name = name.is_some();')==1
+          assert 'return self.android_save_copy_bytes(&suggested, bytes);' in files
+          assert 'pub(crate) fn export_as_named(' in files
+          assert 'self.export_as_named(fmt, extra, None)' in files
+          assert 'if !all && self.services.android_save_close.is_some()' in files
+          assert 'self.android_pending_copy = Some(id);' in files
           print('PASS: GridCraft-style Save As modal, filename and extension validation, retained format/export/native picker routes')
           
           PY

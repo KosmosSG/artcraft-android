@@ -24,3 +24,7 @@ ESC still backgrounds the app on device after native interception. Replace uncon
 ## Build 5 workflow repair
 
 Run 48105971850 failed before creating jobs. The Build 4 workflow title contained an unquoted colon followed by a space, invalid in a YAML plain scalar. Quote the entire workflow name. Retain the exact gesture-confirmed Back staging code, source checks, reviewed dependency lock and lightweight ten-rule reporting. Reserve versionCode 16800024 and distinct Build5 artifact. No permanent signing or public release.
+
+## Build 6: owner-tested Build 5 follow-up
+
+Preserve the tested gesture-confirmed Back policy and all previous overlays. Save As receives a compact 360-point responsive modal, dim backdrop, 22-point title, full-width dropdown, readable format labels and native theme accent. Existing native Save As backend, provider acknowledgement and IDML-loss guard unchanged. Capture common desktop physical Ctrl chords through both Java and NativeActivity; inject egui key events into the official upstream configurable keymap, preserving text-field/modal policy, existing clipboard and tool input paths. Native key policy unit tests added. No change to production or permanent signing. Actual device keyboard, light/dark visual and focus tests remain necessary. VersionCode 16800025, distinct Build6 artifact.

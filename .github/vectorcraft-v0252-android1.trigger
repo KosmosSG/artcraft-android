@@ -14,3 +14,5 @@
 2026-12-09 Build 24: explicit v0.25.3 tooling trace port preserving sampled/deferred previews, upstream static anchor review, full transplant diagnostic log and staged Home/edge Back/Save As assertions. Approved Vc #FF9F00 orange and #2D0000 maroon supersede terracotta. Retain Build 22 low-memory settings and test-only signing.
 
 2026-12-09 Build 25: correct Craft umbrella workspace-member binding; all 43 pinned package manifests independently verified; emit binding evidence. Retain Build 24 source ports, Home scrolling, edge Back, CADCraft-style Save As and approved orange/maroon, low-memory ARM64 test-only workflow and lightweight Golden Rules.
+
+2026-12-09 Build 26: full reconstructed source validation run 48246109669 succeeded; 43/43 dependency paths verified, Java/Rust syntax and 10 native/SAF unit tests passed. Focus callback migration fixed. Preserve Home scrolling, edge Back, CADCraft-style Save As, Vc orange/maroon, resource optimisation and lightweight Golden Rules. Isolated ARM64 test APK only.

@@ -432,79 +432,145 @@ public final class __CLASS__ extends NativeActivity {
         enqueueCancel(id, "save");
     }
 
-    // Native themed, keyboard-accessible project format sheet. The second step
-    // remains ACTION_CREATE_DOCUMENT, so provider grants and MIME checks are unchanged.
+    // Compact desktop-inspired dialog. Android's native provider picker is step two.
+    private android.graphics.drawable.GradientDrawable ecSaveSurface(int fill, int stroke, int radius) {
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(fill);
+        bg.setCornerRadius(ecDp(radius));
+        bg.setStroke(ecDp(1), stroke);
+        return bg;
+    }
+
     private void ecShowProjectSaveDialog(long id, String name) {
         final String extension = ecProjectExtension(name);
-        String stem = name.substring(0, name.length() - extension.length());
-        if (stem.isEmpty()) stem = "Untitled";
-
+        String stem = name.substring(0, name.length() - extension.length()).trim();
+        if (stem.isEmpty()) stem = "Untitled Project";
+        boolean dark = (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+            == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        final int panel = dark ? 0xff202020 : 0xfffafafa;
+        final int field = dark ? 0xff2b2b2b : 0xffeeeeee;
+        final int border = dark ? 0xff414141 : 0xffc9c9c9;
+        final int fg = dark ? 0xffe5e5e5 : 0xff222222;
+        final int accent = dark ? 0xff345d9d : 0xff2456a4;
+        android.app.Dialog dialog = new android.app.Dialog(this);
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         android.widget.LinearLayout body = new android.widget.LinearLayout(this);
         body.setOrientation(android.widget.LinearLayout.VERTICAL);
-        body.setPadding(ecDp(24), ecDp(8), ecDp(24), ecDp(12));
+        body.setPadding(ecDp(22), ecDp(18), ecDp(22), ecDp(16));
+        body.setBackground(ecSaveSurface(panel, border, 10));
+        body.setFocusableInTouchMode(true);
 
-        android.widget.TextView intro = new android.widget.TextView(this);
-        intro.setText("Save an editable project, then choose where to store it.");
-        intro.setTextSize(14);
-        body.addView(intro);
+        android.widget.TextView title = new android.widget.TextView(this);
+        title.setText("Save As");
+        title.setTextColor(fg);
+        title.setTextSize(22);
+        body.addView(title);
 
         android.widget.TextView fileLabel = new android.widget.TextView(this);
-        fileLabel.setText("FILE NAME");
-        fileLabel.setTextSize(12);
-        fileLabel.setTypeface(null, android.graphics.Typeface.BOLD);
-        fileLabel.setPadding(0, ecDp(20), 0, ecDp(4));
+        fileLabel.setText("File name");
+        fileLabel.setTextColor(fg);
+        fileLabel.setTextSize(13);
+        fileLabel.setPadding(0, ecDp(16), 0, ecDp(5));
         body.addView(fileLabel);
-
         android.widget.EditText filename = new android.widget.EditText(this);
         filename.setSingleLine(true);
         filename.setText(stem);
+        filename.setHint("Untitled Project");
+        filename.setTextColor(fg);
+        filename.setHintTextColor(dark ? 0xffaaaaaa : 0xff777777);
+        filename.setTextSize(14);
+        filename.setBackground(ecSaveSurface(field, border, 5));
+        filename.setPadding(ecDp(10), 0, ecDp(10), 0);
         filename.setSelectAllOnFocus(true);
         filename.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
         filename.setContentDescription("Project file name");
-        body.addView(filename);
+        body.addView(filename, new android.widget.LinearLayout.LayoutParams(-1, ecDp(40)));
 
         android.widget.TextView formatLabel = new android.widget.TextView(this);
-        formatLabel.setText("FILE FORMAT");
-        formatLabel.setTextSize(12);
-        formatLabel.setTypeface(null, android.graphics.Typeface.BOLD);
-        formatLabel.setPadding(0, ecDp(20), 0, ecDp(6));
+        formatLabel.setText("File format");
+        formatLabel.setTextColor(fg);
+        formatLabel.setTextSize(13);
+        formatLabel.setPadding(0, ecDp(14), 0, ecDp(5));
         body.addView(formatLabel);
 
-        android.widget.RadioGroup formats = new android.widget.RadioGroup(this);
-        formats.setOrientation(android.widget.RadioGroup.VERTICAL);
-        android.widget.RadioButton nativeFormat = new android.widget.RadioButton(this);
-        nativeFormat.setId(android.view.View.generateViewId());
-        nativeFormat.setText("EffectCraft Project  (.ecproj)\nNative editable project");
-        nativeFormat.setTextSize(15);
-        nativeFormat.setMinHeight(ecDp(62));
-        nativeFormat.setPadding(ecDp(8), ecDp(6), ecDp(8), ecDp(6));
-        android.widget.RadioButton xmlFormat = new android.widget.RadioButton(this);
-        xmlFormat.setId(android.view.View.generateViewId());
-        xmlFormat.setText("EffectCraft XML Project  (.ecprojx)\nEditable XML project");
-        xmlFormat.setTextSize(15);
-        xmlFormat.setMinHeight(ecDp(62));
-        xmlFormat.setPadding(ecDp(8), ecDp(6), ecDp(8), ecDp(6));
-        formats.addView(nativeFormat);
-        formats.addView(xmlFormat);
-        formats.check(".ecprojx".equals(extension) ? xmlFormat.getId() : nativeFormat.getId());
-        body.addView(formats);
+        String[] labels = {"EffectCraft Project (.ecproj)", "EffectCraft XML Project (.ecprojx)"};
+        android.widget.Spinner formats = new android.widget.Spinner(this, android.widget.Spinner.MODE_DROPDOWN);
+        android.widget.ArrayAdapter<String> adapter = new android.widget.ArrayAdapter<String>(
+                this, android.R.layout.simple_spinner_item, labels) {
+            @Override public android.view.View getView(int pos, android.view.View convert, android.view.ViewGroup parent) {
+                android.widget.TextView text = (android.widget.TextView) super.getView(pos, convert, parent);
+                text.setText(labels[pos] + "  ▾");
+                text.setTextColor(fg);
+                text.setTextSize(14);
+                text.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                text.setPadding(ecDp(10), 0, ecDp(10), 0);
+                return text;
+            }
+            @Override public android.view.View getDropDownView(int pos, android.view.View convert, android.view.ViewGroup parent) {
+                android.widget.TextView text = (android.widget.TextView) super.getDropDownView(pos, convert, parent);
+                text.setTextColor(fg);
+                text.setTextSize(14);
+                text.setBackgroundColor(panel);
+                text.setMinHeight(ecDp(44));
+                text.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                return text;
+            }
+        };
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        formats.setAdapter(adapter);
+        formats.setSelection(".ecprojx".equals(extension) ? 1 : 0);
+        formats.setBackground(ecSaveSurface(field, border, 5));
+        formats.setPopupBackgroundDrawable(ecSaveSurface(panel, border, 5));
+        formats.setDropDownWidth(-1);
+        formats.setContentDescription("Project file format");
+        body.addView(formats, new android.widget.LinearLayout.LayoutParams(-1, ecDp(40)));
 
-        android.widget.TextView hint = new android.widget.TextView(this);
-        hint.setText("Both formats retain the editable project. Choose a destination in Android Files.");
-        hint.setTextSize(12);
-        hint.setPadding(0, ecDp(12), 0, 0);
-        body.addView(hint);
+        android.widget.LinearLayout footer = new android.widget.LinearLayout(this);
+        footer.setGravity(android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL);
+        footer.setPadding(0, ecDp(18), 0, 0);
+        android.widget.Button cancel = new android.widget.Button(this);
+        cancel.setText("Cancel");
+        cancel.setAllCaps(false);
+        cancel.setTextColor(fg);
+        cancel.setBackground(ecSaveSurface(field, border, 5));
+        android.widget.Button choose = new android.widget.Button(this);
+        choose.setText("Choose location");
+        choose.setAllCaps(false);
+        choose.setTextColor(android.graphics.Color.WHITE);
+        choose.setBackground(ecSaveSurface(accent, accent, 5));
+        choose.setPadding(ecDp(16), 0, ecDp(16), 0);
+        footer.addView(cancel, new android.widget.LinearLayout.LayoutParams(ecDp(88), ecDp(40)));
+        android.widget.LinearLayout.LayoutParams action = new android.widget.LinearLayout.LayoutParams(-2, ecDp(40));
+        action.leftMargin = ecDp(10);
+        footer.addView(choose, action);
+        body.addView(footer);
+
         android.widget.ScrollView scroll = new android.widget.ScrollView(this);
         scroll.setFillViewport(true);
         scroll.addView(body);
-
-        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
-            .setTitle("Save As")
-            .setView(scroll)
-            .setNegativeButton("Cancel", (d, w) -> ecCancelSave(id))
-            .setPositiveButton("Choose location", null)
-            .setOnCancelListener(d -> ecCancelSave(id))
-            .create();
+        dialog.setContentView(scroll);
+        dialog.setOnCancelListener(d -> ecCancelSave(id));
+        dialog.setCanceledOnTouchOutside(false);
+        cancel.setOnClickListener(v -> dialog.cancel());
+        choose.setOnClickListener(v -> {
+            String raw = filename.getText().toString().trim();
+            String suffix = ecProjectExtension(raw);
+            if (!suffix.isEmpty()) raw = raw.substring(0, raw.length() - suffix.length()).trim();
+            if (raw.isEmpty() || raw.equals(".") || raw.equals("..") || !safeName(raw).equals(raw)) {
+                filename.setError("Enter a valid project file name");
+                return;
+            }
+            String selected = formats.getSelectedItemPosition() == 1 ? ".ecprojx" : ".ecproj";
+            dialog.dismiss();
+            startSaveDocument(id, raw + selected);
+        });
+        filename.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
+                choose.performClick();
+                return true;
+            }
+            return false;
+        });
         dialog.setOnKeyListener((d, key, event) -> {
             if (key == KeyEvent.KEYCODE_ESCAPE) {
                 if (event.getAction() == KeyEvent.ACTION_UP) dialog.cancel();
@@ -514,22 +580,13 @@ public final class __CLASS__ extends NativeActivity {
         });
         dialog.setOnShowListener(d -> {
             if (dialog.getWindow() != null) {
-                dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
-                int width = Math.min(ecDp(540), getResources().getDisplayMetrics().widthPixels - ecDp(32));
+                dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
+                dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+                    | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+                int width = Math.min(ecDp(400), getResources().getDisplayMetrics().widthPixels - ecDp(32));
                 dialog.getWindow().setLayout(width, android.view.WindowManager.LayoutParams.WRAP_CONTENT);
             }
-            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-                String raw = filename.getText().toString().trim();
-                String suffix = ecProjectExtension(raw);
-                if (!suffix.isEmpty()) raw = raw.substring(0, raw.length() - suffix.length()).trim();
-                if (raw.isEmpty() || raw.equals(".") || raw.equals("..") || !safeName(raw).equals(raw)) {
-                    filename.setError("Enter a valid project file name");
-                    return;
-                }
-                String selected = formats.getCheckedRadioButtonId() == xmlFormat.getId() ? ".ecprojx" : ".ecproj";
-                dialog.dismiss();
-                startSaveDocument(id, raw + selected);
-            });
+            body.requestFocus();
         });
         dialog.show();
     }

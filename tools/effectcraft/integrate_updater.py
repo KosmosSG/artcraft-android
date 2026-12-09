@@ -69,11 +69,15 @@ j = once(j, matched[0], matched[0] + '''
             if (event.getAction() == android.view.KeyEvent.ACTION_UP) ecCtrlKeys.remove(code);
             return true;
         }
-        int action = code == android.view.KeyEvent.KEYCODE_W && !event.isShiftPressed() ? 1 :
-                     code == android.view.KeyEvent.KEYCODE_Q && !event.isShiftPressed() ? 2 :
-                     code == android.view.KeyEvent.KEYCODE_S && event.isShiftPressed() ? 3 : 0;
+        boolean shift = event.isShiftPressed(), alt = event.isAltPressed();
+        int action = code == android.view.KeyEvent.KEYCODE_W && !shift && !alt ? 1 :
+                     code == android.view.KeyEvent.KEYCODE_Q && !shift && !alt ? 2 :
+                     code == android.view.KeyEvent.KEYCODE_S && shift && !alt ? 3 :
+                     code == android.view.KeyEvent.KEYCODE_S && !shift && !alt ? 5 :
+                     code == android.view.KeyEvent.KEYCODE_O && !shift && !alt ? 6 :
+                     code == android.view.KeyEvent.KEYCODE_N && !shift && alt ? 7 : 0;
         if (action == 0 || ecDialogActive || !event.isCtrlPressed()
-                || event.isAltPressed() || event.isMetaPressed())
+                || event.isMetaPressed())
             return false;
         if (event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
             if (ecCtrlKeys.add(code) && event.getRepeatCount() == 0)

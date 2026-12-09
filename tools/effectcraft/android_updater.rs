@@ -83,7 +83,11 @@ impl Updater {
                 if let Some(params) = resume_text {
                     ctx.data_mut(|d| d.insert_temp(egui::Id::new("effectcraft.quit.resume_text"), (params, false)));
                 }
-                let command = match code { 1 => "file.close", 2 => "app.quit", 3 => "file.saveAs", _ => continue };
+                let command = match code {
+                    1 => "file.close", 2 => "app.quit", 3 => "file.saveAs",
+                    5 => "file.save", 6 => "file.open", 7 => "file.newProject",
+                    _ => continue,
+                };
                 log::info!("EffectCraft physical shortcut: {command}, dirty={}", inner.session.is_dirty());
                 if let Err(error) = effectcraft_ui_egui::menus::invoke(inner, ctx,
                     command, serde_json::json!({})) {

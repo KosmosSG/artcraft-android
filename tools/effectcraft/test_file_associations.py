@@ -46,8 +46,9 @@ class FileManagerTests(unittest.TestCase):
 
     def test_save_as_dialog(self):
         source = (ROOT / "templates/android/SafActivity.java").read_text()
-        for marker in ("ecShowProjectSaveDialog", "Project file name", "RadioGroup",
-                       "Choose location", "startSaveDocument(id, raw + selected)", "setOnKeyListener"):
+        for marker in ("ecShowProjectSaveDialog", "Project file name", "Spinner.MODE_DROPDOWN",
+                       "Choose location", "startSaveDocument(id, raw + selected)", "setOnKeyListener",
+                       "Untitled Project", "body.requestFocus()", "getSelectedItemPosition()"):
             self.assertIn(marker, source)
 
 if __name__ == "__main__":

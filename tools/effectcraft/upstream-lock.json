@@ -27,7 +27,8 @@
     "intermittent stylus hover stutter",
     "Android.2 overall looks great; Google Play Protect harmful app blocked during installation",
     "Build #10 owner: all OK except both screen-edge Back gestures do not minimise; screenshot shows view.3d.last toast.",
-    "Build #12: Ctrl+Shift+S does not open Save As, ESC minimises app and does not exit typing, typing fails after resume."
+    "Build #12: Ctrl+Shift+S does not open Save As, ESC minimises app and does not exit typing, typing fails after resume.",
+    "Build #13: prefer compact FilmCraft Save As dropdown with filename retained; improve desktop keyboard operation."
   ],
   "updater_policy": "release metadata and explicit HTTPS browser handoff; no in-app APK downloader or installer",
   "play_protect_status": "Android.2 blocked; classification and appeal pending; no production release authorized",
@@ -62,6 +63,8 @@
     "Physical Escape separation from system Back",
     "File Manager associations and guarded external project open",
     "Redesigned Save As dialog with editable filename and radio selection",
-    "Keyboard Ctrl+Shift+S routed to Save As; Escape and ambiguous Back keys routed inside editor"
+    "Keyboard Ctrl+Shift+S routed to Save As; Escape and ambiguous Back keys routed inside editor",
+    "FilmCraft-inspired compact Save As dropdown with filename retained and no automatic typing focus",
+    "Desktop project commands: Ctrl+S, Ctrl+Shift+S, Ctrl+O, Ctrl+Alt+N, Ctrl+W/Q through Android bridge with key release handling"
   ]
 }

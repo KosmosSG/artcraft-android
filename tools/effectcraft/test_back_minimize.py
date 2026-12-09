@@ -36,8 +36,11 @@ class BackMinimizeTests(unittest.TestCase):
         self.assertIn("if (imeWanted && !ecDialogActive) imeShow();", result)
     def test_native_keys_and_save_as(self):
         result = rewrite_native_queue(NATIVE_ANCHOR)
-        self.assertIn("code == 4 || code == 111 || ec_save_as", result)
-        self.assertIn("code == 47", result)
+        self.assertIn("4 | 111 => 1", result)
+        self.assertIn("47 if ctrl && !alt && !meta", result)
+        self.assertIn("43 if ctrl", result)
+        self.assertIn("42 if ctrl && alt", result)
+        self.assertIn("EC_NATIVE_EDITOR_HELD.fetch_and", result)
         self.assertIn("EC_NATIVE_EDITOR_PENDING.fetch_or", result)
         self.assertIn("queue.finish_event(ndk_event, true)", result)
         self.assertNotIn("EC_NATIVE_BACK_PENDING.store", result)

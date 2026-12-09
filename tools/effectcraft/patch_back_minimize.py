@@ -62,6 +62,11 @@ METHODS = r'''
         runOnUiThread(() -> {
             if ((actions & 1) != 0) ecQueueEditorAction(4);
             if ((actions & 2) != 0) ecQueueEditorAction(3);
+            if ((actions & 4) != 0) ecQueueEditorAction(5);
+            if ((actions & 8) != 0) ecQueueEditorAction(6);
+            if ((actions & 16) != 0) ecQueueEditorAction(1);
+            if ((actions & 32) != 0) ecQueueEditorAction(2);
+            if ((actions & 64) != 0) ecQueueEditorAction(7);
         });
     }
     private void ecQueueEditorAction(int code) {
@@ -136,7 +141,7 @@ def rewrite(source):
     source = once(source, "    @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {",
         "    @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {\n"
         "        if (event != null && (event.getKeyCode() == KeyEvent.KEYCODE_BACK || event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE)) {\n"
-        "            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled() && event.getRepeatCount() == 0) ecQueueEditorAction(4);\n"
+        "            if (event.getAction() == KeyEvent.ACTION_DOWN && !event.isCanceled() && event.getRepeatCount() == 0) ecQueueEditorAction(4);\n"
         "            return true;\n"
         "        }")
     source = once(source, "        super.onWindowFocusChanged(hasFocus);",
@@ -157,14 +162,32 @@ def rewrite(source):
 NATIVE_ANCHOR = "                    if crate::ec_stylus_native_capture(id, code, action, repeat) {"
 NATIVE_INSERT = r'''                    let ec_meta = unsafe { ndk_sys::AKeyEvent_getMetaState(raw) } as u32;
                     // Android CTRL_ON=0x1000, SHIFT_ON=0x1, ALT_ON=0x2, META_ON=0x10000.
-                    let ec_save_as = code == 47 && (ec_meta & 0x1001) == 0x1001
-                        && (ec_meta & 0x10002) == 0;
-                    if code == 4 || code == 111 || ec_save_as {
-                        let flags = unsafe { ndk_sys::AKeyEvent_getFlags(raw) } as u32;
-                        if action == 1 && repeat == 0 && (flags & (0x20 | 0x100)) == 0 {
-                            let bit = if ec_save_as { 2 } else { 1 };
-                            crate::EC_NATIVE_EDITOR_PENDING.fetch_or(bit, std::sync::atomic::Ordering::Release);
-                        }
+                    use std::sync::atomic::Ordering;
+                    let ctrl = (ec_meta & 0x1000) != 0;
+                    let shift = (ec_meta & 0x1) != 0;
+                    let alt = (ec_meta & 0x2) != 0;
+                    let meta = (ec_meta & 0x10000) != 0;
+                    let slot = match code { 4 | 111 => 1, 47 => 2, 43 => 4, 51 => 8, 45 => 16, 42 => 32, _ => 0 };
+                    let bit = match code {
+                        4 | 111 => 1,
+                        47 if ctrl && !alt && !meta => if shift { 2 } else { 4 },
+                        43 if ctrl && !shift && !alt && !meta => 8,
+                        51 if ctrl && !shift && !alt && !meta => 16,
+                        45 if ctrl && !shift && !alt && !meta => 32,
+                        42 if ctrl && alt && !shift && !meta => 64,
+                        _ => 0,
+                    };
+                    let captured = if action == 0 {
+                        if repeat == 0 && slot != 0 { crate::EC_NATIVE_EDITOR_HELD.fetch_and(!slot, Ordering::AcqRel); }
+                        if bit != 0 {
+                            crate::EC_NATIVE_EDITOR_HELD.fetch_or(slot, Ordering::AcqRel);
+                            if repeat == 0 { crate::EC_NATIVE_EDITOR_PENDING.fetch_or(bit, Ordering::Release); }
+                            true
+                        } else { slot != 0 && (crate::EC_NATIVE_EDITOR_HELD.load(Ordering::Acquire) & slot) != 0 }
+                    } else if action == 1 && slot != 0 {
+                        (crate::EC_NATIVE_EDITOR_HELD.fetch_and(!slot, Ordering::AcqRel) & slot) != 0 || code == 4 || code == 111
+                    } else { false };
+                    if captured {
                         queue.finish_event(ndk_event, true);
                         return true;
                     }
@@ -173,6 +196,9 @@ LIB_INSERT = r'''
 // EffectCraft-only system Back bridge, after pre-dispatch to the IME.
 #[cfg(feature = "native-activity")]
 pub(crate) static EC_NATIVE_EDITOR_PENDING: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(0);
+#[cfg(feature = "native-activity")]
+pub(crate) static EC_NATIVE_EDITOR_HELD: std::sync::atomic::AtomicU32 =
     std::sync::atomic::AtomicU32::new(0);
 
 #[cfg(feature = "native-activity")]
@@ -231,7 +257,7 @@ def apply(root):
     }
     for path, content in updates.items():
         path.write_text(content,encoding="utf-8")
-    print("PASS: virtual system Back backgrounds task; physical keyboard Back aliases follow editor Escape; pen and touch unchanged")
+    print("PASS: gesture-confirmed Back only; editor ESC and desktop project shortcut routing")
 
 if __name__ == "__main__":
     apply(sys.argv[1])

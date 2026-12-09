@@ -1,0 +1,570 @@
+name: EffectCraft v0.26.0-android.7 owner-approved production release
+on:
+  push:
+    branches: [release/effectcraft-v0260-android7-original-cert-20261209]
+    paths: ['.github/workflows/effectcraft-v0260-android7-production-release.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: effectcraft-v0260-android7-production
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/release/effectcraft-v0260-android7-original-cert-20261209' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_PROFILE_RELEASE_DEBUG: '0'
+      CARGO_PROFILE_RELEASE_STRIP: 'symbols'
+      CARGO_PROFILE_RELEASE_LTO: 'thin'
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '1'
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: '3'
+      ARTCRAFT_TARGET_SDK: '35'
+    steps:
+      - name: Checkout protected EffectCraft Android baseline and integration overlay
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Authenticate approved Build 16 and release scope
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor '3b1e09134e199211d8a42aaf3a77bb5b19044dda' HEAD
+          test "$(git diff --name-only '3b1e09134e199211d8a42aaf3a77bb5b19044dda' HEAD | sort)" = "$(printf '%s\n' '.github/workflows/effectcraft-v0260-android7-production-release.yml' 'tools/effectcraft/verify_v0260_android7_production.py' | sort)"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48209700275" | jq -e '.conclusion=="success" and .head_sha=="3b1e09134e199211d8a42aaf3a77bb5b19044dda" and .head_branch=="feature/effectcraft-v0260-android7-save-as-saf-20261208"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48209700275/artifacts" > "$RUNNER_TEMP/artifacts.json"
+          jq -e '.artifacts | any(.id==16242467511 and .expired==false and .digest=="sha256:e8acad6a35c18ddd2db32897879aac0fda2dc5dbc1375aa98385f281aa89bb52")' "$RUNNER_TEMP/artifacts.json"
+          jq -e '.artifacts | any(.id==16241871995 and .expired==false and .digest=="sha256:dedc4988d324db5137e9c8bb24ad89a6160a95e816e18306ada55118767fec5e")' "$RUNNER_TEMP/artifacts.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16242467511/zip" > "$RUNNER_TEMP/tested.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16241871995/zip" > "$RUNNER_TEMP/audit.zip"
+          printf '%s  %s\n' 'e8acad6a35c18ddd2db32897879aac0fda2dc5dbc1375aa98385f281aa89bb52' "$RUNNER_TEMP/tested.zip" | sha256sum -c -
+          printf '%s  %s\n' 'dedc4988d324db5137e9c8bb24ad89a6160a95e816e18306ada55118767fec5e' "$RUNNER_TEMP/audit.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/tested.zip" -d "$RUNNER_TEMP/tested"
+          unzip -q "$RUNNER_TEMP/audit.zip" -d "$RUNNER_TEMP/audit"
+          TEST="$RUNNER_TEMP/tested/EffectCraft-v0.26.0-android.7-ARM64-TEST.apk"
+          DIGEST="$(sha256sum "$TEST" | cut -d' ' -f1)"
+          jq -e --arg digest "$DIGEST" '.app=="effectcraft" and .source_commit=="3b1e09134e199211d8a42aaf3a77bb5b19044dda" and .apk_sha256==$digest and (.gates|length)==10' "$RUNNER_TEMP/tested/golden-pretest-evidence.json"
+          jq -e '.vulnerabilities.count==0' "$RUNNER_TEMP/audit/evidence/rustsec-audit.json"
+          echo "PASS: authenticated owner-approved Build 16 and exact release scope"
+
+      - name: Verify exact protected baseline, scoped changes and release lock
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASELINE=2e2c525e7baf20cc769b125dc0a55766b2cd1bcb
+          git cat-file -e "$BASELINE^{commit}"
+          git merge-base --is-ancestor "$BASELINE" HEAD
+          ACTUAL="$(git diff --name-only "$BASELINE" '3b1e09134e199211d8a42aaf3a77bb5b19044dda' | sort)"
+          EXPECTED="$(printf '%s\n' \
+            .github/workflows/effectcraft-v0260-android1-test.yml \
+            tools/effectcraft/upstream-lock.json \
+            tools/effectcraft/verify_upstream.py \
+            tools/effectcraft/patch_android_gestures.py \
+            tools/effectcraft/test_android_gestures.py \
+            tools/effectcraft/patch_v0260_android2.py \
+            tools/effectcraft/patch_back_minimize.py \
+            tools/effectcraft/patch_v0260_rustsec.py \
+            tools/effectcraft/test_v0260_rustsec.py \
+            tools/effectcraft/test_back_minimize.py \
+            tools/effectcraft/test_dcs_dispatch.py \
+            tools/effectcraft/test_file_associations.py \
+            tools/effectcraft/integrate_updater.py \
+            tools/effectcraft/android_updater.rs \
+            lib/build-common.sh \
+            lib/file_associations.py \
+            templates/android/SafActivity.java \
+            tools/effectcraft/patch_v0260_browser_updater.py \
+            tools/effectcraft/test_v0260_browser_updater.py \
+            tools/effectcraft/optimize_v0260_apk.py \
+            tools/effectcraft/golden_v0260_evidence.py \
+            tools/golden_pretest_gate.py \
+            tools/effectcraft/prepare_candidate.py | sort)"
+          test "$ACTUAL" = "$EXPECTED" || {
+            echo "::error::Unexpected changes outside the isolated EffectCraft integration scope"
+            printf '%s\n' "$ACTUAL"
+            exit 1
+          }
+          test ! -e keys/artcraft-builder.jks
+          test ! -e keys/.keystore-password
+          python3 tools/effectcraft/verify_upstream.py
+          mkdir -p evidence
+          python3 -m unittest discover -s tools/effectcraft -p 'test_*.py' -v 2>&1 | tee evidence/regression.log
+          python3 tools/effectcraft/optimize_v0260_apk.py --self-test
+          python3 -m py_compile tools/effectcraft/*.py
+          echo "PASS: approved integration source and scoped release changes verified"
+
+      - name: Checkout immutable official Storytold EffectCraft v0.26.0
+        uses: actions/checkout@v4
+        with:
+          repository: storytold/effectcraft
+          ref: c9339144c4ed1c5fc58292273b1c2c81c6116b58
+          path: source/effectcraft
+          persist-credentials: false
+
+      - name: Verify upstream source, stable release and dependency pins
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C source/effectcraft rev-parse HEAD)" = c9339144c4ed1c5fc58292273b1c2c81c6116b58
+          grep -Fq 'version = "0.26.0"' source/effectcraft/Cargo.toml
+          grep -Fq 'rust-version = "1.95"' source/effectcraft/Cargo.toml
+          grep -Fq 'rev=a517b3846ee8457d84ee4975110bfda6797c44dc' source/effectcraft/Cargo.lock
+          grep -Fq 'rev=b9770908e0f304896f9658d239a7b29cf8af1564' source/effectcraft/Cargo.lock
+          grep -Fq 'rev=33be35625e252cc4f06aa375b3b428521faea37d' source/effectcraft/Cargo.lock
+          grep -Fq 'rev=8fa4db64a9bb943520259ea95331a303ba788f21' source/effectcraft/Cargo.lock
+          grep -Fq 'rev=e7345f6e04a9bb921c2613a6aa92d162edf39b3b' source/effectcraft/Cargo.lock
+          grep -Fq 'pub fn session() -> Session' source/effectcraft/crates/host/src/lib.rs
+          echo "PASS: upstream v0.26.0, winit and egui dependency pins verified"
+          git -C source/effectcraft fetch --depth=1 origin 582344dd4ef462362c02e56e3094de7af01847ab
+          git -C source/effectcraft diff --stat FETCH_HEAD HEAD > evidence/upstream-diff-stat.txt
+          git diff --stat 2e2c525e7baf20cc769b125dc0a55766b2cd1bcb HEAD > evidence/android-diff-stat.txt
+
+      - name: Install Python patch dependencies
+        run: python3 -m pip install 'Pillow==11.3.0' 'toml==0.10.2'
+
+      - name: Prepare isolated builder and stage Android revision metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/effectcraft/prepare_candidate.py .
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          build=Path("lib/build-common.sh")
+          s=build.read_text()
+          old='version_line = f\'version = "{app_version}-android.3"\' if app == "effectcraft" else "version.workspace = true"'
+          new='version_line = f\'version = "{app_version}-android.7"\' if app == "effectcraft" else "version.workspace = true"'
+          assert s.count(old)==1, "EffectCraft Android version hook drift"
+          s=s.replace(old,new,1)
+          build.write_text(s)
+          manifest=Path("tools/approved-branding/assets/manifest.json")
+          m=json.loads(manifest.read_text())
+          expected={"app":"effectcraft","package":"com.artcraft.effectcraft",
+                    "version_name":"0.16.0-android.8","version_code":16781320}
+          for k,v in expected.items():
+              assert m.get(k)==v, (k,m.get(k))
+          m["package"]="com.artcraft.effectcraft"
+          m["previous_version_code"]=16870006
+          m["version_name"]="0.26.0-android.7"
+          m["version_code"]=16870007
+          manifest.write_text(json.dumps(m,indent=2)+"\n")
+          print("PASS: only disposable build metadata advanced to 0.26.0-android.7 / 16870007")
+          PY
+
+      - name: Rebase approved Android pointer and hover handling onto pinned upstream winit
+        shell: bash
+        env:
+          WINIT_SHA: a517b3846ee8457d84ee4975110bfda6797c44dc
+        run: |
+          set -euo pipefail
+          mv vendor/winit "$RUNNER_TEMP/effectcraft-original-winit"
+          git init -q vendor/winit
+          git -C vendor/winit remote add origin https://github.com/storytold/winit.git
+          git -C vendor/winit fetch --quiet --depth 1 origin "$WINIT_SHA"
+          git -C vendor/winit checkout --quiet --detach FETCH_HEAD
+          test "$(git -C vendor/winit rev-parse HEAD)" = "$WINIT_SHA"
+          python3 tools/effectcraft/v020_winit_compat.py \
+            "$RUNNER_TEMP/effectcraft-original-winit/src/platform_impl/android/mod.rs" \
+            vendor/winit/src/platform_impl/android/mod.rs
+          python3 tools/effectcraft/patch_android_lifecycle.py vendor/winit
+          python3 tools/effectcraft/patch_android13_input.py vendor/winit
+          python3 tools/effectcraft/patch_android14_glass.py vendor/winit
+          python3 tools/effectcraft/patch_stylus_native.py vendor/android-activity
+          git -C vendor/winit diff --check
+
+      - name: Apply existing approved EffectCraft Android overlays to upstream v0.26.0
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/effectcraft/integrate_updater.py .
+          python3 tools/effectcraft/patch_stylus_wheel.py .
+          python3 tools/effectcraft/patch_wheel_photocraft_parity.py .
+          # Reduce privileges: retain the release check, notes and user-controlled browser handoff.
+          # Do not include the direct APK downloader/installer or its permission.
+          python3 tools/effectcraft/patch_v0260_browser_updater.py .
+          python3 tools/effectcraft/render_wheel_ec_logo.py .
+          python3 tools/effectcraft/patch_v0260_android2.py .
+          python3 tools/effectcraft/patch_back_minimize.py .
+          test -s source/effectcraft/crates/ui-egui/src/stylus_wheel.rs
+          grep -Fq 'include_bytes!("stylus_wheel_ec.rgba")' source/effectcraft/crates/ui-egui/src/stylus_wheel.rs
+          python3 - <<'PY'
+          from pathlib import Path
+          for name in ('crates/ui-egui/src/app/input.rs','crates/ui-egui/src/widgets.rs'):
+              p=Path('source/effectcraft')/name
+              p.write_text(p.read_text().rstrip()+'\n')
+          PY
+          git -C source/effectcraft diff --check
+          echo "PASS: approved Android overlay applied only in disposable checkout; no production signing or release"
+
+      - name: Configure Java 21 and Rust 1.95 for ARM64 Android
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.95.0'
+          targets: aarch64-linux-android
+
+      - name: Resolve pinned RustSec fixes before compiling Android
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Fetch the exact registry crate already pinned in the official upstream lock.
+          # Only Candle's ZIP dependency and three fallible archive-name call sites are modified; no SAM2 code is removed.
+          curl --fail --silent --show-error --location --retry 4 --proto '=https' --proto-redir '=https' \
+            https://static.crates.io/crates/candle-core/candle-core-0.9.2.crate \
+            -o "$RUNNER_TEMP/candle-core-0.9.2.crate"
+          echo "c15b675b80d994b2eadb20a4bbe434eabeb454eac3ee5e2b4cf6f147ee9be091  $RUNNER_TEMP/candle-core-0.9.2.crate" | sha256sum --check
+          python3 tools/effectcraft/patch_v0260_rustsec.py stage source/effectcraft "$RUNNER_TEMP/candle-core-0.9.2.crate"
+          (
+            cd source/effectcraft
+            cargo update -p candle-core --precise 0.9.2
+            cargo update -p serde_json --precise 1.0.157
+            cargo update -p url --precise 2.5.9
+          )
+          python3 tools/effectcraft/patch_v0260_rustsec.py verify source/effectcraft/Cargo.lock | tee evidence/dependency-remediation.txt
+          git -C source/effectcraft diff -- Cargo.toml Cargo.lock > evidence/security-dependency.diff
+          # Keep the exact dependency declaration change for review.
+          cp source/effectcraft/vendor/candle-core-0.9.2/Cargo.toml evidence/candle-core-patched-Cargo.toml
+          # Preserve a reviewable exact diff of the three fallible ZIP API fixes.
+          cp source/effectcraft/vendor/candle-core-0.9.2/.artcraft-zip9-compat.diff evidence/candle-zip9-compat.diff
+          cp source/effectcraft/Cargo.lock evidence/prebuild-Cargo.lock
+
+      - name: Install Android SDK 35, build tools 35 and NDK 27
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="$ANDROID_HOME"
+          SDKMANAGER="$(find "$SDK/cmdline-tools" -maxdepth 4 -type f -name sdkmanager -print -quit)"
+          test -n "$SDKMANAGER"
+          "$SDKMANAGER" --install 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018'
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$SDK/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Build production-identity ARM64 APK with disposable signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s tools/approved-branding/assets/EffectCraft.png
+          test "$(sha256sum tools/approved-branding/assets/EffectCraft.png | cut -d' ' -f1)" = "7b964522df335124bffa56213819951187c7fdb2e4fce3a337176cfab88c33ef"
+          # Restore the exact final branding and version-code path used by Android.6.
+          python3 tools/effectcraft/install_packager.py
+          python3 tools/approved-branding/approved_branding.py check
+          cp tools/effectcraft/icon/ec-approved-512.png source/effectcraft/ec-approved-512.png
+          python3 tools/approved-branding/approved_branding.py install . effectcraft
+          bash build.sh -effectcraft \
+            -packagename=com.artcraft.effectcraft \
+            -appname=EffectCraft -appicon=source/effectcraft/ec-approved-512.png
+          APK="$(find output -maxdepth 1 -type f -name 'effectcraft-0.26.0.apk' -print -quit)"
+          test -n "$APK" && test -s "$APK"
+          mkdir -p candidate
+          python3 tools/approved-branding/verify_apk.py . "$RUNNER_TEMP/effectcraft-branding-verification"
+          cp "$RUNNER_TEMP/effectcraft-branding-verification/verification.json" candidate/branding-verification.json
+          # cargo-apk2 already produced an aligned, signed release APK. Do not run
+          # zipalign after signing: zipalign rewrites the ZIP and invalidates APK
+          # Signature Scheme v2/v3. Keep the builder's signed artifact intact.
+          OPT_APK="candidate/EffectCraft-v0.26.0-android.7-ARM64-TEST.apk"
+          # Recompress only existing DEFLATE entries, keep STORED entries stored, and preserve all app payload bytes.
+          python3 tools/effectcraft/optimize_v0260_apk.py "$APK" "$RUNNER_TEMP/repacked.apk" evidence/apk-size.json
+          SDK="$ANDROID_HOME/build-tools/35.0.0"
+          "$SDK/zipalign" -P 16 -f 4 "$RUNNER_TEMP/repacked.apk" "$RUNNER_TEMP/aligned.apk"
+          export EC_TEST_STOREPASS="$(cat keys/.keystore-password)"
+          # Explicitly produce both schemes even though the app itself requires API 28.
+          # API 24-27 is a verification range for the v2 signing block, not a supported install target.
+          "$SDK/apksigner" sign --min-sdk-version 24 --ks keys/artcraft-builder.jks --ks-key-alias artcraftbuilder --ks-pass env:EC_TEST_STOREPASS --key-pass env:EC_TEST_STOREPASS --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false --out "$RUNNER_TEMP/optimized-signed.apk" "$RUNNER_TEMP/aligned.apk"
+          "$SDK/zipalign" -P 16 -f 4 "$APK" "$RUNNER_TEMP/original-aligned.apk"
+          "$SDK/apksigner" sign --min-sdk-version 24 --ks keys/artcraft-builder.jks --ks-key-alias artcraftbuilder --ks-pass env:EC_TEST_STOREPASS --key-pass env:EC_TEST_STOREPASS --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false --out "$RUNNER_TEMP/original-signed.apk" "$RUNNER_TEMP/original-aligned.apk"
+          unset EC_TEST_STOREPASS
+          python3 tools/effectcraft/optimize_v0260_apk.py --compare "$APK" "$RUNNER_TEMP/original-signed.apk"
+          "$SDK/apksigner" verify --verbose "$RUNNER_TEMP/optimized-signed.apk"
+          "$SDK/zipalign" -c -P 16 -v 4 "$RUNNER_TEMP/optimized-signed.apk"
+          python3 tools/effectcraft/optimize_v0260_apk.py --compare "$APK" "$RUNNER_TEMP/optimized-signed.apk"
+          if [[ "$(stat -c%s "$RUNNER_TEMP/optimized-signed.apk")" -lt "$(stat -c%s "$RUNNER_TEMP/original-signed.apk")" ]]; then
+            cp "$RUNNER_TEMP/optimized-signed.apk" "$OPT_APK"
+          else
+            cp "$RUNNER_TEMP/original-signed.apk" "$OPT_APK"
+          fi
+          python3 tools/effectcraft/optimize_v0260_apk.py --compare "$APK" "$OPT_APK"
+          "$SDK/zipalign" -c -P 16 -v 4 "$OPT_APK"
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile
+          apk=Path("candidate/EffectCraft-v0.26.0-android.7-ARM64-TEST.apk")
+          with zipfile.ZipFile(apk) as z:
+              assert z.testzip() is None
+          print("PASS: release APK ZIP integrity; builder alignment/signature preserved")
+          PY
+          stat -c 'APK size: %s bytes' "$OPT_APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs candidate/EffectCraft-v0.26.0-android.7-ARM64-TEST.apk > candidate/signing.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging candidate/EffectCraft-v0.26.0-android.7-ARM64-TEST.apk > candidate/badging.txt
+          grep -F "name='com.artcraft.effectcraft'" candidate/badging.txt
+          grep -F "versionName='0.26.0-android.7'" candidate/badging.txt
+          grep -F "versionCode='16870007'" candidate/badging.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions "$OPT_APK" > candidate/permissions.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree "$OPT_APK" AndroidManifest.xml > candidate/manifest.txt
+          for type in application/x-effectcraft-project application/x-effectcraft-project+xml application/x-effectcraft-template; do
+            grep -Fq "$type" candidate/manifest.txt
+          done
+          if grep -E 'android.permission.(REQUEST_INSTALL_PACKAGES|INSTALL_PACKAGES|DELETE_PACKAGES|REQUEST_DELETE_PACKAGES)' candidate/permissions.txt; then
+            echo "::error::Browser-only updater unexpectedly requests package installation/deletion privileges"
+            exit 1
+          fi
+          if grep -q "application-debuggable" candidate/badging.txt; then
+            echo "::error::Candidate unexpectedly debuggable"
+            exit 1
+          fi
+          grep -F 'android.permission.INTERNET' candidate/permissions.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile
+          apk=Path("candidate/EffectCraft-v0.26.0-android.7-ARM64-TEST.apk")
+          with zipfile.ZipFile(apk) as z:
+              dex=b"".join(z.read(n) for n in z.namelist() if n.endswith(".dex"))
+              native=b"".join(z.read(n) for n in z.namelist() if n.startswith("lib/arm64-v8a/") and n.endswith(".so"))
+          assert b"ecNativeEditorKeys" in native, "native editor key JNI bridge missing"
+          for marker in (b"moveTaskToBack", b"registerOnBackInvokedCallback", b"unregisterOnBackInvokedCallback", b"ecBackgroundTask", b"ecNativeBackToBackground"):
+              assert marker in dex, ("missing compiled back gesture marker", marker)
+          for marker in (b"ecNativeEditorKeys", b"ecShowProjectSaveDialog", b"newIncomingEffectCraftStage", b"Choose location"):
+              assert marker in dex, ("missing Android.7 integration marker", marker)
+          print("PASS: compiled Android Back, keyboard Escape and file integration markers present")
+          PY
+          # Default apksigner verification starts at manifest minSdk 28 and can
+          # report v2=false even when the v2 block is valid. Verify each scheme
+          # independently, and retain the ordinary supported-range report.
+          "$SDK/apksigner" verify --min-sdk-version 24 --max-sdk-version 27 --verbose --print-certs "$OPT_APK" > candidate/signing-v2.txt
+          "$SDK/apksigner" verify --min-sdk-version 28 --max-sdk-version 35 --verbose --print-certs "$OPT_APK" > candidate/signing-v3.txt
+          grep -F 'Verified using v2 scheme (APK Signature Scheme v2): true' candidate/signing-v2.txt
+          grep -F 'Verified using v3 scheme (APK Signature Scheme v3): true' candidate/signing-v3.txt
+          echo "PASS: actual v2 and v3 signature verification with explicit API ranges"
+          echo "PASS: final APK permission audit; browser-only updater, no package install/delete permission"
+          python3 tools/effectcraft/patch_v0260_rustsec.py verify source/effectcraft/Cargo.lock | tee evidence/final-dependency-remediation.txt
+          cp source/effectcraft/Cargo.lock candidate/upstream-dependencies.lock
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile
+          apk=Path("candidate/EffectCraft-v0.26.0-android.7-ARM64-TEST.apk")
+          with zipfile.ZipFile(apk) as z:
+              assert z.testzip() is None
+              names=z.namelist()
+              libs=[n for n in names if n.startswith("lib/") and n.endswith(".so")]
+              assert libs and all(n.startswith("lib/arm64-v8a/") for n in libs), libs
+              assert any(n.endswith(".dex") for n in names)
+          print("PASS: package, version, DEX and ARM64-only native payload")
+          PY
+          if grep -Eiq '10c93a0a55b9d66b6c64ac87372d5f3118c74a11c99fecb6e9f3951d2cbe8577' candidate/signing.txt; then
+            echo "::error::Test APK unexpectedly carries the production certificate"
+            exit 1
+          fi
+          sha256sum candidate/*.apk > candidate/SHA256SUMS.txt
+          {
+            echo "### EffectCraft v0.26.0-android.7 isolated ARM64 candidate"
+            echo "Package: com.artcraft.effectcraft"
+            echo "Version: 0.26.0-android.7 (explicit isolated test versionCode 16870007)"
+            echo "Temporary builder signing only. No production key, tag, release, or publication."
+            cat candidate/SHA256SUMS.txt
+            grep '^package:' candidate/badging.txt
+            grep -m1 'certificate SHA-256 digest' candidate/signing.txt
+            echo "Device testing remains required."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Audit actual built Rust dependency lock against RustSec
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo install cargo-audit --version 0.23.0 --locked
+          # Preserve the audit's failure status while printing concise, actionable findings.
+          audit_status=0
+          cargo audit --file candidate/upstream-dependencies.lock --json > evidence/rustsec-audit.json || audit_status=$?
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          data=json.loads(Path("evidence/rustsec-audit.json").read_text())
+          for item in data.get("vulnerabilities", {}).get("list", []):
+              a=item.get("advisory", {}); p=item.get("package", {})
+              print(f"RustSec: {a.get('id')} {p.get('name')} {p.get('version')} {a.get('title')} patched={item.get('versions',{}).get('patched',[])}")
+          print("RustSec vulnerability count:",data.get("vulnerabilities", {}).get("count"))
+          PY
+          exit "$audit_status"
+
+      - name: Record all ten Golden Rules (review-only; isolated test)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/effectcraft/golden_v0260_evidence.py '3b1e09134e199211d8a42aaf3a77bb5b19044dda'
+          APK=candidate/EffectCraft-v0.26.0-android.7-ARM64-TEST.apk
+          DIGEST="$(sha256sum "$APK" | cut -d' ' -f1)"
+          python3 -c 'import json,sys; r=json.load(open("evidence/golden-pretest-evidence.json")); assert r["source_commit"]==sys.argv[1] and r["apk_sha256"]==sys.argv[2] and len(r["gates"])==10' '3b1e09134e199211d8a42aaf3a77bb5b19044dda' "$DIGEST"
+          cp evidence/golden-pretest-evidence.json candidate/
+
+      - name: Verify production payload against authenticated Build 16
+        shell: bash
+        run: |
+          set -euo pipefail
+          TEST="$RUNNER_TEMP/tested/EffectCraft-v0.26.0-android.7-ARM64-TEST.apk"
+          PROD=candidate/EffectCraft-v0.26.0-android.7-ARM64-TEST.apk
+          python3 'tools/effectcraft/verify_v0260_android7_production.py' "$TEST" "$PROD" "$ANDROID_HOME/build-tools/35.0.0" candidate/payload-equivalence.json
+          cmp "$RUNNER_TEMP/tested/upstream-dependencies.lock" candidate/upstream-dependencies.lock
+          jq -e '.vulnerabilities.count==0' evidence/rustsec-audit.json
+          cp "$RUNNER_TEMP/tested/golden-pretest-evidence.json" candidate/APPROVED-TEST-GOLDEN-EVIDENCE.json
+          cp evidence/rustsec-audit.json candidate/
+          printf '%s\n' 'Owner tested Build #16 and requested: Tested. Can sign and publish release (9 December 2026).' 'Production package is rebuilt from the approved source; exact production DEX equivalence may differ from the separate test package and is not asserted unless verified. Device measurements remain unmeasured.' > candidate/OWNER-APPROVAL.txt
+      - name: Upload internal production diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: EffectCraft-v0.26.0-android.7-RELEASE-DIAGNOSTICS
+          path: |
+            evidence/
+            candidate/branding-verification.json
+            candidate/permissions.txt
+            candidate/manifest.txt
+            candidate/signing.txt
+            candidate/signing-v2.txt
+            candidate/signing-v3.txt
+            candidate/badging.txt
+            candidate/SHA256SUMS.txt
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Preserve verified production presign recovery artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: EffectCraft-v0.26.0-android.7-PRODUCTION-PRESIGN-NOT-INSTALLABLE
+          path: candidate/
+          retention-days: 14
+          if-no-files-found: error
+
+  sign:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: EffectCraft-v0.26.0-android.7-PRODUCTION-PRESIGN-NOT-INSTALLABLE
+          path: candidate
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify original certificate and permanently sign owner-authorized production APK
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEYSTORE_B64: ${{ secrets.EFFECTCRAFT_KEYSTORE_BASE64 }}
+          STOREPASS: ${{ secrets.EFFECTCRAFT_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          for name in KEYSTORE_B64 STOREPASS; do
+            test -n "${!name:-}" || { echo "::error::Missing signing configuration $name"; exit 1; }
+          done
+          SDK="$ANDROID_HOME/build-tools/35.0.0"
+          mkdir -p release previous
+          gh release download effectcraft-v0.26.0-android.6 -R "$GITHUB_REPOSITORY" --pattern 'EffectCraft-v0.26.0-android.6-arm64-v8a.apk' --dir previous
+          OLD=previous/EffectCraft-v0.26.0-android.6-arm64-v8a.apk
+          printf '%s  %s\n' '398bfe6611cfe6e3dd6f7205128185d41a5cb9041ef6fef0f24f43f46e3344f6' "$OLD" | sha256sum -c -
+          "$SDK/apksigner" verify --verbose --print-certs "$OLD" > previous/signature.txt
+          grep -Fi '10c93a0a55b9d66b6c64ac87372d5f3118c74a11c99fecb6e9f3951d2cbe8577' previous/signature.txt
+          "$SDK/aapt" dump badging "$OLD" > previous/badging.txt
+          grep -F "name='com.artcraft.effectcraft'" previous/badging.txt
+          grep -F "versionCode='16870006'" previous/badging.txt
+          # Match the successful original-key release workflow run 43586498952.
+          # PKCS12 private-key password is the same as the keystore password.
+          KEY="$RUNNER_TEMP/effectcraft-original.p12"
+          trap 'rm -f "$KEY"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$KEY"
+          keytool -exportcert -storetype PKCS12 -keystore "$KEY" -alias effectcraft -storepass:env STOREPASS > "$RUNNER_TEMP/original.der"
+          test "$(sha256sum "$RUNNER_TEMP/original.der" | cut -d' ' -f1)" = '10c93a0a55b9d66b6c64ac87372d5f3118c74a11c99fecb6e9f3951d2cbe8577'
+          BEFORE=candidate/EffectCraft-v0.26.0-android.7-ARM64-TEST.apk
+          APK=release/EffectCraft-v0.26.0-android.7-arm64-v8a.apk
+          sha256sum -c candidate/SHA256SUMS.txt
+          jq -e --arg digest "$(sha256sum "$BEFORE" | cut -d' ' -f1)" '.production_sha256==$digest and .native_payload_byte_identical==true and .resources_package_only==true and .manifest_package_only==true and .dex_integrity_verified==true' candidate/payload-equivalence.json
+          "$SDK/zipalign" -P 16 -f 4 "$BEFORE" "$RUNNER_TEMP/aligned.apk"
+          "$SDK/apksigner" sign --min-sdk-version 24 --ks "$KEY" --ks-key-alias effectcraft --ks-pass env:STOREPASS --key-pass env:STOREPASS --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false --out "$APK" "$RUNNER_TEMP/aligned.apk"
+          "$SDK/apksigner" verify --verbose --print-certs "$APK" > release/signature.txt
+          "$SDK/apksigner" verify --min-sdk-version 24 --max-sdk-version 27 --verbose --print-certs "$APK" > release/signature-v2.txt
+          "$SDK/apksigner" verify --min-sdk-version 28 --max-sdk-version 35 --verbose --print-certs "$APK" > release/signature-v3.txt
+          grep -F 'Verified using v2 scheme (APK Signature Scheme v2): true' release/signature-v2.txt
+          grep -F 'Verified using v3 scheme (APK Signature Scheme v3): true' release/signature-v3.txt
+          "$SDK/zipalign" -c -P 16 4 "$APK"
+          "$SDK/aapt" dump badging "$APK" > release/badging.txt
+          "$SDK/aapt" dump permissions "$APK" > release/permissions.txt
+          python3 - <<'PY'
+          import hashlib,json,re,zipfile
+          from pathlib import Path
+          before=Path("candidate/EffectCraft-v0.26.0-android.7-ARM64-TEST.apk")
+          after=Path("release/EffectCraft-v0.26.0-android.7-arm64-v8a.apk")
+          expected="10c93a0a55b9d66b6c64ac87372d5f3118c74a11c99fecb6e9f3951d2cbe8577"
+          for name in ("signature.txt","signature-v2.txt","signature-v3.txt"):
+              s=(Path("release")/name).read_text()
+              matches=re.findall(r"certificate SHA-256 digest:\s*([0-9a-f]{64})",s,re.I)
+              assert len(matches)==1 and matches[0].lower()==expected and re.search(r"Number of signers:\s*1\b",s)
+          def payload(p):
+              with zipfile.ZipFile(p) as z:
+                  assert z.testzip() is None and len(z.namelist())==len(set(z.namelist()))
+                  return {n:hashlib.sha256(z.read(n)).hexdigest() for n in z.namelist() if not re.fullmatch(r"META-INF/(?:MANIFEST\.MF|[^/]+\.(?:SF|RSA|DSA|EC))",n,re.I)}
+          assert payload(before)==payload(after), "Signing changed payload"
+          s=Path("release/badging.txt").read_text()
+          assert "name='com.artcraft.effectcraft'" in s and "versionCode='16870007'" in s and "versionName='0.26.0-android.7'" in s
+          assert "application-debuggable" not in s
+          assert "REQUEST_INSTALL_PACKAGES" not in Path("release/permissions.txt").read_text()
+          eq=json.loads(Path("candidate/payload-equivalence.json").read_text())
+          assert eq["production_sha256"]==hashlib.sha256(before.read_bytes()).hexdigest()
+          assert all(eq[k] is True for k in ("native_payload_byte_identical","resources_package_only","manifest_package_only","dex_integrity_verified"))
+          eq.update(final_signed_sha256=hashlib.sha256(after.read_bytes()).hexdigest(),final_signed_bytes=after.stat().st_size,original_certificate_sha256=expected,signing_payload_unchanged=True,source_commit="3b1e09134e199211d8a42aaf3a77bb5b19044dda",owner_test_run=48209700275,owner_release_authorized=True)
+          Path("release/RELEASE-VERIFICATION.json").write_text(json.dumps(eq,indent=2)+"\n")
+          PY
+          cp candidate/APPROVED-TEST-GOLDEN-EVIDENCE.json candidate/golden-pretest-evidence.json candidate/OWNER-APPROVAL.txt candidate/rustsec-audit.json candidate/DEX-COMPARISON.diff release/
+          (cd release && sha256sum EffectCraft-v0.26.0-android.7-arm64-v8a.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EffectCraft-v0.26.0-android.7-PERMANENT-SIGNED
+          path: release/
+          retention-days: 90
+          if-no-files-found: error
+
+  publish:
+    needs: sign
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: EffectCraft-v0.26.0-android.7-PERMANENT-SIGNED
+          path: release
+      - name: Publish verified permanent signed APK
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG=effectcraft-v0.26.0-android.7
+          for endpoint in "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" "repos/$GITHUB_REPOSITORY/releases/tags/$TAG"; do
+            if gh api "$endpoint" > "$RUNNER_TEMP/existing.json" 2> "$RUNNER_TEMP/existing.err"; then
+              echo "::error::Existing tag or release; refusing overwrite"; exit 1
+            fi
+            grep -F 'HTTP 404' "$RUNNER_TEMP/existing.err"
+          done
+          (cd release && sha256sum -c SHA256SUMS.txt)
+          SHA="$(awk 'NR==1{print $1}' release/SHA256SUMS.txt)"
+          jq -e --arg sha "$SHA" '.final_signed_sha256==$sha and .signing_payload_unchanged==true and .owner_release_authorized==true and .native_payload_byte_identical==true and .resources_package_only==true and .manifest_package_only==true and .dex_integrity_verified==true' release/RELEASE-VERIFICATION.json
+          cat > release-notes.md <<'EOF'
+          EffectCraft v0.26.0-android.7 — ARM64 Android.
+          Official Storytold upstream v0.26.0; independently maintained Android port.
+          Compact FilmCraft-inspired Save As dialog with filename and format dropdown; Android native document picker and file associations; desktop project shortcuts, Escape isolation, keyboard focus restoration, and existing stylus/trackpad functionality.
+          Owner tested Build #16 and authorized signing and publication on 9 December 2026. Lightweight Golden Rules review; quantitative performance, memory, GPU, battery and thermal measurements remain unmeasured.
+          Production rebuilt from the exact approved source with original package and permanent certificate. Native payload and other resource entries compared exactly; manifest and resource table checked for package-only changes, DEX checksums and named API inventory verified. Full DEX equivalence is asserted only if the recorded comparison supports it; see RELEASE-VERIFICATION.json and DEX-COMPARISON.diff. Production-package behavior remains subject to device retest. Signing preserves the verified production payload.
+          EOF
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target '3b1e09134e199211d8a42aaf3a77bb5b19044dda' --title 'EffectCraft v0.26.0-android.7 — ARM64' --notes-file release-notes.md --latest \
+            release/EffectCraft-v0.26.0-android.7-arm64-v8a.apk release/SHA256SUMS.txt release/RELEASE-VERIFICATION.json release/OWNER-APPROVAL.txt release/APPROVED-TEST-GOLDEN-EVIDENCE.json release/golden-pretest-evidence.json release/signature.txt release/rustsec-audit.json release/DEX-COMPARISON.diff
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" | jq -e --arg sha "sha256:$SHA" '.draft==false and .prerelease==false and any(.assets[]; .name=="EffectCraft-v0.26.0-android.7-arm64-v8a.apk" and .digest==$sha)'
+          echo "Published https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"

@@ -57,26 +57,86 @@ def port(root: Path):
     /// Creates a dialog whose body handles its own controls instead of a standard form.''')
     show = ui / "dialogs/show.rs"
     s = show.read_text()
-    s = once(s, '        "formatCells" => 560.0,',
-        '        "androidCompactSaveAs" => (ctx.content_rect().width() - 48.0).clamp(220.0, 380.0),\n'
-        '        "formatCells" => 560.0,')
-    s = once(s, '                "formatCells" => format_cells(app, ui, &mut d, &mut confirm),',
-        '                "androidCompactSaveAs" => android_compact_save_as(app, ui, &mut d, &mut open),\n'
-        '                "formatCells" => format_cells(app, ui, &mut d, &mut confirm),')
+    s = once(s, '    if d.name == "pasteSpecial" {\n        paste_special_shortcuts(&mut d, ctx);\n    }',
+        '    if d.name == "androidCompactSaveAs" {\n'
+        '        android_save_as_modal(app, ctx, d);\n'
+        '        return;\n'
+        '    }\n'
+        '    if d.name == "pasteSpecial" {\n        paste_special_shortcuts(&mut d, ctx);\n    }')
     s += '''
-// GC_ANDROID_COMPACT_SAVE_AS_V1: compact filename + format dropdown.
-// The normal dialog host owns Escape, theme, window focus and restoration.
+// GC_ANDROID_COMPACT_SAVE_AS_V1: filename + format dropdown.
+// GC_ANDROID_CADCRAFT_SAVE_AS_STYLE_V2: true centered modal and Gc brand action.
+fn android_save_as_modal(app: &mut SheetApp, ctx: &egui::Context, mut d: Dialog) {
+    let home = app.ui_window();
+    let t = crate::theme::Tokens::get(ctx);
+    let panel = if t.dark { egui::Color32::from_rgb(32, 32, 32) } else { egui::Color32::from_rgb(250, 250, 250) };
+    let border = if t.dark { egui::Color32::from_rgb(72, 72, 72) } else { egui::Color32::from_rgb(205, 205, 205) };
+    let frame = egui::Frame::popup(&ctx.style())
+        .fill(panel)
+        .stroke(egui::Stroke::new(1.0, border))
+        .corner_radius(egui::CornerRadius::same(12))
+        .inner_margin(egui::Margin::same(20));
+    let mut open = true;
+    let modal = egui::Modal::new(egui::Id::unique("gc_cadcraft_save_as"))
+        .frame(frame)
+        .backdrop_color(egui::Color32::from_black_alpha(145))
+        .show(ctx, |ui| {
+            let width = (ctx.content_rect().width() - 64.0).clamp(180.0, 360.0);
+            ui.set_width(width);
+            android_compact_save_as(app, ui, &mut d, &mut open);
+        });
+    // Esc closes a dropdown first. Outside taps are intentionally ignored.
+    if modal.is_top_modal && !modal.any_popup_open && crate::framework::escape_pressed(ctx) {
+        open = false;
+    }
+    if app.ui_window() != home {
+        let keep = if open { Some(d) } else { d.back.take().map(|b| *b) };
+        if let Some(keep) = keep { app.return_dialog(home, keep); }
+        return;
+    }
+    if let Some(child) = app.dialog.as_mut() {
+        if open { child.back = Some(Box::new(d)); }
+        else if child.back.is_none() { child.back = d.back.take(); }
+    } else if open {
+        app.dialog = Some(d);
+    } else if let Some(back) = d.back.take() {
+        app.dialog = Some(*back);
+    }
+}
+
 fn android_compact_save_as(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog, open: &mut bool) {
-    let width = ui.available_width().clamp(180.0, 360.0);
-    ui.label(egui::RichText::new("Save a workbook, then choose its location.").small().weak());
-    ui.add_space(10.0);
-    ui.label("File name");
+    let t = crate::theme::Tokens::get(ui.ctx());
+    let width = ui.available_width();
+    let field = if t.dark { egui::Color32::from_rgb(42, 42, 42) } else { egui::Color32::from_rgb(255, 255, 255) };
+    let border = if t.dark { egui::Color32::from_rgb(75, 75, 75) } else { egui::Color32::from_rgb(197, 197, 197) };
+    let gc_green = egui::Color32::from_rgb(0, 104, 24);
+    let gc_lime = egui::Color32::from_rgb(171, 232, 128);
+    {
+        let style = ui.style_mut();
+        style.spacing.interact_size.y = 36.0;
+        style.spacing.button_padding = egui::vec2(10.0, 8.0);
+        style.visuals.extreme_bg_color = field;
+        for widget in [&mut style.visuals.widgets.inactive, &mut style.visuals.widgets.hovered, &mut style.visuals.widgets.active, &mut style.visuals.widgets.open] {
+            widget.corner_radius = egui::CornerRadius::same(6);
+            widget.bg_fill = field;
+            widget.weak_bg_fill = field;
+            widget.bg_stroke = egui::Stroke::new(1.0, border);
+        }
+        style.visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0, gc_green);
+    }
+    ui.label(egui::RichText::new("Save As").size(23.0).color(t.text));
+    ui.add_space(13.0);
+    ui.label(egui::RichText::new("File name").size(14.0).color(t.text));
     let mut filename = d.values.get("filename").and_then(Json::as_str).unwrap_or("").to_owned();
-    let edit = ui.add(egui::TextEdit::singleline(&mut filename).desired_width(width));
+    let edit = ui.add(egui::TextEdit::singleline(&mut filename)
+        .desired_width(width)
+        .min_size(egui::vec2(width, 36.0))
+        .margin(egui::Margin::symmetric(10, 8))
+        .background_color(field));
     take_first_focus(d, &edit);
     d.values.insert("filename".into(), json!(filename));
-    ui.add_space(8.0);
-    ui.label("File format");
+    ui.add_space(12.0);
+    ui.label(egui::RichText::new("File format").size(14.0).color(t.text));
     let mut format = d.values.get("format").and_then(Json::as_str).unwrap_or("xlsx").to_owned();
     let label = crate::backstage::SAVE_TYPES.iter().find(|(ext, _)| *ext == format).map(|(_, label)| *label).unwrap_or("Excel Workbook (*.xlsx)");
     egui::ComboBox::from_id_salt("gc_compact_save_format")
@@ -89,22 +149,30 @@ fn android_compact_save_as(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog
         });
     d.values.insert("format".into(), json!(format));
     let name = android_save_filename(&filename, &format);
-    if let Some(name) = &name {
-        ui.label(egui::RichText::new(format!("File: {name}")).small().weak());
-    } else {
-        ui.label(egui::RichText::new("Enter a valid file name.").small().weak());
+    if name.is_none() {
+        ui.label(egui::RichText::new("Enter a valid file name.").small().color(t.danger));
     }
     if format != "xlsx" && format != "json" {
         ui.label(egui::RichText::new("Export copy; some workbook features may not be retained.").small().weak());
     }
-    ui.add_space(10.0);
+    ui.add_space(14.0);
     let mut choose = false;
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let t = crate::theme::Tokens::get(ui.ctx());
-            choose = ui.add_enabled(name.is_some(), egui::Button::new(
-                egui::RichText::new("Choose location").color(t.on_accent)).fill(t.accent)).clicked();
-            if ui.button("Cancel").clicked() { *open = false; }
+            let action = egui::Button::new(egui::RichText::new("Choose location").color(egui::Color32::WHITE).size(14.0))
+                .fill(gc_green)
+                .stroke(egui::Stroke::new(1.0, gc_green))
+                .corner_radius(egui::CornerRadius::same(6))
+                .min_size(egui::vec2(128.0, 36.0));
+            let response = ui.add_enabled(name.is_some(), action);
+            if response.hovered() || response.has_focus() {
+                ui.painter().rect_stroke(response.rect, egui::CornerRadius::same(6), egui::Stroke::new(1.0, gc_lime), egui::StrokeKind::Inside);
+            }
+            choose = response.clicked();
+            if ui.add(egui::Button::new(egui::RichText::new("Cancel").color(t.text).size(14.0))
+                .fill(field).stroke(egui::Stroke::new(1.0, border))
+                .corner_radius(egui::CornerRadius::same(6))
+                .min_size(egui::vec2(80.0, 36.0))).clicked() { *open = false; }
         });
     });
     let escape = ui.input(|i| i.key_pressed(Key::Escape));

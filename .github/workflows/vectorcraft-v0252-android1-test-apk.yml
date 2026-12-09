@@ -114,6 +114,7 @@ jobs:
           grep -Fq 'pub fn set_android_preferences(' builder/source/vectorcraft/crates/ui-egui/src/menus.rs
           grep -Fq 'pub fn take_android_menu_bits()' builder/source/vectorcraft/crates/ui-egui/src/menus.rs
           grep -Fq 'fn moved_pixels_in_place(' builder/source/vectorcraft/crates/ui-egui/src/canvas/raster.rs
+          python3 candidate/tools/vectorcraft/test_v0253_word_pan.py builder 2>&1 | tee candidate-build-diagnostics/word-pan-validation.log
           grep -Fq 'vc_publish_pan_route' builder/source/craft-libs/crates/ui-contract/src/runtime/wheel.rs
           # Re-run the actual native scope and SAF queue tests, never substitute source-only success.
           rustc --edition=2024 --test candidate/tools/vectorcraft/native_pan_origin_v0252.rs -o "$RUNNER_TEMP/vc-pan-tests"
@@ -427,6 +428,7 @@ jobs:
           grep -Fq 'pub fn set_android_preferences(' builder/source/vectorcraft/crates/ui-egui/src/menus.rs
           grep -Fq 'pub fn take_android_menu_bits()' builder/source/vectorcraft/crates/ui-egui/src/menus.rs
           grep -Fq 'fn moved_pixels_in_place(' builder/source/vectorcraft/crates/ui-egui/src/canvas/raster.rs
+          python3 candidate/tools/vectorcraft/test_v0253_word_pan.py builder 2>&1 | tee candidate-build-diagnostics/word-pan-validation.log
           grep -Fq 'vc_publish_pan_route' builder/source/craft-libs/crates/ui-contract/src/runtime/wheel.rs
           # Re-run the actual native scope and SAF queue tests, never substitute source-only success.
           rustc --edition=2024 --test candidate/tools/vectorcraft/native_pan_origin_v0252.rs -o "$RUNNER_TEMP/vc-pan-tests"
@@ -802,6 +804,7 @@ jobs:
           grep -Fq 'pub fn set_android_preferences(' builder/source/vectorcraft/crates/ui-egui/src/menus.rs
           grep -Fq 'pub fn take_android_menu_bits()' builder/source/vectorcraft/crates/ui-egui/src/menus.rs
           grep -Fq 'fn moved_pixels_in_place(' builder/source/vectorcraft/crates/ui-egui/src/canvas/raster.rs
+          python3 candidate/tools/vectorcraft/test_v0253_word_pan.py builder 2>&1 | tee candidate-build-diagnostics/word-pan-validation.log
           grep -Fq 'vc_publish_pan_route' builder/source/craft-libs/crates/ui-contract/src/runtime/wheel.rs
           # Re-run the actual native scope and SAF queue tests, never substitute source-only success.
           rustc --edition=2024 --test candidate/tools/vectorcraft/native_pan_origin_v0252.rs -o "$RUNNER_TEMP/vc-pan-tests"

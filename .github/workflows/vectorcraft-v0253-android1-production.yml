@@ -1,0 +1,532 @@
+name: VectorCraft v0.25.3-android.1 approved Build 32 production compilation
+on:
+  push:
+    branches:
+      - release/vectorcraft-v0253-android1-build32-20261210
+    paths:
+      - .github/workflows/vectorcraft-v0253-android1-production.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: vectorcraft-v0253-android1-production
+  cancel-in-progress: false
+jobs:
+  production-apk:
+    name: Build approved production ARM64 signing payload
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/release/vectorcraft-v0253-android1-build32-20261210'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      UPSTREAM_SHA: c390b247d77ec5ee50ac5e2bde6acb41c7fa8b9d
+      BUILDER_SHA: 52308fbcb26d8d8625f35fc1f048813f8e1e12a8
+      VERSION_NAME: 0.25.3-android.1
+      VERSION_CODE: '16784924'
+      LAST_PUBLISHED_CODE: '16784908'
+      ORIGINAL_CERT: 7fc384231187a50f7ac3d6fe45e1f0c5b728e195ef24e783b087dce0d3af93f5
+      ARTCRAFT_TARGET_SDK: '35'
+      ARTCRAFT_BUILD_TOOLS_VERSION: 35.0.0
+      ARTCRAFT_NDK_VERSION: 27.2.12479018
+      # Build 22 recovery: bound peak rustc/LLVM memory for the disposable job.
+      CARGO_BUILD_JOBS: '1'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_RELEASE_LTO: 'off'
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '4'
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: '3'
+      CARGO_PROFILE_RELEASE_DEBUG: '0'
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+      CMAKE_BUILD_PARALLEL_LEVEL: '1'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 4864d0235c173badcd735e01518e4c423827bdee
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          ref: 615b313563043cacf0f3118e3d0b8c56d5c427b8
+          path: android-port
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: MostafaXS1/artcraft-android
+          ref: 52308fbcb26d8d8625f35fc1f048813f8e1e12a8
+          path: builder
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: storytold/vectorcraft
+          ref: f4922aa7ac99a4f6d56fc68a83a44945207ec610
+          path: builder/source/vectorcraft
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: storytold/vectorcraft
+          ref: c390b247d77ec5ee50ac5e2bde6acb41c7fa8b9d
+          path: latest
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: storytold/craft-libs
+          ref: 22334cf00f062aa4a34d8a4a26257e4397f46cb7
+          path: builder/source/craft-libs
+          persist-credentials: false
+      - name: Reconstruct protected Android.16 and transplant current official upstream
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C candidate rev-parse HEAD)" = "4864d0235c173badcd735e01518e4c423827bdee"
+          # Reuse the completed owner-approved candidate gates rather than rebuilding them.
+          GH_TOKEN="${{ github.token }}" gh api repos/KosmosSG/artcraft-android/actions/runs/48344796228 > "$RUNNER_TEMP/approved-run.json"
+          jq -e '.conclusion=="success" and .head_sha=="4864d0235c173badcd735e01518e4c423827bdee"' "$RUNNER_TEMP/approved-run.json"
+          test "$(git -C builder rev-parse HEAD)" = "$BUILDER_SHA"
+          test "$(git -C latest rev-parse HEAD)" = "$UPSTREAM_SHA"
+          test "$(git -C builder/source/craft-libs rev-parse HEAD)" = "22334cf00f062aa4a34d8a4a26257e4397f46cb7"
+          test "$VERSION_CODE" -gt "$LAST_PUBLISHED_CODE"
+          test ! -e builder/keys/artcraft-builder.jks
+          test ! -e android-port/keys/artcraft-builder.jks
+          bash candidate/tools/vectorcraft/reconstruct_v0241_android16.sh
+          mv builder/source/vectorcraft builder/source/vectorcraft-v0241-reference
+          mv latest builder/source/vectorcraft
+          mkdir -p candidate-build-diagnostics
+          python3 -m py_compile candidate/tools/vectorcraft/transplant_v0252_android1.py
+          python3 candidate/tools/vectorcraft/transplant_v0252_android1.py builder builder/source/vectorcraft-v0241-reference 2>&1 | tee candidate-build-diagnostics/upstream-transplant.log
+          grep -Fq 'PASS: v0.25.3 tooling trace explicitly ported' candidate-build-diagnostics/upstream-transplant.log
+          grep -Fq 'PASS: welcome-screen touch scroll and pointerless trackpad wheel routing staged' candidate-build-diagnostics/upstream-transplant.log
+          grep -Fq 'PASS: welcome routing uses public Craft overlay and egui modal state in single-window Android host' candidate-build-diagnostics/upstream-transplant.log
+          if grep -Fq 'overlay::modal_elsewhere(' builder/adapters/vectorcraft/src/lib.rs; then echo 'Unexpected private overlay API'; exit 1; fi
+          grep -Fq 'final int accent = Color.rgb(255, 159, 0);' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
+          grep -Fq 'final int accentText = Color.rgb(45, 0, 0);' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
+          grep -Fq 'vcAllowSystemEdgeBack();' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
+          grep -Fq 'vcSaveButton("Choose location", accent, accent, accentText)' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
+          VC_ACTIVITY=builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
+          # Both the live preview and the committed SAF filename must use the same validated helper.
+          test "$(grep -Fc 'vcSaveFilename(nameInput.getText().toString(), extensions, selected[0])' "$VC_ACTIVITY")" -eq 2
+          grep -Fq 'private static String vcSaveFilename(String raw, String[] extensions, int selected)' "$VC_ACTIVITY"
+          grep -Fq '"File to save: " + name' "$VC_ACTIVITY"
+          grep -Fq 'nameInput.addTextChangedListener(new android.text.TextWatcher()' "$VC_ACTIVITY"
+          grep -Fq 'vcRequestSave(id, name, mimeFor(name));' "$VC_ACTIVITY"
+          grep -Fq 'VECTORCRAFT_EDGE_BACK_CONFIRMED' "$VC_ACTIVITY"
+          grep -Fq 'VECTORCRAFT_ESCAPE_HANDLED' builder/vendor/android-activity/src/native_activity/mod.rs
+          grep -Fq 'queue.finish_event(ndk_event, vc_escape || handled == InputStatus::Handled);' builder/vendor/android-activity/src/native_activity/mod.rs
+          echo "PASS: shared live filename helper, SAF dispatch and Escape/edge guards present"
+          # Fail cheaply if the actual candidate sources lack the device fixes.
+          grep -Fq 'controller.show(WindowInsets.Type.navigationBars());' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
+          grep -Fq 'vc_menu_touch(ctx, raw);' builder/adapters/vectorcraft/src/lib.rs
+          grep -Fq 'vc_pen_motion_take()' builder/adapters/vectorcraft/src/lib.rs
+          grep -Fq 'vec2(26., 32.)' builder/source/vectorcraft/crates/ui-egui/src/chrome.rs
+          grep -Fq '(D) Don' builder/source/craft-libs/crates/ui-panels/src/dialog/unsaved.rs
+          grep -Fq '(C) Cancel' builder/source/craft-libs/crates/ui-panels/src/dialog/unsaved.rs
+          grep -Fq '(S) Save' builder/source/craft-libs/crates/ui-panels/src/dialog/unsaved.rs
+          test "$(git -C builder/source/vectorcraft rev-parse HEAD)" = "$UPSTREAM_SHA"
+          grep -q '^version = "0.25.3"' builder/source/vectorcraft/Cargo.toml
+          bash -n builder/lib/build-common.sh
+          rustfmt --edition 2024 --config skip_children=true --emit stdout builder/adapters/vectorcraft/src/lib.rs >/dev/null
+          test -f builder/adapters/vectorcraft/src/android_host_v0252.rs
+          test -f builder/adapters/vectorcraft/src/ime_bridge.rs
+          grep -Fq 'pub fn android_owner_unsaved_key(' builder/source/vectorcraft/crates/ui-egui/src/unsaved.rs
+          grep -Fq 'pub fn set_android_preferences(' builder/source/vectorcraft/crates/ui-egui/src/menus.rs
+          grep -Fq 'pub fn take_android_menu_bits()' builder/source/vectorcraft/crates/ui-egui/src/menus.rs
+          grep -Fq 'fn moved_pixels_in_place(' builder/source/vectorcraft/crates/ui-egui/src/canvas/raster.rs
+          python3 candidate/tools/vectorcraft/test_v0253_word_pan.py builder 2>&1 | tee candidate-build-diagnostics/word-pan-validation.log
+          grep -Fq 'PASS: pinned eframe geometry, visibility, checked surface and transparency APIs staged' candidate-build-diagnostics/upstream-transplant.log
+          grep -Fq 'PASS: desktop rfd excluded on Android; shared save flow and installed genuine SAF file service retained' candidate-build-diagnostics/upstream-transplant.log
+          test -s candidate-build-diagnostics/eframe-api-port.json
+          rustfmt --edition 2024 --config skip_children=true --emit stdout builder/vendor/egui-wgpu/src/lib.rs >/dev/null
+          rustfmt --edition 2024 --config skip_children=true --emit stdout builder/vendor/egui-wgpu/src/winit.rs >/dev/null
+          rustfmt --edition 2024 --config skip_children=true --emit stdout builder/vendor/egui-wgpu/src/renderer.rs >/dev/null
+          grep -Fq 'vc_publish_pan_route' builder/source/craft-libs/crates/ui-contract/src/runtime/wheel.rs
+          # Re-run the actual native scope and SAF queue tests, never substitute source-only success.
+          rustc --edition=2024 --test candidate/tools/vectorcraft/native_pan_origin_v0252.rs -o "$RUNNER_TEMP/vc-pan-tests"
+          "$RUNNER_TEMP/vc-pan-tests"
+          rustc --edition=2024 --test candidate/tools/vectorcraft/test_android_host_v0252.rs -o "$RUNNER_TEMP/vc-saf-tests"
+          "$RUNNER_TEMP/vc-saf-tests"
+          rustfmt --edition 2024 --config skip_children=true --emit stdout builder/vendor/egui-winit/src/lib.rs >/dev/null
+          rustfmt --edition 2024 --config skip_children=true --emit stdout builder/adapters/vectorcraft/src/ime_bridge.rs >/dev/null
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Validate staged live Save As filename and Escape routes
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p candidate-build-diagnostics
+          python3 candidate/tools/vectorcraft/test_v0253_save_preview_escape.py builder 2>&1 | tee candidate-build-diagnostics/save-preview-escape-validation.log
+      # Reuse only an official, SHA-256 verified Gradle ZIP; avoid another
+      # 20-minute Rust compile ending in a Gradle download HTTP 504.
+      - name: Restore Gradle 8.11.1 distribution cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/vectorcraft-gradle/gradle-8.11.1-bin.zip
+          key: vectorcraft-gradle-8.11.1-bin-f397b287-v1
+      - name: Prefetch and verify Gradle 8.11.1 before ARM64 compilation
+        shell: bash
+        run: |
+          set -euo pipefail
+          GRADLE_SHA="f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6"
+          CACHE="$HOME/.cache/vectorcraft-gradle"
+          ZIP="$CACHE/gradle-8.11.1-bin.zip"
+          mkdir -p "$CACHE"
+          if ! (test -s "$ZIP" && echo "$GRADLE_SHA  $ZIP" | sha256sum --check --status); then
+            rm -f "$ZIP" "$ZIP.part"
+            ok=0
+            for source in \
+              "https://downloads.gradle.org/distributions/gradle-8.11.1-bin.zip" \
+              "https://services.gradle.org/distributions/gradle-8.11.1-bin.zip"; do
+              for attempt in 1 2 3; do
+                echo "Gradle 8.11.1 fetch attempt $attempt: $source"
+                if curl --fail --location --silent --show-error \
+                    --retry 2 --retry-all-errors --retry-delay 3 \
+                    --connect-timeout 20 --max-time 300 \
+                    --output "$ZIP.part" "$source" \
+                    && echo "$GRADLE_SHA  $ZIP.part" | sha256sum --check --status; then
+                  mv "$ZIP.part" "$ZIP"
+                  ok=1
+                  break 2
+                fi
+                rm -f "$ZIP.part"
+              done
+            done
+            if [[ "$ok" -ne 1 ]]; then
+              echo "::error::Pinned Gradle ZIP unavailable/mismatched; aborting before expensive Rust compilation"
+              exit 1
+            fi
+          fi
+          echo "$GRADLE_SHA  $ZIP" | sha256sum --check
+          # Pinned builder copies templates/gradle to the generated launcher.
+          # Modify only this disposable checkout; no permanent release changes.
+          python3 - "$ZIP" "$GRADLE_SHA" <<'PY'
+          from pathlib import Path
+          import sys
+          zip_path=Path(sys.argv[1]).resolve()
+          expected=sys.argv[2]
+          props=Path("builder/templates/gradle/gradle/wrapper/gradle-wrapper.properties")
+          original=props.read_text()
+          remote=r"distributionUrl=https\://services.gradle.org/distributions/gradle-8.11.1-bin.zip"
+          assert original.count(remote)==1, "Unreviewed Gradle wrapper template; refuse modification"
+          uri=zip_path.as_uri().replace(":",r"\:")
+          updated=original.replace(remote,"distributionUrl="+uri)
+          assert "distributionSha256Sum=" not in updated
+          updated+="distributionSha256Sum="+expected+"\n"
+          props.write_text(updated)
+          assert "distributionUrl=file\:///" in updated
+          print("PASS: official SHA-256 Gradle 8.11.1 ZIP; local wrapper URL; no late remote download")
+          PY
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - name: Install Android 35, tools and NDK 27.2 once
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          test -x "$SDKMANAGER"
+          "$SDKMANAGER" --install 'ndk;27.2.12479018' 'platforms;android-35' 'build-tools;35.0.0'
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_PATH"
+      - name: Prepare production package and owner artwork
+        shell: bash
+        run: |
+          set -euo pipefail
+          javap -classpath "$ANDROID_HOME/platforms/android-35/android.jar" android.view.PixelCopy >/dev/null
+          python3 android-port/tools/vectorcraft/prepare_builder.py builder "$VERSION_NAME" "$VERSION_CODE"
+          # Android.3: the real Vc mark is the clickable top-left menu,
+          # native launch window is brand maroon, and icon safe-zone padding
+          # applies to both Android adaptive and legacy mipmaps.
+          # VectorCraft NativeActivity needs no AppCompat, Kotlin or
+          # GameActivity. Do not pull them into the final DEX/resources.
+          python3 android-port/tools/vectorcraft/patch_compact_apk_v020.py builder android-port
+          # Fail *before* expensive ARM64 Rust compilation if the generated
+          # Gradle theme still points to AppCompat after its dependency removal.
+          python3 - <<'PY'
+          from pathlib import Path
+          source=Path("builder/lib/android_project.py").read_text()
+          assert 'parent="android:style/Theme.Material.NoActionBar"' in source
+          assert 'parent="Theme.SplashScreen"' in source
+          assert "implementation 'androidx.core:core-splashscreen:1.0.1'" in source
+          assert 'postSplashScreenTheme' in source
+          assert 'parent="Theme.AppCompat.NoActionBar"' not in source
+          assert "implementation 'androidx.appcompat:" not in source
+          assert "implementation 'androidx.games:" not in source
+          assert 'android:windowFullscreen' in source
+          assert 'useLegacyPackaging = true' in source
+          assert 'useLegacyPackaging = false' not in source
+          print("PASS: native Vc theme and compressed ARM64 test package; no AppCompat mismatch")
+          PY
+          # Reuse unchanged system-font symlink layout across cold launches
+          # without affecting native font fallbacks or SAF imported fonts.
+          python3 android-port/tools/vectorcraft/patch_cached_system_fonts_v020.py builder
+          python3 android-port/tools/vectorcraft/patch_android23_font_fastpath.py builder
+          grep -Fq 'vectorcraft_android24.py' builder/lib/build-common.sh
+          grep -Fq 'vectorcraft_android25.py' builder/lib/build-common.sh
+          grep -Fq 'vectorcraft_android1_trackpad.py' builder/lib/build-common.sh
+          grep -Fq 'vc_pad_diagnostics()' builder/adapters/vectorcraft/src/lib.rs
+          grep -Fq 'VC_QUIT_ANDROID2 stage=native_loop_returned' builder/adapters/vectorcraft/src/lib.rs
+          grep -Fq 'android25_after_native_onCreate' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
+          grep -Fq 'vcAndroid24RevealNativeBuffer' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
+          # Approved Build 32: stable package; keep Java/JNI namespace intact.
+          python3 - <<'PY'
+          from pathlib import Path
+          s=Path("builder/lib/android_project.py").read_text()
+          assert s.count("applicationId '{_groovy(namespace)}'")==1
+          assert ".candidate_v0253a1" not in s and ".test'" not in s
+          print("PASS: production application ID retained")
+          PY
+          python3 -m pip install --disable-pip-version-check 'Pillow==11.3.0'
+          # Owner supplied a NEW flat Vc artwork; the previous glossy approved
+          # icon is preserved for older releases but must not enter this candidate.
+          python3 android-port/tools/vectorcraft/render_owner_icon.py \
+            android-port/assets/branding/vectorcraft/vc-owner-20261103.svg \
+            "$RUNNER_TEMP/vectorcraft-test-icon.png"
+          python3 - "$RUNNER_TEMP/vectorcraft-test-icon.png" <<'PY'
+          from PIL import Image
+          import sys
+          icon=Image.open(sys.argv[1]).convert("RGBA")
+          assert icon.size==(1024,1024) and icon.getpixel((0,0))[3]==0
+          assert icon.getpixel((512,80))[:3]==(45,0,0)
+          orange=icon.getpixel((420,450))
+          assert orange[0]>180 and orange[1]>70 and orange[2]<80
+          print("PASS: owner dark-maroon/orange Vc artwork and transparent corners")
+          PY
+          python3 android-port/tools/vectorcraft/adaptive_safe.py builder vectorcraft
+          python3 android-port/tools/vectorcraft/install_android_brand.py builder "$RUNNER_TEMP/vectorcraft-test-icon.png"
+          grep -Fq 'self.inner.raw_input(ctx, raw);' builder/adapters/vectorcraft/src/lib.rs
+          # System install request permission and generated class must reach
+          # the final build. No production keys, no installer invocations in CI.
+          grep -Fq '"android.permission.REQUEST_INSTALL_PACKAGES"' builder/adapters/vectorcraft/Cargo.toml
+          test -f builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftUpdateInstaller.java
+          grep -Fq 'session.commit(sender.getIntentSender())' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftUpdateInstaller.java
+
+      - name: Restore pinned Cargo dependency download cache
+        id: vc-cargo-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            ~/.cargo/git/db
+          key: vc-cargo-downloads-linux-v0253-c390b24-22334cf-v1
+          restore-keys: |
+            vc-cargo-downloads-linux-v0252-b8e28a9-052344f-v1
+      - name: Reuse Gradle Maven dependency cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: vc-gradle-maven-linux-v0252-52308fb-sdk35-v1
+      - name: Capture runner limits and constrain Gradle workers
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p candidate-build-diagnostics
+          {
+            date -u
+            uname -srmo
+            nproc
+            free -h
+            swapon --show
+            df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
+            df -i "$GITHUB_WORKSPACE"
+            ulimit -a
+            cat /proc/self/cgroup
+            for f in memory.max memory.high memory.current memory.peak memory.events memory.swap.max cpu.max pids.max; do
+              if [ -r "/sys/fs/cgroup/$f" ]; then
+                printf '%s: ' "$f"
+                cat "/sys/fs/cgroup/$f"
+              fi
+            done
+            printf 'Cargo jobs=%s LTO=%s codegen units=%s opt=%s debug=%s\n' "$CARGO_BUILD_JOBS" "$CARGO_PROFILE_RELEASE_LTO" "$CARGO_PROFILE_RELEASE_CODEGEN_UNITS" "$CARGO_PROFILE_RELEASE_OPT_LEVEL" "$CARGO_PROFILE_RELEASE_DEBUG"
+            rustc --version
+            cargo --version
+          } | tee candidate-build-diagnostics/runner-limits.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("builder/lib/android_project.py")
+          s = p.read_text()
+          old = "org.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8"
+          assert s.count(old) == 1, "Unexpected Gradle JVM configuration"
+          p.write_text(s.replace(old, "org.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8\norg.gradle.workers.max=1\norg.gradle.parallel=false\norg.gradle.daemon=false", 1))
+          PY
+      - name: Upload runner limits before native compilation
+        uses: actions/upload-artifact@v4
+        with:
+          name: VectorCraft-runner-resource-baseline
+          path: candidate-build-diagnostics/runner-limits.txt
+          retention-days: 7
+      - name: Compile optimized ARM64 production package (temporary builder key)
+        shell: bash
+        timeout-minutes: 260
+        run: |
+          set -euo pipefail
+          test "$(git -C builder/source/vectorcraft rev-parse HEAD)" = "$UPSTREAM_SHA"
+          test ! -e builder/keys/artcraft-builder.jks
+          # Verify final dependency resolution inside the builder after all vendor copies.
+          cp candidate/tools/vectorcraft/bind_v0252_android1_craft_libs.py builder/tools/
+          cp candidate/tools/vectorcraft/audit_v0253_android_graph.py builder/tools/
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("builder/lib/build-common.sh")
+          s=p.read_text()
+          anchor='say 6 "Building $TITLE ($MODE)..."'
+          assert s.count(anchor)==1
+          gate='''if [[ "$APP" == "vectorcraft" ]]; then
+              cargo metadata --manifest-path "$SRC/Cargo.toml" --format-version 1 --filter-platform aarch64-linux-android > "$RUNNER_TEMP/vc-final-metadata.json"
+              python3 "$ROOT/tools/bind_v0252_android1_craft_libs.py" "$ROOT" --metadata "$RUNNER_TEMP/vc-final-metadata.json"
+              python3 "$ROOT/tools/audit_v0253_android_graph.py" "$ANDROID_DIR/Cargo.toml" "$ROOT/../candidate-build-diagnostics/android-graph"
+          fi
+          '''
+          s=s.replace(anchor,gate+anchor,1)
+          p.write_text(s)
+          PY
+          mkdir -p candidate-build-diagnostics
+          df -h | tee candidate-build-diagnostics/disk-before.txt
+          free -h | tee candidate-build-diagnostics/memory-before.txt
+          # Periodic flushed resource samples show the last observable compiler
+          # state even if the build process dies. Never print command arguments,
+          # environment variables or credentials.
+          (
+            while true; do
+              printf '\n=== VectorCraft resource heartbeat %s ===\n' "$(date -u +%FT%TZ)"
+              free -m
+              df -h "$GITHUB_WORKSPACE"
+              for f in memory.current memory.peak memory.events memory.pressure; do
+                if [ -r "/sys/fs/cgroup/$f" ]; then
+                  printf '%s: ' "$f"
+                  cat "/sys/fs/cgroup/$f"
+                fi
+              done
+              ps -eo pid,comm,rss,pcpu --sort=-rss | head -n 12 || true
+              sleep 60
+            done
+          ) > >(tee -a candidate-build-diagnostics/resource-heartbeat.log) 2>&1 &
+          monitor_pid=$!
+          trap 'kill "$monitor_pid" 2>/dev/null || true; wait "$monitor_pid" 2>/dev/null || true' EXIT
+          # Finish inside the Actions deadline, with time to upload diagnostics.
+          set +e
+          timeout --signal=TERM --kill-after=30s 240m /usr/bin/time -v -o candidate-build-diagnostics/build-time.txt bash builder/build.sh -vectorcraft --noupdate "-appicon=$RUNNER_TEMP/vectorcraft-test-icon.png" 2>&1 | tee candidate-build-diagnostics/build.log
+          build_status=${PIPESTATUS[0]}
+          set -e
+          kill "$monitor_pid" 2>/dev/null || true
+          wait "$monitor_pid" 2>/dev/null || true
+          trap - EXIT
+          if [ -r /sys/fs/cgroup/memory.events ]; then
+            cat /sys/fs/cgroup/memory.events | tee candidate-build-diagnostics/memory-events-after.txt
+          fi
+          printf 'builder_exit_code=%s\n' "$build_status" | tee candidate-build-diagnostics/status.txt
+          df -h > candidate-build-diagnostics/disk-after.txt
+          free -h > candidate-build-diagnostics/memory-after.txt
+          if test -f builder/logs/vectorcraft-arm64-preflight.log; then
+            cp builder/logs/vectorcraft-arm64-preflight.log candidate-build-diagnostics/
+          fi
+          if [ "$build_status" -ne 0 ]; then
+            { echo '### ARM64 candidate failure'; echo '~~~'; tail -n 80 candidate-build-diagnostics/build.log; echo '~~~'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ "$build_status" -ne 0 ]; then
+            echo "::error::VectorCraft candidate builder exited $build_status (124 means timeout)"
+            exit "$build_status"
+          fi
+          grep -Fq 'VcPanOrigin::Glass' builder/source/vectorcraft/vendor/winit/src/platform_impl/android/mod.rs
+          grep -Fq 'vc_pen_observe' builder/source/vectorcraft/vendor/winit/src/platform_impl/android/mod.rs
+          grep -Fq 'pub fn vc_pen_motion_take()' builder/source/vectorcraft/vendor/winit/src/platform/android.rs
+          grep -Fq 'vc_pan_gain' builder/source/vectorcraft/vendor/egui-winit/src/lib.rs
+          grep -Fq 'self.vc_ime_reset.retire(retired_ime_resets);' builder/source/vectorcraft/vendor/egui-winit/src/lib.rs
+          test -f builder/source/vectorcraft/vendor/egui-winit/src/vc_ime_reset.rs
+          grep -Fq 'pub fn mouse_motion_needs_repaint(' builder/source/vectorcraft/vendor/egui-winit/src/lib.rs
+          test -f builder/source/vectorcraft/vendor/egui-winit/src/vc_pointer_repaint.rs
+          grep -Fq 'self.inner.raw_input(ctx, raw);' builder/source/vectorcraft/apps/vectorcraft-android/src/lib.rs
+          grep -Fq 'embed::before_input' builder/source/vectorcraft/apps/vectorcraft-android/src/lib.rs
+          test "$(git -C builder/source/vectorcraft rev-parse HEAD)" = "$UPSTREAM_SHA"
+          test "$(find builder/output -maxdepth 1 -type f -name '*.apk' | wc -l)" -eq 1
+      - name: Verify production package, ARM64, temporary signer and version
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p pre-sign
+          APK="$(find builder/output -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$AAPT" dump badging "$APK" > pre-sign/badging.txt
+          "$AAPT" dump resources "$APK" > pre-sign/resources.txt
+          "$APKSIGNER" verify --verbose --print-certs "$APK" > pre-sign/signature.txt
+          python3 - "$APK" <<'PY'
+          import json,os,re,sys,zipfile,hashlib
+          from pathlib import Path
+          apk=Path(sys.argv[1])
+          badging=Path("pre-sign/badging.txt").read_text()
+          resources=Path("pre-sign/resources.txt").read_text()
+          match=re.search(r"^package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'",badging,re.M)
+          assert match and match.groups()==("com.artcraft.vectorcraft",os.environ["VERSION_CODE"],os.environ["VERSION_NAME"]),match
+          assert int(match.group(2)) > int(os.environ["LAST_PUBLISHED_CODE"])
+          assert re.search(r"^launchable-activity: name='com\.artcraft\.vectorcraft\.VectorCraftActivity'",badging,re.M)
+          sig=Path("pre-sign/signature.txt").read_text()
+          fingerprints=re.findall(r"Signer #\d+ certificate SHA-256 digest: ([a-fA-F0-9]{64})",sig)
+          assert len(fingerprints)==1 and fingerprints[0].lower()!=os.environ["ORIGINAL_CERT"], "Production build payload must use temporary key before original signing"
+          with zipfile.ZipFile(apk) as z:
+              assert z.testzip() is None
+              files=z.namelist()
+              libs=[x for x in files if x.startswith("lib/") and x.endswith(".so")]
+              assert libs and all(x.startswith("lib/arm64-v8a/") for x in libs),libs
+              assert "lib/arm64-v8a/libvectorcraft_android.so" in files
+              assert z.getinfo("lib/arm64-v8a/libvectorcraft_android.so").compress_type == zipfile.ZIP_DEFLATED, "Native library not compressed"
+              dex=[z.read(x) for x in files if x.endswith(".dex")]
+              assert dex and any(b"VectorCraftActivity" in x for x in dex)
+              assert any(b"vcMoveTaskToBackground" in x and b"moveTaskToBack" in x for x in dex), "Back minimization missing from packaged DEX"
+              for marker in (b"vcSaveFilename", b"File to save:", b"VECTORCRAFT_EDGE_BACK_CONFIRMED"):
+                  assert any(marker in x for x in dex), marker
+              # aapt2/Gradle compiles launcher mipmap entries into resources.arsc;
+              # individual ic_launcher files do NOT necessarily appear as ZIP names.
+              assert "resources.arsc" in files, "Android compiled resources missing"
+          assert "mipmap/ic_launcher" in resources or "drawable/ic_launcher" in resources, "Android launcher icon resource missing"
+          report={"source_commit":os.environ["GITHUB_SHA"],"build_number":os.environ["GITHUB_RUN_NUMBER"],"run_id":os.environ["GITHUB_RUN_ID"],"upstream_sha":os.environ["UPSTREAM_SHA"],"builder_sha":os.environ["BUILDER_SHA"],"package":match.group(1),"version_code":int(match.group(2)),"version_name":match.group(3),"test_certificate_sha256":fingerprints[0].lower(),"original_certificate_used":False,"apk_sha256":hashlib.sha256(apk.read_bytes()).hexdigest(),"install_mode":"production package; not for installation until original signing","device_checks":"Owner accepted isolated Build 32; production package verification pending","approved_source_commit":"4864d0235c173badcd735e01518e4c423827bdee","approved_test_run":48344796228}
+          Path("pre-sign/verification.json").write_text(json.dumps(report,indent=2)+"\n")
+          print("PASS: production signing payload, correct ARM64, launcher, app identity, icon and version")
+          PY
+          cp "$APK" "pre-sign/VectorCraft-v$VERSION_NAME-PRODUCTION-PAYLOAD-TEMP-SIGNED-NOT-FOR-INSTALL.apk"
+          (cd pre-sign && sha256sum *.apk > SHA256SUMS.txt)
+          # Compare against prior test APK (163407944 bytes); this candidate
+          # compresses native code in the package, extracting once on install.
+          python3 - "$APK" <<'PY'
+          import json,sys,zipfile
+          from pathlib import Path
+          path=Path(sys.argv[1])
+          with zipfile.ZipFile(path) as z:
+              entries=sorted(z.infolist(),key=lambda e:e.file_size,reverse=True)
+              total_lib=sum(e.file_size for e in entries if e.filename.startswith("lib/") and e.filename.endswith(".so"))
+              details=[{"path":e.filename,"raw_bytes":e.file_size,"compressed_bytes":e.compress_size}
+                       for e in entries[:12]]
+              report={"apk_bytes":path.stat().st_size,"native_library_raw_bytes":total_lib,
+                      "largest_entries":details,"release_symbols_stripped":True,
+                      "unused_androidx_gameactivity_removed":True,
+                      "native_library_compressed_in_apk":True,
+                      "native_library_extracted_at_install":True,
+                      "previous_uncompressed_apk_bytes":163407944,
+                      "apk_download_bytes_saved":163407944-path.stat().st_size}
+              if report["apk_download_bytes_saved"] <= 0:
+                  print("WARNING: APK size exceeds comparison baseline; record best-effort review")
+          Path("pre-sign/size-report.json").write_text(json.dumps(report,indent=2)+"\n")
+          print("PASS: APK size report recorded",report["apk_bytes"],"bytes")
+          PY
+          cp candidate-build-diagnostics/save-preview-escape-validation.log pre-sign/
+          cp candidate-build-diagnostics/build-time.txt pre-sign/
+          cp candidate-build-diagnostics/runner-limits.txt pre-sign/
+          cp candidate-build-diagnostics/resource-heartbeat.log pre-sign/
+      - name: Upload production-package temporary signing payload
+        uses: actions/upload-artifact@v4
+        with:
+          name: VectorCraft-v0.25.3-android.1-PRODUCTION-PAYLOAD-NOT-FOR-INSTALL
+          path: pre-sign/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload failure diagnostics
+        if: always() && (failure() || cancelled())
+        uses: actions/upload-artifact@v4
+        with:
+          name: VectorCraft-production-failure-log
+          path: candidate-build-diagnostics/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Remove temporary builder signing materials
+        if: always()
+        shell: bash
+        run: rm -rf builder/keys

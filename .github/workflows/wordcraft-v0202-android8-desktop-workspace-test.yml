@@ -733,6 +733,26 @@ jobs:
                   return t;
               }
               // WC_PREMIUM_SAVE_DIALOG_V1: retained theme and save transport.
+              // WC_SAVE_FILENAME_V1: editable name, replace only supported suffixes.
+              private String wcSaveStem(String input, String[] exts) {
+                  String name = input.trim();
+                  int dot = name.lastIndexOf('.');
+                  if (dot > 0) {
+                      String suffix = name.substring(dot + 1);
+                      if (suffix.equalsIgnoreCase("markdown")) return name.substring(0, dot);
+                      for (String ext : exts) {
+                          if (suffix.equalsIgnoreCase(ext)) return name.substring(0, dot);
+                      }
+                  }
+                  return name;
+              }
+              private String wcSaveName(String input, String[] exts, int selected) {
+                  String base = wcSaveStem(input, exts);
+                  if (base.isEmpty() || base.equals(".") || base.equals("..") ||
+                      base.endsWith(".") || !safeName(base).equals(base)) return null;
+                  if (base.length() + exts[selected].length() + 1 > 180) return null;
+                  return base + "." + exts[selected];
+              }
               // WC_FILMCRAFT_STYLE_SAVE_V2: compact desktop-style dropdown, no always-open radio list.
               private void wcShowSaveFormat(long id, String stem, String[] names, String[] exts, boolean dark) {
                   final int bg = dark ? 0xff202020 : 0xffffffff;
@@ -752,6 +772,23 @@ jobs:
                   android.widget.TextView title = wcText("Save As", 22, fg, false);
                   title.setAccessibilityHeading(true);
                   panel.addView(title, new android.widget.LinearLayout.LayoutParams(-1, -2));
+                  android.widget.TextView nameLabel = wcText("File name", 13, fg, false);
+                  android.widget.LinearLayout.LayoutParams nameLabelParams = new android.widget.LinearLayout.LayoutParams(-1, -2);
+                  nameLabelParams.topMargin = wcDp(15); nameLabelParams.bottomMargin = wcDp(5);
+                  panel.addView(nameLabel, nameLabelParams);
+                  final android.widget.EditText filename = new android.widget.EditText(this);
+                  filename.setSingleLine(true);
+                  filename.setTextSize(14); filename.setTextColor(fg); filename.setHintTextColor(muted);
+                  filename.setHint("Untitled");
+                  filename.setContentDescription("File name, without extension");
+                  filename.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+                  filename.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+                  filename.setPadding(wcDp(10), 0, wcDp(10), 0);
+                  filename.setBackground(wcShape(field, edge, 5));
+                  filename.setText(stem); filename.setSelectAllOnFocus(true);
+                  filename.setOnFocusChangeListener((v, focused) ->
+                      filename.setBackground(wcShape(field, focused ? blue : edge, 5)));
+                  panel.addView(filename, new android.widget.LinearLayout.LayoutParams(-1, wcDp(42)));
                   android.widget.TextView label = wcText("File format", 13, fg, false);
                   android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(-1, -2);
                   lp.topMargin = wcDp(15); lp.bottomMargin = wcDp(5);
@@ -771,12 +808,23 @@ jobs:
                   android.widget.TextView arrow = wcText("\u25BE", 18, muted, false);
                   combo.addView(arrow, new android.widget.LinearLayout.LayoutParams(-2, -1));
                   panel.addView(combo, new android.widget.LinearLayout.LayoutParams(-1, wcDp(38)));
-                  android.widget.TextView preview = wcText(stem + "." + exts[0], 12, muted, false);
+                  android.widget.TextView preview = wcText("", 12, muted, false);
                   preview.setSingleLine(true);
                   preview.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
                   android.widget.LinearLayout.LayoutParams pp = new android.widget.LinearLayout.LayoutParams(-1, -2);
                   pp.topMargin = wcDp(8);
                   panel.addView(preview, pp);
+                  final Runnable refreshName = () -> {
+                      String name = wcSaveName(filename.getText().toString(), exts, selected[0]);
+                      preview.setText(name == null ? "Enter a valid file name" : name);
+                      if (name != null) filename.setError(null);
+                  };
+                  filename.addTextChangedListener(new android.text.TextWatcher() {
+                      @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
+                      @Override public void onTextChanged(CharSequence text, int start, int before, int count) { refreshName.run(); }
+                      @Override public void afterTextChanged(android.text.Editable text) {}
+                  });
+                  refreshName.run();
 
                   final android.widget.ListPopupWindow popup = new android.widget.ListPopupWindow(this);
                   popup.setAnchorView(combo);
@@ -795,7 +843,7 @@ jobs:
                   popup.setOnItemClickListener((parent, v, position, itemId) -> {
                       selected[0] = position;
                       value.setText(names[position]);
-                      preview.setText(stem + "." + exts[position]);
+                      refreshName.run();
                       combo.setContentDescription("File format, " + names[position]);
                       popup.dismiss();
                       combo.requestFocus();
@@ -840,16 +888,38 @@ jobs:
                   cancel.setBackground(wcShape(field, edge, 5));
                   footer.addView(cancel, new android.widget.LinearLayout.LayoutParams(wcDp(88), wcDp(36)));
                   android.widget.Button next = new android.widget.Button(this);
-                  next.setAllCaps(false); next.setText("Save"); next.setTextColor(0xffffffff);
+                  next.setAllCaps(false); next.setText("Choose location"); next.setTextColor(0xffffffff);
                   next.setBackground(wcShape(blue, 0, 5));
-                  android.widget.LinearLayout.LayoutParams np = new android.widget.LinearLayout.LayoutParams(wcDp(90), wcDp(36));
+                  android.widget.LinearLayout.LayoutParams np = new android.widget.LinearLayout.LayoutParams(wcDp(136), wcDp(36));
                   np.leftMargin = wcDp(8); footer.addView(next, np);
                   cancel.setOnClickListener(v -> dialog.cancel());
-                  next.setOnClickListener(v -> {
+                  final Runnable chooseLocation = () -> {
                       int pick = selected[0];
+                      String name = wcSaveName(filename.getText().toString(), exts, pick);
+                      if (name == null) {
+                          filename.requestFocus();
+                          filename.setError("Use a non-empty name with letters, numbers, spaces, dots, underscores, hyphens or parentheses (180 characters max including extension).");
+                          return;
+                      }
                       wcSelectedSuffix.put(id, exts[pick]);
-                      popup.dismiss(); dialog.dismiss();
-                      safRequestSave(id, stem + "." + exts[pick]);
+                      popup.dismiss();
+                      android.view.inputmethod.InputMethodManager keyboard =
+                          (android.view.inputmethod.InputMethodManager) getSystemService(android.content.Context.INPUT_METHOD_SERVICE);
+                      if (keyboard != null) keyboard.hideSoftInputFromWindow(filename.getWindowToken(), 0);
+                      dialog.dismiss();
+                      safRequestSave(id, name);
+                  };
+                  next.setOnClickListener(v -> chooseLocation.run());
+                  filename.setOnEditorActionListener((v, action, event) -> {
+                      if (action == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
+                          chooseLocation.run(); return true;
+                      }
+                      return false;
+                  });
+                  filename.setOnKeyListener((v, code, event) -> {
+                      if (code != android.view.KeyEvent.KEYCODE_ENTER && code != android.view.KeyEvent.KEYCODE_NUMPAD_ENTER) return false;
+                      if (event.getAction() == android.view.KeyEvent.ACTION_UP && !event.isCanceled()) chooseLocation.run();
+                      return true;
                   });
                   dialog.setContentView(panel);
                   dialog.setCanceledOnTouchOutside(false);
@@ -872,6 +942,8 @@ jobs:
                       w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
                       android.view.WindowManager.LayoutParams attrs = w.getAttributes();
                       attrs.dimAmount = 0.32f; w.setAttributes(attrs);
+                      w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN |
+                          android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
                       w.setLayout(Math.min(wcDp(410), getResources().getDisplayMetrics().widthPixels - wcDp(24)), -2);
                   }
                   combo.requestFocus();
@@ -894,8 +966,7 @@ jobs:
                                   extensions[i] = type.getString("ext");
                                   if (!extensions[i].matches("[a-z0-9]{1,12}")) throw new IllegalArgumentException("Invalid save format");
                               }
-                              int dot = original.lastIndexOf('.');
-                              String stem = dot > 0 ? original.substring(0, dot) : original;
+                              String stem = wcSaveStem(original, extensions);
                               wcShowSaveFormat(id, stem, names, extensions, request.optBoolean("dark", false));
                           } catch (Exception e) { enqueueError(id, "save", e.toString()); }
                       });
@@ -1093,6 +1164,8 @@ jobs:
           assert "WC_SAVE_TYPES:" in activity.read_text()
           assert "WC_PREMIUM_SAVE_DIALOG_V1" in activity.read_text()
           assert "WC_FILMCRAFT_STYLE_SAVE_V2" in activity.read_text()
+          assert "WC_SAVE_FILENAME_V1" in activity.read_text()
+          assert "safRequestSave(id, name);" in activity.read_text()
           assert "ListPopupWindow" in activity.read_text()
           assert "WC_ESCAPE_BACK_V3" in activity.read_text()
           assert "wcGestureBackProgress" in activity.read_text()
@@ -1635,6 +1708,7 @@ jobs:
           grep -F 'WC_PREMIUM_SAVE_DIALOG_V1' "builder/source/wordcraft/apps/wordcraft-android/java/$java_pkg/"*Activity.java
           grep -F 'WC_ESCAPE_BACK_V3' "builder/source/wordcraft/apps/wordcraft-android/java/$java_pkg/"*Activity.java
           grep -F 'WC_FILMCRAFT_STYLE_SAVE_V2' "builder/source/wordcraft/apps/wordcraft-android/java/$java_pkg/"*Activity.java
+          grep -F 'WC_SAVE_FILENAME_V1' "builder/source/wordcraft/apps/wordcraft-android/java/$java_pkg/"*Activity.java
           grep -F 'WC_DESKTOP_KEYS_V1' builder/source/wordcraft/apps/wordcraft-android/src/wordcraft_android.rs
           mkdir -p candidate
           cp "$apk" candidate/WordCraft-v0.20.2-android.8-ARM64-TEST.apk
@@ -1658,7 +1732,7 @@ jobs:
             "input":"physical Escape and desktop keymap bridge source checks; tablet verification pending",
             "battery_thermal":"not measured on device",
             "security":"existing dependency audit and disposable signing retained; inherited ZIP regression warning remains",
-            "ui_ux":"FilmCraft-style compact dropdown and native picker; tablet verification pending",
+            "ui_ux":"FilmCraft-style compact dropdown, editable filename and native picker; tablet verification pending",
             "apk_size":"best effort: inherited native strip and release optimization",
             "regression":"inspect actual CI results; device round-trip pending"
           }

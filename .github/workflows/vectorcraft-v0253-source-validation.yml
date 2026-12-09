@@ -1,0 +1,169 @@
+name: VectorCraft v0.25.3 source-only validation before Build 26
+on:
+  push:
+    branches:
+      - integration/vectorcraft-v0252-android1-20261206
+    paths:
+      - .github/workflows/vectorcraft-v0253-source-validation.yml
+      - .github/vectorcraft-v0253-source-validation.trigger
+permissions:
+  contents: read
+concurrency:
+  group: vectorcraft-v0253-source-validation
+  cancel-in-progress: false
+jobs:
+  reconstruct-only:
+    name: Complete reconstructed Java/Rust source validation
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/vectorcraft-v0252-android1-20261206'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      UPSTREAM_SHA: c390b247d77ec5ee50ac5e2bde6acb41c7fa8b9d
+      BUILDER_SHA: 52308fbcb26d8d8625f35fc1f048813f8e1e12a8
+      VERSION_NAME: 0.25.3-android.1
+      VERSION_CODE: '16784924'
+      LAST_PUBLISHED_CODE: '16784908'
+      ORIGINAL_CERT: 7fc384231187a50f7ac3d6fe45e1f0c5b728e195ef24e783b087dce0d3af93f5
+      ARTCRAFT_TARGET_SDK: '35'
+      ARTCRAFT_BUILD_TOOLS_VERSION: 35.0.0
+      ARTCRAFT_NDK_VERSION: 27.2.12479018
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      # Strip native symbol tables but retain Release opt-level 3 / thin-LTO
+      # to avoid slowing startup, painting, font import or trackpad gestures.
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          ref: 615b313563043cacf0f3118e3d0b8c56d5c427b8
+          path: android-port
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: MostafaXS1/artcraft-android
+          ref: 52308fbcb26d8d8625f35fc1f048813f8e1e12a8
+          path: builder
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: storytold/vectorcraft
+          ref: f4922aa7ac99a4f6d56fc68a83a44945207ec610
+          path: builder/source/vectorcraft
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: storytold/vectorcraft
+          ref: c390b247d77ec5ee50ac5e2bde6acb41c7fa8b9d
+          path: latest
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: storytold/craft-libs
+          ref: 22334cf00f062aa4a34d8a4a26257e4397f46cb7
+          path: builder/source/craft-libs
+          persist-credentials: false
+      - name: Reconstruct protected Android.16 and transplant current official upstream
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C builder rev-parse HEAD)" = "$BUILDER_SHA"
+          test "$(git -C latest rev-parse HEAD)" = "$UPSTREAM_SHA"
+          test "$(git -C builder/source/craft-libs rev-parse HEAD)" = "22334cf00f062aa4a34d8a4a26257e4397f46cb7"
+          test "$VERSION_CODE" -gt "$LAST_PUBLISHED_CODE"
+          test ! -e builder/keys/artcraft-builder.jks
+          test ! -e android-port/keys/artcraft-builder.jks
+          bash candidate/tools/vectorcraft/reconstruct_v0241_android16.sh
+          mv builder/source/vectorcraft builder/source/vectorcraft-v0241-reference
+          mv latest builder/source/vectorcraft
+          mkdir -p candidate-build-diagnostics
+          python3 -m py_compile candidate/tools/vectorcraft/transplant_v0252_android1.py
+          python3 candidate/tools/vectorcraft/transplant_v0252_android1.py builder builder/source/vectorcraft-v0241-reference 2>&1 | tee candidate-build-diagnostics/upstream-transplant.log
+          grep -Fq 'PASS: v0.25.3 tooling trace explicitly ported' candidate-build-diagnostics/upstream-transplant.log
+          grep -Fq 'PASS: welcome-screen touch scroll and pointerless trackpad wheel routing staged' candidate-build-diagnostics/upstream-transplant.log
+          grep -Fq 'final int accent = Color.rgb(255, 159, 0);' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
+          grep -Fq 'final int accentText = Color.rgb(45, 0, 0);' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
+          grep -Fq 'vcAllowSystemEdgeBack();' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
+          grep -Fq 'vcSaveButton("Choose location", accent, accent, accentText)' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
+          grep -Fq 'nameInput.getText().toString().trim()' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
+          # Fail cheaply if the actual candidate sources lack the device fixes.
+          grep -Fq 'controller.show(WindowInsets.Type.navigationBars());' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
+          grep -Fq 'vc_menu_touch(ctx, raw);' builder/adapters/vectorcraft/src/lib.rs
+          grep -Fq 'vc_pen_motion_take()' builder/adapters/vectorcraft/src/lib.rs
+          grep -Fq 'vec2(26., 32.)' builder/source/vectorcraft/crates/ui-egui/src/chrome.rs
+          grep -Fq '(D) Don' builder/source/craft-libs/crates/ui-panels/src/dialog/unsaved.rs
+          grep -Fq '(C) Cancel' builder/source/craft-libs/crates/ui-panels/src/dialog/unsaved.rs
+          grep -Fq '(S) Save' builder/source/craft-libs/crates/ui-panels/src/dialog/unsaved.rs
+          test "$(git -C builder/source/vectorcraft rev-parse HEAD)" = "$UPSTREAM_SHA"
+          grep -q '^version = "0.25.3"' builder/source/vectorcraft/Cargo.toml
+          bash -n builder/lib/build-common.sh
+          rustfmt --edition 2024 --config skip_children=true --emit stdout builder/adapters/vectorcraft/src/lib.rs >/dev/null
+          test -f builder/adapters/vectorcraft/src/android_host_v0252.rs
+          test -f builder/adapters/vectorcraft/src/ime_bridge.rs
+          grep -Fq 'pub fn android_owner_unsaved_key(' builder/source/vectorcraft/crates/ui-egui/src/unsaved.rs
+          grep -Fq 'pub fn set_android_preferences(' builder/source/vectorcraft/crates/ui-egui/src/menus.rs
+          grep -Fq 'pub fn take_android_menu_bits()' builder/source/vectorcraft/crates/ui-egui/src/menus.rs
+          grep -Fq 'fn moved_pixels_in_place(' builder/source/vectorcraft/crates/ui-egui/src/canvas/raster.rs
+          grep -Fq 'vc_publish_pan_route' builder/source/craft-libs/crates/ui-contract/src/runtime/wheel.rs
+          # Re-run the actual native scope and SAF queue tests, never substitute source-only success.
+          rustc --edition=2024 --test candidate/tools/vectorcraft/native_pan_origin_v0252.rs -o "$RUNNER_TEMP/vc-pan-tests"
+          "$RUNNER_TEMP/vc-pan-tests"
+          rustc --edition=2024 --test candidate/tools/vectorcraft/test_android_host_v0252.rs -o "$RUNNER_TEMP/vc-saf-tests"
+          "$RUNNER_TEMP/vc-saf-tests"
+          rustfmt --edition 2024 --config skip_children=true --emit stdout builder/vendor/egui-winit/src/lib.rs >/dev/null
+          rustfmt --edition 2024 --config skip_children=true --emit stdout builder/adapters/vectorcraft/src/ime_bridge.rs >/dev/null
+      - name: Parse all staged Java files without resolving dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/ParseJava.java" <<'JAVA'
+          import java.io.File;
+          import java.util.Arrays;
+          import javax.tools.*;
+          import com.sun.source.util.JavacTask;
+          class ParseJava {
+              public static void main(String[] args) throws Exception {
+                  var compiler = ToolProvider.getSystemJavaCompiler();
+                  var diagnostics = new DiagnosticCollector<JavaFileObject>();
+                  try (var manager = compiler.getStandardFileManager(diagnostics, null, null)) {
+                      var files = manager.getJavaFileObjectsFromStrings(Arrays.asList(args));
+                      var task = (JavacTask) compiler.getTask(null, manager, diagnostics,
+                              java.util.List.of("-proc:none"), null, files);
+                      for (var unit : task.parse()) System.out.println("Parsed " + unit.getSourceFile().getName());
+                  }
+                  for (var d : diagnostics.getDiagnostics()) {
+                      System.out.println(d);
+                      if (d.getKind() == Diagnostic.Kind.ERROR) System.exit(1);
+                  }
+              }
+          }
+          JAVA
+          mapfile -d '' java_files < <(find builder/adapters/vectorcraft/java -name '*.java' -print0)
+          test "${#java_files[@]}" -gt 0
+          java "$RUNNER_TEMP/ParseJava.java" "${java_files[@]}" | tee candidate-build-diagnostics/java-syntax.log
+      - name: Parse staged Rust changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          for root in builder/source/vectorcraft builder/source/craft-libs; do
+            while IFS= read -r -d '' file; do
+              case "$file" in
+                *.rs) rustfmt --edition 2024 --config skip_children=true --emit stdout "$root/$file" >/dev/null; echo "Parsed $root/$file";;
+              esac
+            done < <(git -C "$root" ls-files -m -o --exclude-standard -z)
+          done | tee candidate-build-diagnostics/rust-syntax.log
+          for file in builder/adapters/vectorcraft/src/*.rs; do
+            rustfmt --edition 2024 --config skip_children=true --emit stdout "$file" >/dev/null
+          done
+          echo "PASS: reconstructed Java/Rust syntax and existing native/SAF unit tests"
+      - name: Upload reconstruction-only evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: VectorCraft-v0253-source-validation
+          path: candidate-build-diagnostics/
+          if-no-files-found: warn
+          retention-days: 7

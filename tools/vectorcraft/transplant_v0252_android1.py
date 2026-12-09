@@ -283,6 +283,15 @@ def native(root):
     # Do not write a separate, unsettled token from the Craft UI runtime.
     ime_lifecycle(root)
     pointer_repaint(root)
+    # Upstream egui 0.37 adds the Windows-only tool_window viewport hint.
+    # The Android builder has no such native window role; explicitly ignore
+    # this field while retaining all other fields and input/lifecycle patches.
+    vendor = root / "vendor/egui-winit/src/lib.rs"
+    code = vendor.read_text()
+    code = once(code, "        taskbar: _taskbar,\n",
+                "        taskbar: _taskbar,\n        tool_window: _, // Windows-only viewport hint; Android ignores it.\n")
+    vendor.write_text(code)
+    print("PASS: egui v0.25.3 pinned viewport tool_window compatibility staged")
 
 def back_to_background(root):
     """Candidate-only Android Back handling; leave Ctrl+Q and native shutdown intact."""

@@ -5,7 +5,8 @@ Apply to the disposable generated Activity template after all existing overlays.
 Native dialogs and IME retain system priority. Physical keyboard Back aliases
 are routed to editor Escape; only system Back backgrounds the task. The NDK
 queue makes the same distinction before winit maps Back to BrowserBack.
-No swipe recognizer or background service is added.
+A narrow, finger-only native edge-swipe fallback handles fullscreen devices
+that do not deliver predictive Back progress. No background service is added.
 """
 from pathlib import Path
 import sys
@@ -13,8 +14,11 @@ import sys
 METHODS = r'''
     // Android system Back (both edge gestures) is task minimisation, not Quit.
     private Runnable ecUnregisterBack;
+    private long ecLastBackground;
     private void ecBackgroundTask() {
-        if (isFinishing() || isDestroyed() || !hasWindowFocus()) return;
+        if (isFinishing() || isDestroyed() || !hasWindowFocus() || ecDialogActive) return;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (ecLastBackground != 0 && now - ecLastBackground < 500) return;
         Log.i(TAG, "EffectCraft system Back received");
         // Normally the IME handles Back first. Retain keyboard dismissal if
         // a device dispatches Back directly to the Activity while it is visible.
@@ -31,6 +35,8 @@ METHODS = r'''
         }
         if (!moveTaskToBack(true)) {
             Log.w(TAG, "Back: task could not move to background; editor kept open");
+        } else {
+            ecLastBackground = now;
         }
     }
 
@@ -67,6 +73,8 @@ METHODS = r'''
             if ((actions & 16) != 0) ecQueueEditorAction(1);
             if ((actions & 32) != 0) ecQueueEditorAction(2);
             if ((actions & 64) != 0) ecQueueEditorAction(7);
+            // Bit 128 originates only in a completed, validated native finger swipe.
+            if ((actions & 128) != 0) ecBackgroundTask();
         });
     }
     private void ecQueueEditorAction(int code) {
@@ -97,11 +105,17 @@ METHODS = r'''
         static android.window.OnBackAnimationCallback callback(__CLASS__ activity) {
             return new android.window.OnBackAnimationCallback() {
                 private boolean progressed;
-                @Override public void onBackStarted(android.window.BackEvent event) { progressed = false; }
-                @Override public void onBackProgressed(android.window.BackEvent event) {
-                    if (event.getProgress() > 0f &&
+                private boolean fromEdge(android.window.BackEvent event) {
+                    return event.getTouchY() > 0f &&
                         (event.getSwipeEdge() == android.window.BackEvent.EDGE_LEFT ||
-                         event.getSwipeEdge() == android.window.BackEvent.EDGE_RIGHT)) progressed = true;
+                         event.getSwipeEdge() == android.window.BackEvent.EDGE_RIGHT);
+                }
+                @Override public void onBackStarted(android.window.BackEvent event) {
+                    // Some OEMs supply a start and commit but no progress callbacks.
+                    progressed = fromEdge(event);
+                }
+                @Override public void onBackProgressed(android.window.BackEvent event) {
+                    if (event.getProgress() > 0f && fromEdge(event)) progressed = true;
                 }
                 @Override public void onBackCancelled() { progressed = false; }
                 @Override public void onBackInvoked() {
@@ -192,6 +206,16 @@ NATIVE_INSERT = r'''                    let ec_meta = unsafe { ndk_sys::AKeyEven
                         return true;
                     }
 '''
+MOTION_ANCHOR = "                        crate::ec_stylus_native_hover(device, source, tool, action, x, y);"
+MOTION_INSERT = r'''
+                        // NativeActivity can bypass Java dispatchTouchEvent. Reserve
+                        // only a very narrow physical edge for a genuine finger swipe.
+                        let event_time = unsafe { ndk_sys::AMotionEvent_getEventTime(raw) };
+                        if crate::ec_native_edge_swipe(device, source, tool, action, count, x, y, event_time) {
+                            queue.finish_event(ndk_event, true);
+                            return true;
+                        }
+'''
 LIB_INSERT = r'''
 // EffectCraft-only system Back bridge, after pre-dispatch to the IME.
 #[cfg(feature = "native-activity")]
@@ -202,8 +226,73 @@ pub(crate) static EC_NATIVE_EDITOR_HELD: std::sync::atomic::AtomicU32 =
     std::sync::atomic::AtomicU32::new(0);
 
 #[cfg(feature = "native-activity")]
+static EC_EDGE_WIDTH: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+#[cfg(feature = "native-activity")]
+struct EcEdgeSwipe {
+    device: i32,
+    x: f32,
+    y: f32,
+    direction: f32,
+    width: f32,
+    started_ns: i64,
+    valid: bool,
+}
+#[cfg(feature = "native-activity")]
+static EC_EDGE_SWIPE: std::sync::Mutex<Option<EcEdgeSwipe>> = std::sync::Mutex::new(None);
+
+// Positive evidence only: single finger on the touchscreen, narrow edge
+// origin, inward horizontal movement, committed UP. No key event can set bit 128.
+// Reserve the entire candidate sequence so the edge drag cannot edit a layer.
+#[cfg(feature = "native-activity")]
+pub(crate) fn ec_native_edge_swipe(device: i32, source: i32, tool: i32,
+    action: i32, count: usize, x: f32, y: f32, event_ns: i64) -> bool {
+    use std::sync::atomic::Ordering;
+    if (source & 0x1002) != 0x1002 || tool != 1 { return false; }
+    let width = EC_EDGE_WIDTH.load(Ordering::Acquire) as f32;
+    let Ok(mut state) = EC_EDGE_SWIPE.lock() else { return false; };
+    let kind = action & 255;
+    if kind == 0 {
+        *state = None;
+        if width < 300.0 || count != 1 || !x.is_finite() || !y.is_finite() { return false; }
+        let edge = (width * 0.012).clamp(16.0, 36.0);
+        let direction = if x >= 0.0 && x <= edge { 1.0 }
+            else if x >= width - edge && x <= width { -1.0 }
+            else { return false; };
+        *state = Some(EcEdgeSwipe { device, x, y, direction, width, started_ns: event_ns, valid: true });
+        return true;
+    }
+    let Some(swipe) = state.as_mut() else { return false; };
+    if swipe.device != device { return false; }
+    let elapsed = event_ns.saturating_sub(swipe.started_ns);
+    let dx = (x - swipe.x) * swipe.direction;
+    let dy = (y - swipe.y).abs();
+    let threshold = (swipe.width * 0.045).clamp(64.0, 160.0);
+    if count != 1 || kind == 5 || kind == 6 || width != swipe.width
+        || !x.is_finite() || !y.is_finite() || elapsed > 900_000_000
+        || dx < -12.0 || dy > threshold.max(dx * 0.55) {
+        swipe.valid = false;
+    }
+    if kind == 1 || kind == 3 {
+        let commit = kind == 1 && swipe.valid && dx >= threshold
+            && dy <= dx * 0.55 && elapsed >= 0;
+        *state = None;
+        if commit {
+            EC_NATIVE_EDITOR_PENDING.fetch_or(128, Ordering::Release);
+        }
+    }
+    true
+}
+
+#[cfg(feature = "native-activity")]
 impl AndroidApp {
     pub fn ec_drain_native_back_to_background(&self) {
+        // Refresh the actual native surface width, not a hard-coded tablet size.
+        if let Some(window) = self.native_window() {
+            EC_EDGE_WIDTH.store(window.width() as u32, std::sync::atomic::Ordering::Release);
+        } else {
+            EC_EDGE_WIDTH.store(0, std::sync::atomic::Ordering::Release);
+        }
         let actions = EC_NATIVE_EDITOR_PENDING.swap(0, std::sync::atomic::Ordering::AcqRel);
         if actions == 0 { return; }
         let vm = unsafe { JavaVM::from_raw(self.vm_as_ptr().cast()) };
@@ -235,6 +324,9 @@ def rewrite_native_queue(source):
         raise RuntimeError("STOP: native Back already patched")
     return once(source, NATIVE_ANCHOR, NATIVE_INSERT + NATIVE_ANCHOR)
 
+def rewrite_native_motion(source):
+    return once(source, MOTION_ANCHOR, MOTION_ANCHOR + MOTION_INSERT)
+
 def rewrite_winit(source):
     if "ec_drain_native_back_to_background" in source:
         raise RuntimeError("STOP: winit Back bridge already patched")
@@ -251,13 +343,13 @@ def apply(root):
         raise RuntimeError("STOP: native Back bridge already exists")
     updates={
         activity: rewrite(activity.read_text(encoding="utf-8")),
-        queue: rewrite_native_queue(queue.read_text(encoding="utf-8")),
+        queue: rewrite_native_motion(rewrite_native_queue(queue.read_text(encoding="utf-8"))),
         lib: lib_source + "\n" + LIB_INSERT,
         winit: rewrite_winit(winit.read_text(encoding="utf-8")),
     }
     for path, content in updates.items():
         path.write_text(content,encoding="utf-8")
-    print("PASS: gesture-confirmed Back only; editor ESC and desktop project shortcut routing")
+    print("PASS: predictive Back and finger-only native edge swipe; keyboard ESC stays in editor")
 
 if __name__ == "__main__":
     apply(sys.argv[1])

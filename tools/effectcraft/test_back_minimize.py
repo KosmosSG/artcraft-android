@@ -1,6 +1,6 @@
 """Source contracts for EffectCraft Android keyboard and gesture isolation."""
 import unittest
-from patch_back_minimize import rewrite, rewrite_native_queue, rewrite_winit, NATIVE_ANCHOR, WINIT_ANCHOR, LIB_INSERT
+from patch_back_minimize import rewrite, rewrite_native_queue, rewrite_winit, NATIVE_ANCHOR, WINIT_ANCHOR, LIB_INSERT, MOTION_ANCHOR, rewrite_native_motion
 
 FIXTURE = """public final class __CLASS__ extends NativeActivity {
     protected void onCreate(Bundle savedInstanceState) {
@@ -47,6 +47,25 @@ class BackMinimizeTests(unittest.TestCase):
         self.assertIn("ecNativeEditorKeys", LIB_INSERT)
         self.assertIn("EC_NATIVE_EDITOR_PENDING.swap", LIB_INSERT)
         self.assertIn("android_app.ec_drain_native_back_to_background();", rewrite_winit(WINIT_ANCHOR))
+    def test_native_edge_swipe_is_finger_only_and_commit_only(self):
+        result = rewrite_native_motion(MOTION_ANCHOR)
+        self.assertIn("AMotionEvent_getEventTime(raw)", result)
+        self.assertIn("ec_native_edge_swipe(device, source, tool, action, count, x, y, event_time)", result)
+        self.assertIn("queue.finish_event(ndk_event, true)", result)
+        for marker in ("(source & 0x1002) != 0x1002 || tool != 1",
+                       "x >= width - edge", "x <= edge", "count != 1",
+                       "kind == 1 && swipe.valid && dx >= threshold",
+                       "kind == 1 || kind == 3", "EC_NATIVE_EDITOR_PENDING.fetch_or(128",
+                       "window.width() as u32", "elapsed > 900_000_000"):
+            self.assertIn(marker, LIB_INSERT)
+        self.assertNotIn("fetch_or(128", rewrite_native_queue(NATIVE_ANCHOR))
+        activity = rewrite(FIXTURE)
+        self.assertIn("progressed = fromEdge(event);", activity)
+        self.assertIn("event.getTouchY() > 0f", activity)
+        self.assertIn("if ((actions & 128) != 0) ecBackgroundTask();", activity)
+        self.assertIn("!hasWindowFocus() || ecDialogActive", activity)
+        self.assertIn("ecLastBackground", activity)
+
     def test_anchor_drift(self):
         with self.assertRaises(RuntimeError):
             rewrite(rewrite(FIXTURE))

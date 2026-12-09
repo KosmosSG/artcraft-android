@@ -28,7 +28,8 @@
     "Android.2 overall looks great; Google Play Protect harmful app blocked during installation",
     "Build #10 owner: all OK except both screen-edge Back gestures do not minimise; screenshot shows view.3d.last toast.",
     "Build #12: Ctrl+Shift+S does not open Save As, ESC minimises app and does not exit typing, typing fails after resume.",
-    "Build #13: prefer compact FilmCraft Save As dropdown with filename retained; improve desktop keyboard operation."
+    "Build #13: prefer compact FilmCraft Save As dropdown with filename retained; improve desktop keyboard operation.",
+    "Build #18: all looks good except left/right screen-edge swipe does not minimise; keep approved Save As and keyboard ESC behavior."
   ],
   "updater_policy": "release metadata and explicit HTTPS browser handoff; no in-app APK downloader or installer",
   "play_protect_status": "Android.2 blocked; classification and appeal pending; no production release authorized",
@@ -36,7 +37,7 @@
   "previous_published_bytes": 36087718,
   "owner_material_growth_approval": false,
   "golden_gate": "Review-only for isolated owner test: code review and size best effort, record other findings and device-pending checks; no production signing or publication",
-  "back_gesture": "Keyboard Back/ESC never requests background; API 34+ positively identified predictive edge gestures may minimise. Legacy ambiguous Back stays in editor; device validation required.",
+  "back_gesture": "Predictive Back start/commit with edge and touch evidence, plus a narrow native single-finger edge swipe completed on release. Ambiguous Back and physical ESC remain editor actions; device verification pending.",
   "prior_audit_status": "Build 9: ARM64 compilation passed; 84 tests passed, 4 skipped; RustSec reported zero vulnerabilities; APK size exception explicitly approved by owner; revalidate all checks in next run.",
   "security_dependency_pins": {
     "serde_json": "1.0.157",
@@ -65,6 +66,7 @@
     "Redesigned Save As dialog with editable filename and radio selection",
     "Keyboard Ctrl+Shift+S routed to Save As; Escape and ambiguous Back keys routed inside editor",
     "FilmCraft-inspired compact Save As dropdown with filename retained and no automatic typing focus",
-    "Desktop project commands: Ctrl+S, Ctrl+Shift+S, Ctrl+O, Ctrl+Alt+N, Ctrl+W/Q through Android bridge with key release handling"
+    "Desktop project commands: Ctrl+S, Ctrl+Shift+S, Ctrl+O, Ctrl+Alt+N, Ctrl+W/Q through Android bridge with key release handling",
+    "Finger-only native edge fallback with left/right inward swipe validation and cancelled/multitouch rejection"
   ]
 }

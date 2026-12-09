@@ -4,6 +4,7 @@ All paths are disposable. Keep baseline Java, JNI, updater, stylus and diagnosti
 from pathlib import Path
 from patch_v0252_android1_ime_lifecycle import patch as ime_lifecycle
 from patch_v0252_android1_pointer_repaint import patch as pointer_repaint
+from patch_v0253_eframe_apis import patch as eframe_apis
 import argparse
 import shutil
 import subprocess
@@ -292,6 +293,7 @@ def native(root):
                 "        taskbar: _taskbar,\n        tool_window: _, // Windows-only viewport hint; Android ignores it.\n")
     vendor.write_text(code)
     print("PASS: egui v0.25.3 pinned viewport tool_window compatibility staged")
+    eframe_apis(root)
 
 def back_to_background(root):
     """Candidate-only Android Back handling; leave Ctrl+Q and native shutdown intact."""

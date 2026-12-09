@@ -1,4 +1,4 @@
-"""Bind pinned VectorCraft v0.25.2 dependencies to the staged craft-libs checkout.
+"""Bind pinned VectorCraft v0.25.3 dependencies to the staged craft-libs checkout.
 
 Without this step Cargo downloads the unmodified git dependency instead of
 building the reviewed local canvas overlay. Never run on a production tree.
@@ -10,8 +10,8 @@ import re
 import subprocess
 import tomllib
 
-UPSTREAM = "b8e28a9f71e78638233896dab6fd709b423c83e5"
-FRAMEWORK = "052344f6f86bbcbf44d97259a5720bf7049b2637"
+UPSTREAM = "c390b247d77ec5ee50ac5e2bde6acb41c7fa8b9d"
+FRAMEWORK = "22334cf00f062aa4a34d8a4a26257e4397f46cb7"
 URL = "https://github.com/storytold/craft-libs"
 PATHS = {
     "craft-cms": "crates/cms",
@@ -38,6 +38,14 @@ PATHS = {
     "craft-stream-codecs": "crates/stream-codecs",
     "craft-jxl": "crates/jxl",
     "craft-codepage": "crates/codepage",
+    "craft-font-store": "crates/font-store",
+    "craft-font-catalog": "crates/font-catalog",
+    "craft-i18n": "crates/i18n",
+    "craft-dwg": "crates/dwg",
+    "craft-pbr": "crates/pbr",
+    "craft-raster3d": "crates/raster3d",
+    "craft-nightly": "crates/nightly",
+    "skrifa": "vendor/skrifa",
     "craft": "crates/craft",
     "craft-color-ui": "crates/color-ui",
     "craft-theme": "crates/theme",

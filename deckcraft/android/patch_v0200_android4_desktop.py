@@ -219,7 +219,7 @@ mod tests{
     }
 }
 ''')
-edit(ui/'lib.rs','pub mod menus;','pub mod menus;\n#[cfg(any(target_os = "android", test))]\nmod desktop;')
+edit(ui/'lib.rs','pub mod menus;','pub mod menus;\nmod desktop;')
 edit(ui/'app/keys.rs','        let viewport = self.ime_viewport_or(ctx);\n        if self.session.active().is_none() {',
     '''        let viewport = self.ime_viewport_or(ctx);
         #[cfg(any(target_os = "android", test))]

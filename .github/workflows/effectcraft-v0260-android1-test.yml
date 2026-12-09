@@ -20,6 +20,8 @@ on:
       - tools/effectcraft/test_v0260_rustsec.py
       - tools/effectcraft/test_back_minimize.py
       - tools/effectcraft/test_dcs_dispatch.py
+      - tools/effectcraft/patch_unsaved_dcs.py
+      - tools/effectcraft/test_patch_unsaved_dcs.py
       - tools/effectcraft/test_file_associations.py
       - tools/effectcraft/integrate_updater.py
       - tools/effectcraft/android_updater.rs
@@ -79,6 +81,8 @@ jobs:
             tools/effectcraft/test_v0260_rustsec.py \
             tools/effectcraft/test_back_minimize.py \
             tools/effectcraft/test_dcs_dispatch.py \
+            tools/effectcraft/patch_unsaved_dcs.py \
+            tools/effectcraft/test_patch_unsaved_dcs.py \
             tools/effectcraft/test_file_associations.py \
             tools/effectcraft/integrate_updater.py \
             tools/effectcraft/android_updater.rs \
@@ -436,3 +440,4 @@ jobs:
           path: candidate/
           retention-days: 14
           if-no-files-found: error
+

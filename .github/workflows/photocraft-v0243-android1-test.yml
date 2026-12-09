@@ -1,4 +1,4 @@
-name: PhotoCraft v0.24.3 Android.6 desktop experience ARM64 isolated TEST
+name: PhotoCraft v0.24.3 Android.7 edge gesture repair ARM64 isolated TEST
 on:
   push:
     branches:
@@ -326,9 +326,9 @@ jobs:
           p=Path("adapters/photocraft/Cargo.toml")
           s=p.read_text()
           for a,b,n in [
-              ('package = "com.artcraft.photocraft.candidate_v0242a5"','package = "com.artcraft.photocraft.candidate_v0243a6"',1),
-              ('label = "PhotoCraft 0.24.2 Android.5 Test"','label = "PhotoCraft 0.24.3 Android.6 Test"',2),
-              ('version = "0.24.2-android.5"','version = "0.24.3-android.6"',1),
+              ('package = "com.artcraft.photocraft.candidate_v0242a5"','package = "com.artcraft.photocraft.candidate_v0243a7"',1),
+              ('label = "PhotoCraft 0.24.2 Android.5 Test"','label = "PhotoCraft 0.24.3 Android.7 Test"',2),
+              ('version = "0.24.2-android.5"','version = "0.24.3-android.7"',1),
           ]:
               assert s.count(a)==n,(a,s.count(a))
               s=s.replace(a,b)
@@ -816,6 +816,226 @@ jobs:
               "Source checks: explicit and ambiguous Back consumed; only confirmed API34+ predictive edge gesture backgrounds; legacy Back safely stays in editor; Save As width 448dp vs 560dp; two bordered actions; filename and native picker retained. Device verification pending.\n")
           print("PASS: gesture-confirmed Back, Escape containment and compact bordered Save As staged")
           PY
+      - name: Restore both edge swipes without regressing physical Escape
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path("adapters/photocraft/java/com/artcraft/photocraft/PhotoCraftActivity.java")
+          s=p.read_text()
+          def change(old,new):
+              global s
+              assert s.count(old)==1,(old[:160],s.count(old))
+              s=s.replace(old,new,1)
+          # Android's onBackStarted reports a system-confirmed gesture and its
+          # edge. The first coordinates may already be inward or screen-relative,
+          # and OEMs may coalesce all onBackProgressed callbacks.
+          # Use the actual start + invocation, not arbitrary coordinate thresholds.
+          a=s.index("private android.window.OnBackInvokedCallback pcCreateBackCallback()")
+          b=s.index("    @Override protected void onDestroy()",a)
+          old=s[a:b]
+          assert "edgeStarted" in old and "edgeMoved" in old
+          # Keep a tiny pure Java state machine so both edges, cancelled gestures,
+          # bare callbacks, physical Escape and duplicate completion are testable.
+          classifier='''package com.artcraft.photocraft;
+
+          final class PcEdgeBackGate {
+              private boolean systemEdge;
+              private int touchSide;
+              private float x0, y0, maxInward;
+              private long touchStart, cancelledEvidenceUntil;
+              private long lastBackground = -10000;
+
+              void keyboard() {
+                  systemEdge = false;
+                  resetTouch();
+                  cancelledEvidenceUntil = 0;
+              }
+              void startSystem(int edge) {
+                  systemEdge = edge == 0 || edge == 1;
+              }
+              void cancelSystem() {
+                  systemEdge = false;
+                  cancelledEvidenceUntil = 0;
+                  resetTouch();
+              }
+              boolean startTouch(float x, float y, float width, float band, long now) {
+                  resetTouch();
+                  cancelledEvidenceUntil = 0;
+                  if (!Float.isFinite(x) || !Float.isFinite(y) || width <= 2 * band
+                          || x < 0 || x > width) return false;
+                  touchSide = x <= band ? 1 : x >= width-band ? -1 : 0;
+                  if (touchSide == 0) return false;
+                  x0 = x; y0 = y; touchStart = now;
+                  return true;
+              }
+              boolean trackingTouch() { return touchSide != 0; }
+              void moveTouch(float x, float y, float slop, long now) {
+                  if (touchSide == 0) return;
+                  if (!Float.isFinite(x) || !Float.isFinite(y) || now-touchStart > 1500
+                          || Math.abs(y-y0) > slop + Math.max(0, touchSide*(x-x0))*0.60f) {
+                      resetTouch(); return;
+                  }
+                  maxInward = Math.max(maxInward, touchSide*(x-x0));
+              }
+              void resetTouch() { touchSide=0; maxInward=0; }
+              boolean finishTouch(float x, float y, float slop, float distance, long now) {
+                  moveTouch(x,y,slop,now);
+                  boolean completed=touchSide!=0 && touchSide*(x-x0)>=distance
+                          && maxInward>=distance;
+                  resetTouch();
+                  if (!completed) return false;
+                  systemEdge=false;
+                  cancelledEvidenceUntil=0;
+                  return claim(now);
+              }
+              void cancelTouch(float distance,long now) {
+                  if (touchSide!=0 && maxInward>=distance && now-touchStart<=1500)
+                      cancelledEvidenceUntil=now+600;
+                  resetTouch();
+              }
+              // A bare callback never backgrounds unless a recent real edge
+              // motion was interrupted by the OS taking ownership of the stream.
+              boolean invoke(long now) {
+                  boolean confirmed=systemEdge || (cancelledEvidenceUntil>0 && now<=cancelledEvidenceUntil);
+                  systemEdge=false;
+                  cancelledEvidenceUntil=0;
+                  resetTouch();
+                  return confirmed && claim(now);
+              }
+              boolean recentlyBackgrounded(long now) { return now-lastBackground < 500; }
+              private boolean claim(long now) {
+                  if (recentlyBackgrounded(now)) return false;
+                  lastBackground=now;
+                  return true;
+              }
+          }
+          '''
+          gate=p.parent/"PcEdgeBackGate.java"
+          assert not gate.exists()
+          gate.write_text(classifier)
+          replacement='''private final PcEdgeBackGate pcEdgeBackGate = new PcEdgeBackGate();
+              private boolean pcEdgeTouchOwned;
+              private long pcBackNow() { return android.os.SystemClock.uptimeMillis(); }
+              private void pcFinishSystemBack() {
+                  long now=pcBackNow();
+                  if (pcEdgeBackGate.invoke(now)) {
+                      Log.i(TAG, "PhotoCraft confirmed edge Back");
+                      pcMoveTaskToBackground();
+                  } else if (!pcEdgeBackGate.recentlyBackgrounded(now)) {
+                      pcRouteUnconfirmedBack();
+                  }
+              }
+              private android.window.OnBackInvokedCallback pcCreateBackCallback() {
+                  if (Build.VERSION.SDK_INT >= 34) return pcCreateGestureBackCallback();
+                  return this::pcFinishSystemBack;
+              }
+              @android.annotation.TargetApi(34)
+              private android.window.OnBackAnimationCallback pcCreateGestureBackCallback() {
+                  return new android.window.OnBackAnimationCallback() {
+                      @Override public void onBackStarted(android.window.BackEvent e) {
+                          pcEdgeBackGate.startSystem(e.getSwipeEdge());
+                      }
+                      @Override public void onBackProgressed(android.window.BackEvent e) {
+                          // Completion comes from the OS; no progress threshold.
+                      }
+                      @Override public void onBackCancelled() { pcEdgeBackGate.cancelSystem(); }
+                      @Override public void onBackInvoked() { pcFinishSystemBack(); }
+                  };
+              }
+              // OEM fallback if the Activity receives touch instead of predictive
+              // Back animation callbacks. Reserve only a 12dp extreme edge strip;
+              // ordinary panel/canvas, stylus and trackpad input stays untouched.
+              @Override public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+                  final int action=e.getActionMasked();
+                  final long now=pcBackNow();
+                  if (action==android.view.MotionEvent.ACTION_DOWN) {
+                      pcEdgeTouchOwned=false;
+                      pcEdgeBackGate.resetTouch();
+                      if (e.getPointerCount()==1 && e.isFromSource(android.view.InputDevice.SOURCE_TOUCHSCREEN)
+                              && e.getToolType(0)==android.view.MotionEvent.TOOL_TYPE_FINGER) {
+                          pcEdgeTouchOwned=pcEdgeBackGate.startTouch(e.getX(),e.getY(),
+                              getWindow().getDecorView().getWidth(),pcDp(12),now);
+                      }
+                  }
+                  if (!pcEdgeTouchOwned) return super.dispatchTouchEvent(e);
+                  if (action==android.view.MotionEvent.ACTION_POINTER_DOWN || e.getPointerCount()>1) {
+                      pcEdgeBackGate.keyboard(); // invalidate pending gesture evidence
+                  } else if (action==android.view.MotionEvent.ACTION_MOVE) {
+                      pcEdgeBackGate.moveTouch(e.getX(),e.getY(),pcDp(20),now);
+                  } else if (action==android.view.MotionEvent.ACTION_UP) {
+                      boolean confirmed=pcEdgeBackGate.finishTouch(e.getX(),e.getY(),pcDp(20),pcDp(56),now);
+                      pcEdgeTouchOwned=false;
+                      if (confirmed) {
+                          Log.i(TAG,"PhotoCraft confirmed touch edge Back");
+                          pcMoveTaskToBackground();
+                      }
+                  } else if (action==android.view.MotionEvent.ACTION_CANCEL) {
+                      pcEdgeBackGate.cancelTouch(pcDp(40),now);
+                      pcEdgeTouchOwned=false;
+                  }
+                  return true;
+              }
+              '''
+          assert "dispatchTouchEvent(android.view.MotionEvent e)" not in s
+          s=s[:a]+replacement+s[b:]
+          change('    @Override public void onBackPressed() {\n        pcRouteUnconfirmedBack();\n    }',
+                 '    @Override public void onBackPressed() {\n        pcFinishSystemBack();\n    }')
+          # Explicit key transitions invalidate any in-flight edge token.
+          anchor='if (event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE\n'
+          pos=s.index(anchor,s.index('    public boolean dispatchKeyEvent(KeyEvent event) {'))
+          brace=s.index('{',pos)
+          s=s[:brace+1]+'\n            pcEdgeBackGate.keyboard();'+s[brace+1:]
+          assert s.count("pcMoveTaskToBackground();")==2
+          assert 'pcEdgeBackGate.keyboard();' in s
+          assert 'return dispatchKeyEvent(event);' in s
+          assert 'pcDp(448)' in s and 'pcStyleSaveAction(cancel, false)' in s
+          p.write_text(s)
+          test=Path("preservation-report/PcEdgeBackGateTest.java")
+          test.write_text('''package com.artcraft.photocraft;
+          final class PcEdgeBackGateTest {
+              static void check(boolean b) { if(!b) throw new AssertionError(); }
+              public static void main(String[] args) {
+                  PcEdgeBackGate g=new PcEdgeBackGate();
+                  check(!g.invoke(1000)); // bare Back/ESC
+                  g.startSystem(0); check(g.invoke(2000)); // left, no progress
+                  check(!g.invoke(2001)); // duplicate
+                  g.startSystem(1); check(g.invoke(3000)); // right, no progress
+                  g.startSystem(0); g.keyboard(); check(!g.invoke(4000));
+                  g.startSystem(1); g.cancelSystem(); check(!g.invoke(5000));
+                  g.startSystem(8); check(!g.invoke(6000));
+                  check(!g.startTouch(100,100,1000,12,7000)); // center
+                  check(g.startTouch(4,100,1000,12,7100));
+                  check(g.finishTouch(80,104,20,56,7300));
+                  check(g.startTouch(996,100,1000,12,8000));
+                  check(g.finishTouch(920,105,20,56,8200));
+                  check(g.startTouch(4,100,1000,12,9000));
+                  check(!g.finishTouch(10,180,20,56,9200)); // vertical/tap
+                  check(g.startTouch(4,100,1000,12,10000));
+                  g.moveTouch(65,102,20,10100);
+                  g.cancelTouch(40,10150);
+                  check(g.invoke(10200)); // OS took over touch
+                  check(g.startTouch(4,100,1000,12,11000));
+                  g.moveTouch(65,102,20,11100); g.cancelTouch(40,11150);
+                  g.keyboard(); check(!g.invoke(11200));
+                  check(g.startTouch(4,100,1000,12,12000));
+                  g.moveTouch(65,102,20,12100); g.cancelTouch(40,12150);
+                  check(!g.invoke(13000)); // stale touch cannot background
+                  check(g.startTouch(4,100,1000,12,14000));
+                  g.keyboard(); check(!g.finishTouch(90,100,20,56,14200));
+                  System.out.println("PASS: left/right, start+invoke without progress, Escape, cancellation, touch-only fallback, expired evidence and deduplication");
+              }
+          }
+          ''')
+          print("PASS: restored edge gesture routes; Android.6 compact Save As and ESC containment retained")
+          PY
+          mkdir -p "$RUNNER_TEMP/pc-edge-tests"
+          javac -d "$RUNNER_TEMP/pc-edge-tests" \
+            adapters/photocraft/java/com/artcraft/photocraft/PcEdgeBackGate.java \
+            preservation-report/PcEdgeBackGateTest.java
+          java -cp "$RUNNER_TEMP/pc-edge-tests" com.artcraft.photocraft.PcEdgeBackGateTest | tee preservation-report/android7-edge-gesture-tests.txt
       - name: Install Android toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -844,7 +1064,7 @@ jobs:
           assert s.count(old)==1,"Unexpected ndk-build2 1.5.0 serializer"
           new=old+'''
                   // PhotoCraft test candidate only; preserve generated content.
-                  if self.package == "com.artcraft.photocraft.candidate_v0243a6" {
+                  if self.package == "com.artcraft.photocraft.candidate_v0243a7" {
                       assert!(buf.matches("<application").count() == 1);
                       assert!(!buf.contains("android:enableOnBackInvokedCallback="));
                       let filter = r#"<intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="content"/><data android:scheme="file"/><data android:mimeType="image/*"/><data android:mimeType="application/x-photocraft"/><data android:mimeType="application/vnd.adobe.photoshop"/><data android:mimeType="application/octet-stream"/><data android:mimeType="application/pdf"/></intent-filter>"#;
@@ -864,13 +1084,13 @@ jobs:
           PY
           cargo install --path "$RUNNER_TEMP/pc-apk2/cargo-apk2" --offline --force
           cargo apk2 --version
-      - name: Compile Android.6 with preserved Android.5 features (TEST ONLY)
+      - name: Compile Android.7 with preserved Android.5 features (TEST ONLY)
         shell: bash
         run: |
           set -euo pipefail
           export ARTCRAFT_TARGET_SDK=35 ARTCRAFT_BUILD_TOOLS_VERSION=35.0.0
           export CARGO_BUILD_JOBS=2 CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_STRIP=symbols
-          export PHOTOCRAFT_OVERRIDE_VERSION=0.24.3-android.6
+          export PHOTOCRAFT_OVERRIDE_VERSION=0.24.3-android.7
           mkdir -p keys
           test ! -e keys/artcraft-builder.jks
           python3 - <<'PY' > keys/.keystore-password
@@ -886,12 +1106,12 @@ jobs:
           bash build.sh -photocraft
           test -s output/photocraft-0.24.3.apk
           mkdir -p verified
-          cp output/photocraft-0.24.3.apk verified/PhotoCraft-v0.24.3-android.6-ARM64-TEMP-SIGNED.apk
+          cp output/photocraft-0.24.3.apk verified/PhotoCraft-v0.24.3-android.7-ARM64-TEMP-SIGNED.apk
       - name: Verify test APK package, version, ABI and disposable signature
         shell: bash
         run: |
           set -euo pipefail
-          APK=verified/PhotoCraft-v0.24.3-android.6-ARM64-TEMP-SIGNED.apk
+          APK=verified/PhotoCraft-v0.24.3-android.7-ARM64-TEMP-SIGNED.apk
           AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
           APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           "$AAPT" dump badging "$APK" | tee verified/package.txt
@@ -902,12 +1122,12 @@ jobs:
           import sys,zipfile
           with zipfile.ZipFile(sys.argv[1]) as z:
               dex=b"".join(z.read(n) for n in z.namelist() if n.startswith("classes") and n.endswith(".dex"))
-              for marker in (b"pcMoveTaskToBackground", b"pcCreateGestureBackCallback", b"pcRouteUnconfirmedBack", b"pcStyleSaveAction", b"moveTaskToBack", b"registerOnBackInvokedCallback", b"PhotoCraft system Back: task backgrounded=", b"PhotoCraft keyboard Escape routed", b"artcraftHardwareKeys", b"Save As", b"File format", b"File name", b"Choose location", b"File to save: ", b"pcSaveNameStem", b"pcOpenExternalUrl", b"Photoshop Large Document PSB"):
+              for marker in (b"pcMoveTaskToBackground", b"pcCreateGestureBackCallback", b"pcFinishSystemBack", b"PcEdgeBackGate", b"PhotoCraft confirmed touch edge Back", b"pcRouteUnconfirmedBack", b"pcStyleSaveAction", b"moveTaskToBack", b"registerOnBackInvokedCallback", b"PhotoCraft system Back: task backgrounded=", b"PhotoCraft keyboard Escape routed", b"artcraftHardwareKeys", b"Save As", b"File format", b"File name", b"Choose location", b"File to save: ", b"pcSaveNameStem", b"pcOpenExternalUrl", b"Photoshop Large Document PSB"):
                   assert marker in dex,marker
           print("PASS: packaged Back handling, Save As formats and native browser bridge verified")
           PY
-          grep -Fq "name='com.artcraft.photocraft.candidate_v0243a6'" verified/package.txt
-          grep -Fq "versionName='0.24.3-android.6'" verified/package.txt
+          grep -Fq "name='com.artcraft.photocraft.candidate_v0243a7'" verified/package.txt
+          grep -Fq "versionName='0.24.3-android.7'" verified/package.txt
           grep -Fq 'android.intent.action.VIEW' verified/manifest.txt
           grep -Fq 'application/x-photocraft' verified/manifest.txt
           grep -Fq 'application/vnd.adobe.photoshop' verified/manifest.txt
@@ -931,7 +1151,7 @@ jobs:
           python3 - <<'PY'
           import json
           from pathlib import Path
-          apk=Path("verified/PhotoCraft-v0.24.3-android.6-ARM64-TEMP-SIGNED.apk")
+          apk=Path("verified/PhotoCraft-v0.24.3-android.7-ARM64-TEMP-SIGNED.apk")
           review=Path("preservation-report/v0243-code-review-diff-check.txt")
           rules={
             "Code review":{"status":"reviewed_with_limits","detail":"Overlay whitespace check; semantic review and runtime verification not complete","diff_check":review.read_text()[:8000]},
@@ -939,7 +1159,7 @@ jobs:
             "Performance optimization":{"status":"not_measured"},
             "Memory optimization":{"status":"not_measured"},
             "GPU optimization":{"status":"not_measured"},
-            "Input optimization":{"status":"partial","detail":"Desktop key expansion, modifier-wheel source checks and key gate regression; runtime device verification pending"},
+            "Input optimization":{"status":"partial","detail":"Desktop input source checks plus host Java edge-gesture classifier tests; HONOR runtime verification pending"},
             "Battery and thermal optimization":{"status":"not_measured"},
             "Security hardening":{"status":"partial","detail":"Isolated package and disposable signer verified; dependency audit not completed"},
             "UI/UX optimization":{"status":"partial","detail":"Compact filename dropdown and saved shortcut search source checks; visual/device validation pending"},
@@ -951,7 +1171,7 @@ jobs:
       - name: Upload verified test APK (not production or device verified)
         uses: actions/upload-artifact@v4
         with:
-          name: PhotoCraft-v0.24.3-android.6-ARM64-TEMP-SIGNED
+          name: PhotoCraft-v0.24.3-android.7-ARM64-TEMP-SIGNED
           path: verified/
           if-no-files-found: error
           retention-days: 14

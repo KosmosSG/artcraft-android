@@ -29,7 +29,15 @@ def patch_ui(root):
             return Err("A dialog is already open".into());
         }
         filmcraft_engine::find_command(id).map_or(Ok(()), |c| (c.enabled)(&app.session))?;
-        ctx.data_mut(|d| d.insert_temp(egui::Id::new("fc.android.save_format"), 0usize));
+        let initial = app.session.path.as_deref()
+            .and_then(|path| std::path::Path::new(path).file_stem())
+            .and_then(|stem| stem.to_str())
+            .unwrap_or(&app.session.project.name)
+            .chars().map(|c| if matches!(c, '/' | '\\\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() { '_' } else { c }).collect::<String>();
+        ctx.data_mut(|d| {
+            d.insert_temp(egui::Id::new("fc.android.save_format"), 0usize);
+            d.insert_temp(egui::Id::new("fc.android.save_name"), if initial.trim().is_empty() { "Untitled".to_string() } else { initial });
+        });
         app.dialog = Some(crate::Dialog::AndroidSaveFormat);
         ctx.request_repaint();
         return Ok(json!({"dialog": "androidSaveFormat"}));
@@ -51,6 +59,28 @@ def patch_ui(root):
 ''' + anchor)
     s += r'''
 
+// Resolve a single filename component, not a filesystem path. Preserve internal dots.
+#[cfg(target_os = "android")]
+fn android_save_stem(input: &str) -> Option<String> {
+    let mut stem = input.trim();
+    if stem.is_empty() || stem == "." || stem == ".." || stem.chars().any(|c|
+        matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control()) {
+        return None;
+    }
+    // If the user types a known format suffix, the selected format takes precedence.
+    let lower = stem.to_ascii_lowercase();
+    for suffix in [".fcproj", ".otio", ".xml", ".fcpxml", ".edl", ".aaf", ".omf", ".ale",
+        ".mp4", ".mov", ".mkv", ".webm", ".wav", ".mp3", ".aac", ".flac", ".avi", ".mxf", ".m4a", ".aiff"] {
+        if lower.ends_with(suffix) {
+            stem = stem[..stem.len() - suffix.len()].trim();
+            break;
+        }
+    }
+    if stem.is_empty() || stem == "." || stem == ".." || stem.ends_with('.') || stem.len() > 220 {
+        None
+    } else { Some(stem.to_owned()) }
+}
+
 // Every choice uses a real, existing encoder/export command. Never rename project bytes.
 #[cfg(target_os = "android")]
 fn show_android_save_format(app: &mut FilmcraftApp, ctx: &egui::Context) -> bool {
@@ -65,7 +95,10 @@ fn show_android_save_format(app: &mut FilmcraftApp, ctx: &egui::Context) -> bool
         ("Avid Log Exchange (.ale)", "file.exportAle"),
         ("Video / audio — Export settings", "file.exportMedia"),
     ];
+    const EXTENSIONS: &[&str] = &["fcproj", "otio", "xml", "fcpxml", "edl", "aaf", "omf", "ale", ""];
     let key = egui::Id::new("fc.android.save_format");
+    let name_key = egui::Id::new("fc.android.save_name");
+    let mut name = ctx.data(|d| d.get_temp::<String>(name_key)).unwrap_or_else(|| "Untitled".into());
     let mut choice = ctx.data(|d| d.get_temp::<usize>(key)).unwrap_or(0).min(FORMATS.len()-1);
     let mut accepted = false;
     let mut cancelled = false;
@@ -76,6 +109,11 @@ fn show_android_save_format(app: &mut FilmcraftApp, ctx: &egui::Context) -> bool
         Frame::new().inner_margin(Margin::same(20)).show(ui, |ui| {
             ui.label(RichText::new("Save As").size(20.0).strong().color(t.text));
             ui.add_space(10.0);
+            ui.label("File name");
+            ui.add(egui::TextEdit::singleline(&mut name)
+                .id(egui::Id::unique("fc-android-save-name-input"))
+                .desired_width(280.0).hint_text("Enter file name"));
+            ui.add_space(8.0);
             ui.label("File format");
             egui::ComboBox::from_id_salt("fc-save-format-dropdown")
                 .selected_text(FORMATS[choice].0).width(280.0).show_ui(ui, |ui| {
@@ -88,6 +126,15 @@ fn show_android_save_format(app: &mut FilmcraftApp, ctx: &egui::Context) -> bool
                 }
             });
             ui.add_space(8.0);
+            let stem = android_save_stem(&name);
+            if let Some(stem) = &stem {
+                let preview = if EXTENSIONS[choice].is_empty() {
+                    format!("File name: {stem} (extension from export settings)")
+                } else { format!("File name: {stem}.{}", EXTENSIONS[choice]) };
+                ui.label(RichText::new(preview).size(12.0).color(t.text_dim));
+            } else {
+                ui.label(RichText::new("Enter a valid file name (no path separators or reserved characters).").size(12.0).color(t.text));
+            }
             let hint = if choice == 0 {
                 "Keeps the editable project, timeline, tracks and media references."
             } else if FORMATS[choice].1 == "file.exportMedia" {
@@ -99,27 +146,80 @@ fn show_android_save_format(app: &mut FilmcraftApp, ctx: &egui::Context) -> bool
             ui.add_space(16.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let label = if choice == 0 { "Save" } else { "Continue" };
-                if button(app, ui, "android.saveFormat.continue", label, true) { accepted = true; }
+                let enabled = stem.is_some() && filmcraft_engine::find_command(FORMATS[choice].1)
+                    .is_none_or(|c| (c.enabled)(&app.session).is_ok());
+                ui.add_enabled_ui(enabled, |ui| {
+                    if button(app, ui, "android.saveFormat.continue", label, true) { accepted = true; }
+                });
                 if button(app, ui, "android.saveFormat.cancel", "Cancel", false) { cancelled = true; }
             });
         });
     });
-    ctx.data_mut(|d| d.insert_temp(key, choice));
+    ctx.data_mut(|d| { d.insert_temp(key, choice); d.insert_temp(name_key, name.clone()); });
     if cancelled || (!accepted && (response.should_close() || crate::framework::escape_pressed(ctx))) {
         return false;
     }
     if !accepted { return true; }
+    let Some(stem) = android_save_stem(&name) else { return true; };
     app.dialog = None;
     let command = FORMATS[choice].1;
-    let result = if choice == 0 {
-        app.file_dialog("file.saveAs", &json!({}))
-    } else {
-        crate::menus::invoke(app, ctx, command, json!({}))
+    let result = match command {
+        "file.exportMedia" => {
+            let result = crate::menus::invoke(app, ctx, command, json!({}));
+            if result.is_ok() {
+                app.ui.export.file_name = stem;
+                app.ui.export.for_sequence = app.session.state.active_sequence.map(|seq| seq.0);
+            }
+            result
+        }
+        "file.exportAaf" | "file.exportOmf" => {
+            crate::panels::interchange_export::open_named(app, ctx, command,
+                Some(format!("{stem}.{}", EXTENSIONS[choice])))
+        }
+        _ => {
+            let filename = format!("{stem}.{}", EXTENSIONS[choice]);
+            app.file_dialog(command, &json!({"androidSuggestedName": filename}))
+        }
     };
     if let Err(error) = result { app.ui.status = error; }
     false
 }
 '''
+    p.write_text(s)
+
+    # Pass the filename only as a picker suggestion; never bypass the selected destination.
+    p = ui / "app/files.rs"
+    s = p.read_text()
+    anchor = '                let cmd = if id == "file.saveCopy" { "file.saveCopy" } else { "file.saveAs" };'
+    s = once(s, anchor, '''                #[cfg(target_os = "android")]
+                let suggested = params.get("androidSuggestedName").and_then(Value::as_str)
+                    .map(str::to_owned).unwrap_or(suggested);
+''' + anchor)
+    anchor = '        let mut p = params.as_object().cloned().unwrap_or_default();\n        let id = id.to_string();\n        self.pick(FileDialog::save_as(filter, &[ext], &format!("{stem}.{ext}")), move |app, paths| {'
+    s = once(s, anchor, '''        let mut p = params.as_object().cloned().unwrap_or_default();
+        let suggested = format!("{stem}.{ext}");
+        #[cfg(target_os = "android")]
+        let suggested = p.remove("androidSuggestedName").and_then(|value| value.as_str().map(str::to_owned))
+            .unwrap_or(suggested);
+        let id = id.to_string();
+        self.pick(FileDialog::save_as(filter, &[ext], &suggested), move |app, paths| {''')
+    p.write_text(s)
+
+    # AAF and OMF keep the original settings flow and carry the selected filename in the draft.
+    p = ui / "panels/interchange_export.rs"
+    s = p.read_text()
+    s = once(s, '    omf: bool,\n    title: String,', '    omf: bool,\n    title: String,\n    suggested_name: Option<String>,')
+    anchor = 'pub fn open(app: &mut FilmcraftApp, ctx: &egui::Context, id: &str) -> Result<Value, String> {\n    let omf = id == "file.exportOmf";'
+    s = once(s, anchor, '''pub fn open(app: &mut FilmcraftApp, ctx: &egui::Context, id: &str) -> Result<Value, String> {
+    open_named(app, ctx, id, None)
+}
+
+pub(crate) fn open_named(app: &mut FilmcraftApp, ctx: &egui::Context, id: &str, suggested_name: Option<String>) -> Result<Value, String> {
+    filmcraft_engine::find_command(id).map_or(Ok(()), |c| (c.enabled)(&app.session))?;
+    let omf = id == "file.exportOmf";''')
+    s = once(s, '        omf,\n        title,', '        omf,\n        title,\n        suggested_name,')
+    s = once(s, '        let suggested = format!("{stem}.{ext}");',
+        '        let suggested = d.suggested_name.clone().unwrap_or_else(|| format!("{stem}.{ext}"));')
     p.write_text(s)
 
 def patch_saf(builder):

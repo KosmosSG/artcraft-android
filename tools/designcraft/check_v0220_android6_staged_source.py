@@ -18,11 +18,14 @@ for needle in [
 ]:
     assert needle in d, needle
 assert d.count("let margin = egui::Frame::popup(ui.style()).inner_margin;") == 1
-for needle in ["dcInstallEdgeSwipeFallback", "setSystemGestureExclusionRects",
-               "dcBackgroundTask(swipe)", "dcBackgroundTask(true)",
+for needle in ["controller.show(WindowInsets.Type.navigationBars())", "DC_SYSTEM_EDGE_CONFIRMED",
+               "dcBackgroundTask(swipe)", "dcEdgePolicy.commit()",
                "if (!confirmedEdgeSwipe)", "dcHandleEscape(event)", "dcHandleDesktopKey(event)"]:
     assert needle in j, needle
 assert j.count("moveTaskToBack(true)") == 1
+assert "setSystemGestureExclusionRects" not in j
+assert "controller.hide(WindowInsets.Type.systemBars())" not in j
+assert "0x0000_0100 | 0x0000_0002 | 0x0000_0004" not in (android / "src/lib.rs").read_text()
 for path, needle in [
     ("crates/ui-egui/src/icons.rs", "dc-toolbar-hand"),
     ("crates/ui-egui/src/cursors.rs", "dc-cursor-arrow"),

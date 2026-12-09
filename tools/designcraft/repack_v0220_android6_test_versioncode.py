@@ -7,7 +7,7 @@ from semver, which can be LOWER than published Android releases. The
 cargo-apk2 backend deliberately panics if version_code is set directly in TOML.
 An XML manifest_override preserves every existing permission, Activity,
 intent-filter, updater setting and app identity while reserving monotonic
-versionCode 16800033. The subsequent apk2 repack reuses built native code.
+versionCode 16800034. The subsequent apk2 repack reuses built native code.
 """
 from pathlib import Path
 import sys
@@ -16,7 +16,7 @@ import xml.etree.ElementTree as ET
 
 ANDROID = "http://schemas.android.com/apk/res/android"
 EXPECTED_SOURCE_VERSION = '0.22.0'  # Official Storytold tag pinned by prior build
-TEST_VERSION_CODE = 16800033
+TEST_VERSION_CODE = 16800034
 VERSION = "0.22.0-android.6"
 PACKAGE = "com.artcraft.designcraft.test"
 OVERRIDE = "AndroidManifest.monotonic.xml"

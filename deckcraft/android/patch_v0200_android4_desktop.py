@@ -274,18 +274,27 @@ edit(p,'            let step = if mods.alt { 1.0 } else { 6.0 };',
     '''            let step = if mods.alt { 1.0 } else if cfg!(target_os = "android") && mods.shift { 12.0 } else { 6.0 };''')
 # Canvas: control wheel fallback, space/middle pan with exclusive drag ownership.
 p=ui/'canvas.rs'
-edit(p,'    let zooming = resp.hovered() && (zoom_delta - 1.0).abs() > 1e-3;',
+edit(p,'    let zooming = (resp.hovered() || touch_zoom_anchor.is_some()) && (zoom_delta - 1.0).abs() > 1e-3;',
     '''    #[cfg(target_os = "android")]
-    let zoom_delta = if (zoom_delta - 1.0).abs() <= 1e-3
-        && ui.input(|i| i.modifiers.ctrl || i.modifiers.command)
+    // Keep the protected Android pinch anchor and touch-pan routing. The
+    // fallback is solely for a hovered canvas receiving a desktop Ctrl-wheel.
+    let zoom_delta = if resp.hovered() && touch_zoom_anchor.is_none() && !touch_pan_active
+        && app.dialog.is_none() && app.palette.is_none() && !app.backstage_open()
+        && !crate::desktop::panel_open(ui.ctx())
+        && (zoom_delta - 1.0).abs() <= 1e-3
+        && ui.input(|i| (i.modifiers.ctrl || i.modifiers.command)
+            && i.events.iter().any(|e| matches!(e, egui::Event::MouseWheel { .. })))
         && wheel.y.abs() > 0.1 { (wheel.y * 0.0025).exp().clamp(0.75,1.33) } else {zoom_delta};
-    let zooming = resp.hovered() && (zoom_delta - 1.0).abs() > 1e-3;''')
+    let zooming = (resp.hovered() || touch_zoom_anchor.is_some()) && (zoom_delta - 1.0).abs() > 1e-3;''')
 edit(p,'    offset.x = offset.x.clamp(0.0, overflow.x);',
     '''    #[cfg(target_os = "android")]
     let desktop_pan = {
         let id=scroll_id.with("desktop_pan");
         let before=ui.data_mut(|d|d.get_temp::<bool>(id).unwrap_or(false));
-        let safe= !app.session.tool.dragging() && !app.session.tool.drawing_freeform()
+        let safe= !touch_pan_active && touch_zoom_anchor.is_none()
+            && app.dialog.is_none() && app.palette.is_none() && !app.backstage_open()
+            && !crate::desktop::panel_open(ui.ctx())
+            && !app.session.tool.dragging() && !app.session.tool.drawing_freeform()
             && !crate::framework::widget_has_keyboard(ui.ctx())
             && app.session.active().is_some_and(|d|d.selection.text.is_none());
         let (start,held,delta)=ui.input(|i|{
@@ -303,6 +312,10 @@ edit(p,'    offset.x = offset.x.clamp(0.0, overflow.x);',
     let desktop_pan=false;
     offset.x = offset.x.clamp(0.0, overflow.x);''')
 edit(p,'    pointer(app, ui, &resp, xf);','    if !desktop_pan { pointer(app, ui, &resp, xf); }')
+canvas=p.read_text()
+for protected in ('deckcraft_android_pinch_anchor','let zooming = (resp.hovered() || touch_zoom_anchor.is_some())','zooming.then_some(touch_zoom_anchor.or(hover))','(resp.hovered() || on_bar || touch_pan_active) && !zooming','offset -= frame_scroll;','let desktop_pan = {'):
+    assert protected in canvas, ('Android canvas regression',protected)
+print('PASS: desktop Ctrl-wheel and pan added without replacing protected touch-pinch anchor or trackpad smoothing')
 # Native global file shortcuts and tap-Alt KeyTips (F10 is the transport key).
 java=root/'templates/android/SafActivity.java'
 s=java.read_text()

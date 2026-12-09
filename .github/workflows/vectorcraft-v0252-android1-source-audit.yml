@@ -1,0 +1,156 @@
+name: VectorCraft v0.25.2 isolated source audit (NO APK)
+
+on:
+  push:
+    branches: [integration/vectorcraft-v0252-android1-20261206]
+    paths:
+      - .github/workflows/vectorcraft-v0252-android1-source-audit.yml
+      - tools/vectorcraft/patch_v0252_android1_canvas_input.py
+      - tools/vectorcraft/test_v0252_android1_canvas_input.py
+      - tools/vectorcraft/patch_v0252_android1_native_pan_consumer.py
+      - tools/vectorcraft/patch_v0252_android1_native_pan_origin.py
+      - tools/vectorcraft/native_pan_origin_v0252.rs
+      - tools/vectorcraft/bind_v0252_android1_craft_libs.py
+      - tools/vectorcraft/patch_v0252_android1_host_runtime.py
+      - tools/vectorcraft/android_host_v0252.rs
+      - tools/vectorcraft/test_android_host_v0252.rs
+      - tools/vectorcraft/patch_v0252_android1_performance.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vectorcraft-v0252-source-audit
+  cancel-in-progress: true
+
+jobs:
+  source-audit:
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/vectorcraft-v0252-android1-20261206'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: android-port
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: MostafaXS1/artcraft-android
+          ref: 52308fbcb26d8d8625f35fc1f048813f8e1e12a8
+          path: builder
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: storytold/vectorcraft
+          ref: b8e28a9f71e78638233896dab6fd709b423c83e5
+          path: builder/source/vectorcraft
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: storytold/craft-libs
+          ref: 052344f6f86bbcbf44d97259a5720bf7049b2637
+          path: builder/source/craft-libs
+          persist-credentials: false
+      - name: Verify pins and run Python overlay regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C builder rev-parse HEAD)" = "52308fbcb26d8d8625f35fc1f048813f8e1e12a8"
+          test "$(git -C builder/source/vectorcraft rev-parse HEAD)" = "b8e28a9f71e78638233896dab6fd709b423c83e5"
+          test "$(git -C builder/source/craft-libs rev-parse HEAD)" = "052344f6f86bbcbf44d97259a5720bf7049b2637"
+          cd android-port/tools/vectorcraft
+          python3 -m py_compile patch_v0252_android1_canvas_input.py test_v0252_android1_canvas_input.py
+          python3 test_android7_startup.py
+          python3 test_v0252_android1_overlay_isolation.py
+          python3 -m py_compile patch_android18_modal_and_gestures.py patch_android8_wheel_touch.py patch_stability_v021.py
+          python3 test_v0252_android1_overlay_separation.py
+          python3 test_v0252_android1_canvas_input.py ../../../builder
+      - name: Stage actual pinned sources and parse generated Rust without compilation
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 android-port/tools/vectorcraft/patch_v0252_android1_canvas_input.py builder
+          python3 android-port/tools/vectorcraft/patch_v0252_android1_native_pan_consumer.py builder
+          for file in \
+            builder/source/craft-libs/crates/ui-contract/src/runtime/wheel.rs \
+            builder/source/craft-libs/crates/ui-canvas/src/canvas/mod.rs \
+            builder/source/vectorcraft/crates/ui-egui/src/canvas.rs \
+            builder/source/craft-libs/crates/ui-contract/src/runtime/overlay.rs \
+            builder/source/craft-libs/crates/ui-contract/src/runtime/frame.rs \
+            builder/source/craft-libs/crates/ui-canvas/src/canvas/tool_host.rs \
+            builder/vendor/egui-winit/src/lib.rs \
+            builder/source/craft-libs/crates/ui-contract/tests/it/runtime/wheel.rs
+          do
+            rustfmt --edition 2024 --config skip_children=true --emit stdout "$file" >/dev/null
+            echo "PASS Rust syntax: $file"
+          done
+          python3 android-port/tools/vectorcraft/patch_v0252_android1_performance.py builder
+          for file in selection outline raster; do
+            rustfmt --edition 2024 --config skip_children=true --emit stdout "builder/source/vectorcraft/crates/ui-egui/src/canvas/$file.rs" >/dev/null
+          done
+          rustfmt --edition 2024 --config skip_children=true --emit stdout builder/source/vectorcraft/crates/ui-egui/src/app.rs >/dev/null
+          # Compile the actual pixel helpers and byte-for-byte regression test,
+          # not a separately maintained copy of the algorithm.
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          s = Path("builder/source/vectorcraft/crates/ui-egui/src/canvas/raster.rs").read_text()
+          start = s.index("fn moved_pixels(")
+          stop = s.index("/// The frame of `job` from `pixels`", start)
+          Path(os.environ["RUNNER_TEMP"], "vc-pan-pixels.rs").write_text(s[start:stop])
+          PY
+          rustc --edition=2024 --test "$RUNNER_TEMP/vc-pan-pixels.rs" -o "$RUNNER_TEMP/vc-pan-pixels"
+          "$RUNNER_TEMP/vc-pan-pixels"
+          python3 android-port/tools/vectorcraft/bind_v0252_android1_craft_libs.py builder
+          echo "Source audit only; no Cargo build, Android SDK, signing or APK."
+      - name: Compile and exercise Android SAF queue against a mock transport
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustc --edition=2024 --test android-port/tools/vectorcraft/test_android_host_v0252.rs -o "$RUNNER_TEMP/vc-saf-host-tests"
+          "$RUNNER_TEMP/vc-saf-host-tests"
+      - name: Stage owner Android host and parse new lifecycle and SAF transport
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp -a android-port/adapters/vectorcraft/. builder/adapters/vectorcraft/
+          python3 android-port/tools/vectorcraft/patch_v0252_android1_host_runtime.py builder
+          for file in \
+            builder/adapters/vectorcraft/src/lib.rs \
+            builder/adapters/vectorcraft/src/android_host_v0252.rs \
+            builder/source/vectorcraft/crates/ui-egui/src/lib.rs
+          do
+            rustfmt --edition 2024 --config skip_children=true --emit stdout "$file" >/dev/null
+            echo "PASS Rust syntax: $file"
+          done
+      - name: Test native packet provenance on the pinned builder
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustc --edition=2021 --test android-port/tools/vectorcraft/native_pan_origin_v0252.rs -o "$RUNNER_TEMP/vc-pan-origin-tests"
+          "$RUNNER_TEMP/vc-pan-origin-tests"
+          PYTHONPATH=android-port/tools/vectorcraft python3 - <<'PY'
+          from pathlib import Path
+          import shutil, tempfile
+          from backend_stability import patch as final_vendor_patch
+          from patch_android24_startup_menu import patch_winit as backend24
+          from patch_android25_reference_gestures import restore_winit as restore25
+          from patch_android1_native_trackpad import patch_winit as own_pad_winit
+          from patch_v0252_android1_native_pan_origin import patch
+          original = Path("builder/vendor/winit")
+          with tempfile.TemporaryDirectory() as temp:
+              staged = Path(temp)
+              shutil.copytree(original / "src", staged / "src")
+              final_vendor_patch(staged)
+              backend24(staged)
+              restore25(staged, original / "src/platform_impl/android/mod.rs")
+              own_pad_winit(staged, Path("android-port/tools/vectorcraft/native_pad_math.rs"))
+              patch(staged)
+              native = (staged / "src/platform_impl/android/mod.rs").read_text()
+              assert native.count("VcPanOrigin::Glass") == 1
+              assert native.count("VcPanOrigin::Trackpad") == 1
+              assert "vc_glass_pan_note();" not in native
+              assert "GestureStep::Pinch(factor)" in native
+              assert "event::WindowEvent::PinchGesture" in native
+              print("PASS: staged pinned native callback origins; existing gestures retained")
+          PY

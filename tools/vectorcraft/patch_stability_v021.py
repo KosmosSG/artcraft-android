@@ -6,7 +6,7 @@ from backend_stability import once
 HERE=Path(__file__).parent
 
 
-def patch(root):
+def patch(root, *, legacy_canvas=True):
     # Apply backend changes AFTER the builder's vendor copy, preserving non-Android patches.
     (root/'tools').mkdir(exist_ok=True)
     shutil.copyfile(HERE/'backend_stability.py', root/'tools/vectorcraft_backend_stability.py')
@@ -48,8 +48,10 @@ fi
     from patch_android17_reference_adoption import patch as reference17
     reference17(root)
     # Android.18: restore startup splash until UI; transfer Save-modal focus; enable native touch navigation.
-    from patch_android18_modal_and_gestures import patch as android18
-    android18(root)
+    from patch_android18_modal_and_gestures import patch_host, patch_legacy_canvas
+    patch_host(root)
+    if legacy_canvas:
+        patch_legacy_canvas(root)
     # Port MostafaXS1 2026-11-05 hidden input view lifecycle without overwriting owner bridge.
     from patch_android19_reference_ime import patch as reference_ime19
     reference_ime19(root)

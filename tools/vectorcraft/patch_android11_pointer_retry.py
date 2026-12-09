@@ -16,9 +16,22 @@ def patch(root):
     # advertises bitmap OS cursors on Android, so its painted glyph fallback
     # is never selected. Paint the existing upstream glyphs on Android only.
     cursors=root/'source/vectorcraft/crates/ui-egui/src/cursors.rs'
-    replace(cursors,
-        'pub const OS_CURSORS: bool = !cfg!(any(target_os = "macos", target_arch = "wasm32"));',
-        'pub const OS_CURSORS: bool = !cfg!(any(target_os = "macos", target_os = "android", target_arch = "wasm32"));')
+    cursor_source = cursors.read_text()
+    legacy_os_cursor_gate = 'pub const OS_CURSORS: bool = !cfg!(any(target_os = "macos", target_arch = "wasm32"));'
+    if cursor_source.count(legacy_os_cursor_gate) == 1:
+        # v0.24.1 and earlier used a bitmap OS-cursor gate; Android's native
+        # winit set_cursor is a no-op, so select the painted-glyph fallback.
+        replace(cursors, legacy_os_cursor_gate,
+            'pub const OS_CURSORS: bool = !cfg!(any(target_os = "macos", target_os = "android", target_arch = "wasm32"));')
+    elif ('pub fn tool_cursor(c: Cursor) -> cb::Cursor' in cursor_source
+          and 'PaintedCursor::arrow(false)' in cursor_source
+          and 'OS_CURSORS' not in cursor_source):
+        # v0.25.2 moved to the craft painted-cursor service. Tool glyphs are
+        # already produced as painted cursors; the legacy OS_CURSORS patch is
+        # obsolete and must not be forced onto this new architecture.
+        pass
+    else:
+        raise RuntimeError("Unreviewed upstream cursor architecture; refuse unsafe patch")
     # Android.9 native-null-cursor candidate already maps egui None to
     # Android TYPE_NULL. Avoid trying to reapply the old reference patch.
     pointer_map=a/'src/adaptive_cursor.rs'

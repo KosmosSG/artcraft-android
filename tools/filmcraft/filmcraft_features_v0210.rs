@@ -27,6 +27,11 @@ pub struct FilmcraftFeatures {
 }
 
 impl FilmcraftFeatures {
+    pub fn take_editor_escape(&self) -> bool {
+        Self::with_env(&self.app, |env, activity| {
+            env.call_method(activity, jni_str!("fcTakeEditorEscape"), jni_sig!("()Z"), &[])?.z()
+        }).unwrap_or(false)
+    }
     pub fn unsaved_dialog(&self, active: bool, ctx: &egui::Context) {
         if !active { ctx.data_mut(|d| d.remove::<u8>(egui::Id::new("filmcraft.unsaved.dcs"))); }
         let vm = unsafe { JavaVM::from_raw(self.app.vm_as_ptr() as *mut _) };
@@ -330,7 +335,7 @@ impl FilmcraftFeatures {
                 let source = option_env!("GITHUB_SHA").unwrap_or("unknown");
                 let source = &source[..source.len().min(12)];
                 self.update_status = format!(
-                    "FilmCraft Android 0.21.0-android.6-test | source {source}"
+                    "FilmCraft Android 0.21.1-android.9-test | source {source}"
                 );
             },
             _ => return String::new(),
@@ -375,7 +380,7 @@ impl FilmcraftFeatures {
                 } else {
                     egui::Color32::from_rgb(225, 227, 231)
                 };
-                let icon_fill = egui::Color32::from_rgb(30, 102, 205);
+                let icon_fill = egui::Color32::from_rgb(0, 0, 112);
                 let foreground = if dark {
                     egui::Color32::from_rgb(238, 238, 238)
                 } else {

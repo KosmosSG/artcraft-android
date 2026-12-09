@@ -1,0 +1,376 @@
+name: ArtCraft Launcher Android.15 owner-approved production signing and publication
+
+on:
+  push:
+    branches: [integration/artcraft-launcher-android15-cert-audit-20261209]
+    paths:
+      - '.github/workflows/artcraft-launcher-android15-production-publish.yml'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: artcraft-launcher-android15-production
+  cancel-in-progress: false
+
+jobs:
+  sign-candidate:
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/artcraft-launcher-android15-cert-audit-20261209'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CANDIDATE_RUN: '48263699895'
+      CANDIDATE_SHA: '77caf549b80b215bcee3525fac8d00e7cef6ff5b'
+      CANDIDATE_ARTIFACT: 'launcher-workspace-android15-owner-test-only'
+      EXPECTED_PACKAGE: 'com.artcraft.launcher'
+      EXPECTED_VERSION: '0.1.0-android.15'
+      EXPECTED_VERSION_CODE: '15'
+      KEYSTORE_BASE64: ${{ secrets.ARTCRAFT_LAUNCHER_KEYSTORE_BASE64 }}
+      STORE_PASSWORD: ${{ secrets.ARTCRAFT_LAUNCHER_STORE_PASSWORD }}
+      KEY_PASSWORD: ${{ secrets.ARTCRAFT_LAUNCHER_KEY_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.ARTCRAFT_LAUNCHER_KEY_ALIAS }}
+      CERT_SHA256: ${{ secrets.ARTCRAFT_LAUNCHER_CERT_SHA256 }}
+      BACKUP_VERIFIED: ${{ secrets.ARTCRAFT_LAUNCHER_BACKUP_VERIFIED }}
+    steps:
+      - name: Fail closed if persistent launcher signing key or verified backup is missing
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in KEYSTORE_BASE64 STORE_PASSWORD KEY_PASSWORD KEY_ALIAS CERT_SHA256; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing production signing prerequisite: $name. Do not publish debug test APK."
+              exit 1
+            fi
+          done
+          if [[ "$BACKUP_VERIFIED" != 'YES' ]]; then
+            echo "::error::Permanent keystore backup is not verified (LAUNCHER_KEY_BACKUP_VERIFIED=YES required)."
+            exit 1
+          fi
+          if [[ ! "$CERT_SHA256" =~ ^[0-9a-fA-F]{64}$ ]]; then
+            echo "::error::Expected certificate SHA-256 must be exactly 64 hex characters."
+            exit 1
+          fi
+          echo 'Persistent launcher signer and backup prerequisites present.'
+      - name: Checkout exact device-tested source (not a moving branch)
+        uses: actions/checkout@v4
+        with:
+          ref: 77caf549b80b215bcee3525fac8d00e7cef6ff5b
+          persist-credentials: false
+      - name: Validate immutable tested candidate workflow run and artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" > "$RUNNER_TEMP/candidate.json"
+          jq -e --arg sha "$CANDIDATE_SHA" '
+            .conclusion=="success" and .event=="push" and .head_sha==$sha and
+            .head_branch=="integration/artcraft-launcher-android15-cert-audit-20261209" and
+            .path==".github/workflows/artcraft-launcher-android15-cert-audit-test.yml" and
+            .head_repository.full_name=="KosmosSG/artcraft-android"
+          ' "$RUNNER_TEMP/candidate.json"
+          mkdir -p candidate
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16264915354" | jq -e '.expired==false and .name=="launcher-workspace-android15-owner-test-only" and .workflow_run.id==48263699895 and .digest=="sha256:6149c3181771070a0e4a0a15f81d7593acd4d66d4f84b9cfacbd0747a4de82b0"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16264915354/zip" > "$RUNNER_TEMP/candidate.zip"
+          echo "6149c3181771070a0e4a0a15f81d7593acd4d66d4f84b9cfacbd0747a4de82b0  $RUNNER_TEMP/candidate.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/candidate.zip" -d candidate
+          (cd candidate && sha256sum --check SHA256SUMS.txt)
+          python3 - <<'PY'
+          import json,hashlib,pathlib,os
+          p=pathlib.Path("candidate")
+          apk=p/"ArtCraft-Launcher-v0.1.0-android.15-TEST-ONLY.apk"
+          report=json.loads((p/"golden-pretest-evidence.json").read_text())
+          audit=json.loads((p/"publisher-certificate-audit.json").read_text())
+          assert report["source_commit"]==audit["source_commit"]==os.environ["CANDIDATE_SHA"]
+          assert report["apk_sha256"]==hashlib.sha256(apk.read_bytes()).hexdigest()
+          assert len(report["rules"])==10 and len(audit["current_catalogue"])==13
+          assert not audit["blocking_findings"]
+          assert audit["candidate_pins"]["com.artcraft.photocraft"]=="edda8ab30390e383e10450193b8ae5864312a6ff80e9d6c7f3437816524e6936"
+          assert audit["current_catalogue"]["com.artcraft.photocraft"]["status"]=="verified"
+          print("PASS pinned owner-approved test archive, APK digest, certificate audit and lightweight Golden Rules")
+          PY
+      - name: Prepare Java 17 and Gradle 8.10.2
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Install exact Android build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK/cmdline-tools" -path "*/bin/sdkmanager" -type f | sort -V | tail -n 1)"
+          test -x "$SDKMANAGER"
+          "$SDKMANAGER" --install "platforms;android-35" "build-tools;35.0.0"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+      - name: Reverify publisher certificates and generate identical public trust pins
+        run: |
+          set -euo pipefail
+          GITHUB_SHA="$CANDIDATE_SHA" python3 tools/launcher_verify_publisher_baselines.py
+      - name: Build production release APK from precisely tested source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          grep -Fq "applicationId 'com.artcraft.launcher'" launcher-android/app/build.gradle
+          grep -Fq "applicationIdSuffix '.test'" launcher-android/app/build.gradle
+          grep -Fq "versionCode 15" launcher-android/app/build.gradle
+          grep -Fq "versionName '0.1.0-android.15'" launcher-android/app/build.gradle
+          ARTCRAFT_OPTIMIZED_TEST=1 gradle -p launcher-android --no-daemon testDebugUnitTest testReleaseUnitTest assembleRelease lintRelease
+          test -s launcher-android/app/build/outputs/apk/release/app-release-unsigned.apk
+      - name: Verify test APK and production package identities, and prior permanent certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          "$TOOLS/apksigner" verify --verbose candidate/ArtCraft-Launcher-v0.1.0-android.15-TEST-ONLY.apk
+          "$TOOLS/aapt" dump badging candidate/ArtCraft-Launcher-v0.1.0-android.15-TEST-ONLY.apk > "$RUNNER_TEMP/test-badging.txt"
+          "$TOOLS/aapt" dump badging launcher-android/app/build/outputs/apk/release/app-release-unsigned.apk > "$RUNNER_TEMP/unsigned-badging.txt"
+          python3 - "$RUNNER_TEMP/test-badging.txt" "$RUNNER_TEMP/unsigned-badging.txt" <<'PY'
+          import sys,re
+          def ident(path):
+              s=open(path,encoding='utf8').read()
+              m=re.search(r"^package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'",s,re.M)
+              if not m:raise SystemExit("Missing package identity")
+              return m.groups()
+          test,production=ident(sys.argv[1]),ident(sys.argv[2])
+          if test!=('com.artcraft.launcher.test','15','0.1.0-android.15'):
+              raise SystemExit('Owner-tested APK identity mismatch: '+str(test))
+          if production!=('com.artcraft.launcher','15','0.1.0-android.15'):
+              raise SystemExit('Unsigned production package/version mismatch: '+str(production))
+          print('Verified production package separate from parallel test package')
+          PY
+          mkdir -p prior14
+          gh release download artcraft-launcher-v0.1.0-android.14 -R "$GITHUB_REPOSITORY" -p ArtCraft-Launcher-v0.1.0-android.14-arm64-v8a.apk -D prior14
+          PREVIOUS=prior14/ArtCraft-Launcher-v0.1.0-android.14-arm64-v8a.apk
+          echo "5a689ed836bf2e12a6381c41f9e7e1aeeb83149e2a8eb52f9e9870de26b197dc  $PREVIOUS" | sha256sum --check
+          "$TOOLS/aapt" dump badging "$PREVIOUS" | grep -F "package: name='com.artcraft.launcher' versionCode='14' versionName='0.1.0-android.14'"
+          "$TOOLS/apksigner" verify --verbose --print-certs "$PREVIOUS" > "$RUNNER_TEMP/prior14-signer.txt"
+          test "$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/prior14-signer.txt" | tr '[:upper:]' '[:lower:]')" = "4448e1999cb3a41c6ba3cae20bdaa09462a5d19dc8e43912d5081565329cbb0e"
+          test "$(printf '%s' "$CERT_SHA256" | tr '[:upper:]' '[:lower:]')" = "4448e1999cb3a41c6ba3cae20bdaa09462a5d19dc8e43912d5081565329cbb0e"
+          mkdir -p prior
+          gh release download artcraft-launcher-v0.1.0-android.10 -R "$GITHUB_REPOSITORY" -p ArtCraft-Launcher-v0.1.0-android.10-arm64-v8a.apk -D prior
+          OLD=prior/ArtCraft-Launcher-v0.1.0-android.10-arm64-v8a.apk
+          echo "eaf08f2ba88f2a86a6cc6b0ab772653c6ce2db16bab0053eb0f05bbc9c68e33d  $OLD" | sha256sum --check
+          mkdir -p prior-preview
+          gh release download artcraft-launcher-v0.1.0-android.12 -R "$GITHUB_REPOSITORY" -p ArtCraft-Launcher-v0.1.0-android.12-arm64-v8a.apk -D prior-preview
+          PREVIEW=prior-preview/ArtCraft-Launcher-v0.1.0-android.12-arm64-v8a.apk
+          echo "58aff54322dc8e4faa9f80f7eddef242c5f58d1c4be4fe0801a949f9e4eda01b  $PREVIEW" | sha256sum --check
+          "$TOOLS/apksigner" verify --verbose --print-certs "$PREVIEW" > "$RUNNER_TEMP/preview-signer.txt"
+          "$TOOLS/aapt" dump badging "$PREVIEW" | grep -F "package: name='com.artcraft.launcher' versionCode='12' versionName='0.1.0-android.12'"
+          "$TOOLS/apksigner" verify --verbose --print-certs "$OLD" > "$RUNNER_TEMP/old-signer.txt"
+          "$TOOLS/aapt" dump badging "$OLD" > "$RUNNER_TEMP/old-badging.txt"
+          python3 - "$RUNNER_TEMP/old-badging.txt" <<'PY'
+          import re,sys
+          s=open(sys.argv[1],encoding='utf8').read()
+          m=re.search(r"^package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'",s,re.M)
+          if not m or m.groups()!=('com.artcraft.launcher','10','0.1.0-android.10'):
+              raise SystemExit('Existing official Android.10 APK identity mismatch')
+          print('Verified published stable Android.10 baseline')
+          PY
+          old_cert="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/old-signer.txt" | tr -d ':' | tr '[:upper:]' '[:lower:]' | head -n1)"
+          expected_cert="$(printf '%s' "$CERT_SHA256" | tr '[:upper:]' '[:lower:]')"
+          [[ -n "$old_cert" && "$old_cert" == "$expected_cert" ]] ||
+            { echo "::error::Permanent signing certificate differs from published Android.10"; exit 1; }
+      - name: Permanently sign Android.15 candidate and inspect unchanged app payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          ORIGINAL=launcher-android/app/build/outputs/apk/release/app-release-unsigned.apk
+          mkdir -p release
+          KEYSTORE="$RUNNER_TEMP/artcraft-launcher-permanent.p12"
+          ALIGNED="$RUNNER_TEMP/artcraft-launcher-aligned.apk"
+          trap 'rm -f "$KEYSTORE" "$ALIGNED"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          chmod 600 "$KEYSTORE"
+          TARGET="release/ArtCraft-Launcher-v0.1.0-android.15-arm64-v8a.apk"
+          "$TOOLS/zipalign" -f 4 "$ORIGINAL" "$ALIGNED"
+          "$TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD \
+            --out "$TARGET" "$ALIGNED"
+          "$TOOLS/apksigner" verify --verbose --print-certs "$TARGET" > "$RUNNER_TEMP/verified-signer.txt"
+          signer="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/verified-signer.txt" | tr -d ':' | tr '[:upper:]' '[:lower:]' | head -n1)"
+          expected_cert="$(printf '%s' "$CERT_SHA256" | tr '[:upper:]' '[:lower:]')"
+          [[ -n "$signer" && "$signer" == "$expected_cert" ]] ||
+            { echo "::error::Final certificate not equal to original permanent signer"; exit 1; }
+          "$TOOLS/aapt" dump badging "$TARGET" > "$RUNNER_TEMP/signed-badging.txt"
+          cmp "$RUNNER_TEMP/unsigned-badging.txt" "$RUNNER_TEMP/signed-badging.txt"
+          python3 - "$ORIGINAL" "$TARGET" <<'PY'
+          import hashlib,zipfile,sys
+          def payload(path):
+              with zipfile.ZipFile(path) as z:
+                  return {n:hashlib.sha256(z.read(n)).digest() for n in z.namelist()
+                          if not n.upper().startswith('META-INF/') and not n.endswith('/')}
+          if payload(sys.argv[1]) != payload(sys.argv[2]):
+              raise SystemExit('APK payload was modified during signing')
+          print('PASS: exact resource and class payload unchanged by signing')
+          PY
+          (cd release && sha256sum ArtCraft-Launcher-v0.1.0-android.15-arm64-v8a.apk > SHA256SUMS.txt)
+          preview_cert="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/preview-signer.txt" | tr '[:upper:]' '[:lower:]')"
+          test "$preview_cert" = "$signer"
+          grep -F 'Verified using v2 scheme (APK Signature Scheme v2): true' "$RUNNER_TEMP/verified-signer.txt"
+          grep -F 'Verified using v3 scheme (APK Signature Scheme v3): true' "$RUNNER_TEMP/verified-signer.txt"
+          "$TOOLS/zipalign" -c 4 "$TARGET"
+          echo "Certified permanent Android.15 signer: $signer"
+      - name: Fetch exact approved native source baseline for artwork comparison
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin 6adc2d9168338c3d879ecee422cd79bebe41bf01
+          git cat-file -e '6adc2d9168338c3d879ecee422cd79bebe41bf01:launcher-android/app/src/main/res/drawable-nodpi/ac_brand_icon.webp'
+      - name: Bind lightweight review evidence to exact signed production APK
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,re,subprocess,zipfile,xml.etree.ElementTree as ET
+          root=pathlib.Path("release")
+          apk=root/"ArtCraft-Launcher-v0.1.0-android.15-arm64-v8a.apk"
+          test=pathlib.Path("candidate/ArtCraft-Launcher-v0.1.0-android.15-TEST-ONLY.apk")
+          def payload(path):
+              with zipfile.ZipFile(path) as z:
+                  assert z.testzip() is None
+                  names=[n for n in z.namelist() if not n.endswith("/") and not n.upper().startswith("META-INF/")]
+                  assert len(names)==len(set(names))
+                  return {n:hashlib.sha256(z.read(n)).hexdigest() for n in names}
+          a,b=payload(test),payload(apk)
+          assert not any(n.startswith("lib/") for n in b)
+          # AAPT2/R8 may shorten release ZIP resource paths. Verify the actual
+          # approved bytes and the named Android resource's compiled file mapping.
+          source_icon="launcher-android/app/src/main/res/drawable-nodpi/ac_brand_icon.webp"
+          baseline_icon=subprocess.check_output(["git","show","6adc2d9168338c3d879ecee422cd79bebe41bf01:"+source_icon])
+          assert pathlib.Path(source_icon).read_bytes()==baseline_icon, "Source Ac artwork differs from approved baseline"
+          icon_sha=hashlib.sha256(baseline_icon).hexdigest()
+          aapt2=pathlib.Path(os.environ["ANDROID_HOME"])/"build-tools/35.0.0/aapt2"
+          def verify_icon(path, entries):
+              matching=[n for n,digest in entries.items() if n.startswith("res/") and digest==icon_sha]
+              assert matching, f"{path}: approved artwork bytes not found"
+              resources=subprocess.check_output([str(aapt2),"dump","resources",str(path)],text=True)
+              sections=re.split(r"(?m)^\s*resource 0x[0-9a-fA-F]+ ",resources)
+              named=[s for s in sections[1:] if re.search(r"(?:^|:)drawable/ac_brand_icon(?:\s|$)",s.splitlines()[0])]
+              assert len(named)==1, f"{path}: expected one drawable/ac_brand_icon resource"
+              refs=re.findall(r"\bres/[^\s\"()]+",named[0])
+              assert refs and set(refs).issubset(set(matching)), f"{path}: named Ac drawable does not reference approved bytes; refs={refs}, matches={matching}"
+              print(f"Verified Ac artwork in {path}: {refs} SHA256={icon_sha}")
+              return refs
+          test_icon=verify_icon(test,a)
+          release_icon=verify_icon(apk,b)
+          assert a["assets/verified-signers.properties"]==b["assets/verified-signers.properties"]
+          changes=sorted(n for n in set(a)|set(b) if a.get(n)!=b.get(n))
+          assert not any(n.startswith("assets/") for n in changes)
+          build=pathlib.Path("launcher-android/app/build")
+          counts=[]
+          for variant in ("Debug","Release"):
+              nodes=[ET.parse(f).getroot() for f in (build/"test-results"/("test"+variant+"UnitTest")).glob("TEST-*.xml")]
+              assert nodes
+              count=sum(int(n.attrib.get("tests",0)) for n in nodes)
+              assert count>=22 and all(sum(int(n.attrib.get(k,0)) for n in nodes)==0 for k in ("errors","failures","skipped"))
+              counts.append(count)
+          assert counts[0]==counts[1]
+          lint=ET.parse(build/"reports/lint-results-release.xml").getroot()
+          assert not any(i.attrib.get("severity","").lower() in ("error","fatal") for i in lint.iter("issue"))
+          digest=hashlib.sha256(apk.read_bytes()).hexdigest()
+          report=json.loads(pathlib.Path("candidate/golden-pretest-evidence.json").read_text())
+          report["apk_sha256"]=digest
+          report["apk_size_bytes"]=apk.stat().st_size
+          report["production_review"]={"source":"exact owner-tested Android.15 commit","debug_tests":counts[0],"release_tests":counts[1],"release_lint":"passed","permanent_signer_verified":True,"owner_test_approval":"2026-12-09: Tested, sign and publish","device_tested_final_production_apk":False}
+          (root/"golden-pretest-evidence.json").write_text(json.dumps(report,indent=2)+"\n")
+          record={"source_commit":os.environ["CANDIDATE_SHA"],"signed_apk_sha256":digest,"signed_bytes":apk.stat().st_size,"approved_icon_sha256":icon_sha,"test_icon_paths":test_icon,"release_icon_paths":release_icon,"test_to_production_changed_entries":changes,"debug_tests":counts[0],"release_tests":counts[1],"owner_approved_isolated_candidate":True,"final_production_device_tested":False,"publication_authorized":True}
+          (root/"signed-review-evidence.json").write_text(json.dumps(record,indent=2)+"\n")
+          print(json.dumps(record,indent=2))
+          PY
+      - name: Retain verified production-signed APK before publication
+        uses: actions/upload-artifact@v4
+        with:
+          name: ArtCraft-Launcher-v0.1.0-android.15-VERIFIED-PRODUCTION-SIGNED
+          path: |
+            release/ArtCraft-Launcher-v0.1.0-android.15-arm64-v8a.apk
+            release/SHA256SUMS.txt
+            release/golden-pretest-evidence.json
+            release/signed-review-evidence.json
+          if-no-files-found: error
+          retention-days: 14
+  publish:
+    needs: sign-candidate
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/artcraft-launcher-android15-cert-audit-20261209'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE: '77caf549b80b215bcee3525fac8d00e7cef6ff5b'
+      TAG: artcraft-launcher-v0.1.0-android.15
+      APK: ArtCraft-Launcher-v0.1.0-android.15-arm64-v8a.apk
+      CERT: '4448e1999cb3a41c6ba3cae20bdaa09462a5d19dc8e43912d5081565329cbb0e'
+    steps:
+      - name: Download verified signed artifact from this run
+        uses: actions/download-artifact@v4
+        with:
+          name: ArtCraft-Launcher-v0.1.0-android.15-VERIFIED-PRODUCTION-SIGNED
+          path: release
+      - name: Verify signed artifact and monotonic production identity
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum --check SHA256SUMS.txt)
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" verify --verbose --print-certs "release/$APK" > signer.txt
+          test "$(grep -c '^Signer #[0-9]* certificate SHA-256 digest:' signer.txt)" = 1
+          test "$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' signer.txt | tr '[:upper:]' '[:lower:]')" = "$CERT"
+          grep -F 'Verified using v2 scheme (APK Signature Scheme v2): true' signer.txt
+          grep -F 'Verified using v3 scheme (APK Signature Scheme v3): true' signer.txt
+          "$tools/zipalign" -c 4 "release/$APK"
+          "$tools/aapt" dump badging "release/$APK" | grep -F "package: name='com.artcraft.launcher' versionCode='15' versionName='0.1.0-android.15'"
+          "$tools/aapt" dump permissions "release/$APK" > permissions.txt
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' > releases.txt
+          gh api --paginate "repos/$GITHUB_REPOSITORY/tags?per_page=100" --jq '.[].name' > tags.txt
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,re,zipfile
+          p=pathlib.Path("release")
+          apk=p/os.environ["APK"]
+          evidence=json.loads((p/"signed-review-evidence.json").read_text())
+          digest=hashlib.sha256(apk.read_bytes()).hexdigest()
+          assert evidence["source_commit"]==os.environ["SOURCE"] and evidence["signed_apk_sha256"]==digest
+          assert evidence["publication_authorized"] and evidence["owner_approved_isolated_candidate"]
+          assert evidence["debug_tests"]==evidence["release_tests"]>=22
+          assert evidence["approved_icon_sha256"]=="dbfb8314e79c21123c348c32017c069429a0922bd2668fe5a0768547c5047126"
+          assert set(re.findall(r"uses-permission: name='([^']+)'",pathlib.Path("permissions.txt").read_text()))=={"android.permission.INTERNET","android.permission.REQUEST_INSTALL_PACKAGES"}
+          with zipfile.ZipFile(apk) as z:
+              assert z.testzip() is None and len(z.namelist())==len(set(z.namelist()))
+              assert "classes.dex" in z.namelist() and not any(n.startswith("lib/") for n in z.namelist())
+          for name in ("releases.txt","tags.txt"):
+              for tag in pathlib.Path(name).read_text().splitlines():
+                  m=re.fullmatch(r"artcraft-launcher-v(\d+)\.(\d+)\.(\d+)-android\.(\d+)",tag)
+                  if m: assert tuple(map(int,m.groups()))<(0,1,0,15),"Existing same/newer Launcher release or tag"
+          evidence["certificate_sha256"]=os.environ["CERT"]
+          evidence["owner_approval"]="2026-12-09: Tested, sign and publish"
+          (p/"release-evidence.json").write_text(json.dumps(evidence,indent=2)+"\n")
+          PY
+      - name: Publish verified stable release after asset round-trip
+        run: |
+          set -euo pipefail
+          cat > RELEASE_NOTES.md <<'NOTES'
+          # ArtCraft Launcher v0.1.0-android.15
+          - Corrected PhotoCraft's permanent V2 publisher certificate pin. Android.5 and Android.7 independently verified.
+          - Audited all 13 official catalogue apps: 11 verified in the owner-tested build; SoundCraft and FigCraft remain restricted pending sufficient evidence.
+          - Strict checks for package, version, APK digest, signature and installed signer continuity retained.
+          - Android.14 native interface, download queue, batch actions, approved artwork and responsive tablet workspace preserved.
+          - Permanently signed using the original Launcher certificate; versionCode 15.
+          - Owner tested and approved the isolated Android.15 candidate. Final production APK verified by CI; in-place upgrade and Play Protect not independently device-tested.
+          NOTES
+          gh release create "$TAG" "release/$APK" release/SHA256SUMS.txt release/release-evidence.json -R "$GITHUB_REPOSITORY" --target "$SOURCE" --title "ArtCraft Launcher v0.1.0-android.15" --notes-file RELEASE_NOTES.md --draft --latest=false
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName,assets | jq -e --arg tag "$TAG" '.isDraft==true and .isPrerelease==false and .tagName==$tag and (.assets|length)==3'
+          mkdir -p roundtrip
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "$APK" -p SHA256SUMS.txt -p release-evidence.json -D roundtrip
+          cmp "release/$APK" "roundtrip/$APK"
+          cmp release/SHA256SUMS.txt roundtrip/SHA256SUMS.txt
+          cmp release/release-evidence.json roundtrip/release-evidence.json
+          gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false --prerelease=false --latest=false
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName,url,assets | tee published.json
+          jq -e --arg tag "$TAG" '.isDraft==false and .isPrerelease==false and .tagName==$tag' published.json

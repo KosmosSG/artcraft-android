@@ -266,7 +266,16 @@ cadcraft-io = { path = "../../crates/io" }
     s = once(s, "    private void cadStartSave(long id, String name) {", dialog +
              "    private void cadStartSave(long id, String name) {", "premium Save As method")
 
-    # API 34+ only a progressed gesture can minimize. Physical keys stay in app.
+    # Keep Android navigation gestures available in both Java and the Rust shell.
+    # Hide only the status bar, retaining the edge-to-edge canvas and navigation.
+    s = once(s, 'controller.hide(WindowInsets.Type.systemBars());',
+             'controller.hide(WindowInsets.Type.statusBars());\n                controller.show(WindowInsets.Type.navigationBars());',
+             "CADCraft enable system gesture navigation")
+    s = once(s, '                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION\n',
+             '', "CADCraft legacy navigation visibility")
+    # A system-confirmed left/right swipe can start and commit without progress
+    # callbacks on some OEM builds. Cancellation always clears the confirmation.
+    # Physical keys stay in app.
     s = once(s, '''        if (android.os.Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
@@ -275,18 +284,23 @@ cadcraft-io = { path = "../../crates/io" }
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
                 new android.window.OnBackAnimationCallback() {
-                    private boolean progressed;
+                    private boolean edgeStarted;
                     @Override public void onBackStarted(android.window.BackEvent event) {
-                        progressed = false;
+                        int edge = event.getSwipeEdge();
+                        edgeStarted = edge == android.window.BackEvent.EDGE_LEFT ||
+                            edge == android.window.BackEvent.EDGE_RIGHT;
                     }
                     @Override public void onBackProgressed(android.window.BackEvent event) {
-                        if (event.getProgress() > 0.01f) progressed = true;
+                        // A genuine edge start is enough; do not require OEM progress delivery.
                     }
-                    @Override public void onBackCancelled() { progressed = false; }
+                    @Override public void onBackCancelled() { edgeStarted = false; }
                     @Override public void onBackInvoked() {
-                        boolean confirmed = progressed;
-                        progressed = false;
-                        if (confirmed) cadMoveTaskToBackground();
+                        boolean confirmed = edgeStarted;
+                        edgeStarted = false;
+                        if (confirmed) {
+                            Log.i(TAG, "CADCRAFT_EDGE_BACK_CONFIRMED");
+                            cadMoveTaskToBackground();
+                        }
                     }
                 });
         } else if (android.os.Build.VERSION.SDK_INT >= 33) {
@@ -340,9 +354,9 @@ cadcraft-io = { path = "../../crates/io" }
     # Configure the shared craft-dwg worker from the Activity JNI entry point.
     bridge = source / "crates/cadcraft-android-updater-bridge/src/lib.rs"
     b = bridge.read_text()
-    marker = "#[unsafe(no_mangle)]\npub extern \"system\" fn Java_com_artcraft_cadcraft_candidatev0210a7_CadCraftActivity_cadWheelButtonNative("
+    marker = "#[unsafe(no_mangle)]\npub extern \"system\" fn Java_com_artcraft_cadcraft_candidatev0210a8_CadCraftActivity_cadWheelButtonNative("
     jni = '''#[unsafe(no_mangle)]
-pub extern "system" fn Java_com_artcraft_cadcraft_candidatev0210a7_CadCraftActivity_cadSetDwgWorkerPath(
+pub extern "system" fn Java_com_artcraft_cadcraft_candidatev0210a8_CadCraftActivity_cadSetDwgWorkerPath(
     mut env: jni::JNIEnv<'_>,
     _activity: JObject<'_>,
     path: JString<'_>,
@@ -412,6 +426,11 @@ fn install_cadcraft_io() {''', "native DWG initialization")
     sh = once(sh, '    let saf_bridge = saf::Bridge::new(&android_app);',
               '    cad_configure_dwg_worker(&android_app);\n    let saf_bridge = saf::Bridge::new(&android_app);',
               "configure before opening drawings")
+    # Keep the navigation bar visible: the generic Rust immersive refresh would
+    # otherwise hide it again after Java enables it, swallowing the first swipe.
+    sh = once(sh, '0x0000_0100 | 0x0000_0002 | 0x0000_0004 | 0x0000_0200 | 0x0000_0400 | 0x0000_1000;',
+              '0x0000_0100 | 0x0000_0004 | 0x0000_0200 | 0x0000_0400 | 0x0000_1000;',
+              "CADCraft preserve system navigation in Rust")
     # The shared shell must not exit for keyboard-generated BrowserBack events.
     sh = once(sh, '            self.back_pending = true;\n            log::info!("Android: back press mapped to Escape");',
               '            self.back_pending = false;\n            log::info!("CADCraft: keyboard back mapped to Escape only");',

@@ -580,6 +580,43 @@ def save_format_selector(root):
     anchor = "    public void vcRequestSave(long id, String suggestedName, String mime) {"
     java = once(java, anchor, r'''    private final Map<Long, String> vcSelectedSaveExtensions = new HashMap<>();
 
+    private int vcDp(float value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private android.graphics.drawable.GradientDrawable vcSaveShape(int fill, int stroke, int radius) {
+        android.graphics.drawable.GradientDrawable drawable = new android.graphics.drawable.GradientDrawable();
+        drawable.setColor(fill);
+        drawable.setCornerRadius(vcDp(radius));
+        drawable.setStroke(vcDp(1), stroke);
+        return drawable;
+    }
+
+    private void vcSaveLabel(android.widget.LinearLayout parent, String label, int color, int margin) {
+        TextView view = new TextView(this);
+        view.setText(label);
+        view.setTextColor(color);
+        view.setTextSize(14);
+        android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = vcDp(margin);
+        lp.bottomMargin = vcDp(6);
+        parent.addView(view, lp);
+    }
+
+    private android.widget.Button vcSaveButton(String label, int fill, int stroke, int text) {
+        android.widget.Button button = new android.widget.Button(this);
+        button.setText(label);
+        button.setAllCaps(false);
+        button.setTextSize(15);
+        button.setTextColor(text);
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
+        button.setPadding(vcDp(18), 0, vcDp(18), 0);
+        button.setBackgroundTintList(null);
+        button.setBackground(vcSaveShape(fill, stroke, 7));
+        return button;
+    }
+
     /** A format is chosen before ACTION_CREATE_DOCUMENT fixes its MIME type. */
     public void vcRequestSaveFormats(long id, String suggestedName, String choices) {
         runOnUiThread(() -> {
@@ -596,22 +633,124 @@ def save_format_selector(root):
                     extensions[i] = parts[0];
                     labels[i] = parts[1] + " (." + parts[0] + ")";
                 }
-                final int[] selected = {0};
                 String original = safeName(suggestedName == null ? "Untitled" : suggestedName);
-                int dot = original.lastIndexOf('.');
-                String stem = dot > 0 ? original.substring(0, dot) : original;
-                new android.app.AlertDialog.Builder(this)
-                        .setTitle("Save as format")
-                        .setSingleChoiceItems(labels, 0, (dialog, which) -> selected[0] = which)
-                        .setNegativeButton("Cancel", (dialog, which) -> enqueueCancel(id, "save"))
-                        .setOnCancelListener(dialog -> enqueueCancel(id, "save"))
-                        .setPositiveButton("Continue", (dialog, which) -> {
-                            String extension = extensions[selected[0]];
-                            String name = stem + "." + extension;
-                            vcSelectedSaveExtensions.put(id, extension);
-                            vcRequestSave(id, name, mimeFor(name));
-                        })
-                        .show();
+                final String lower = original.toLowerCase(Locale.ROOT);
+                int initial = 0;
+                String stem = original;
+                for (int i = 0; i < extensions.length; i++) {
+                    String suffix = "." + extensions[i].toLowerCase(Locale.ROOT);
+                    if (lower.endsWith(suffix)) {
+                        initial = i;
+                        stem = original.substring(0, original.length() - suffix.length());
+                        break;
+                    }
+                }
+                // Compact CADCraft-inspired Save As, with Vc terracotta accent.
+                final int panel = Color.rgb(32, 32, 32);
+                final int field = Color.rgb(42, 42, 42);
+                final int border = Color.rgb(78, 78, 78);
+                final int text = Color.rgb(240, 240, 240);
+                final int accent = Color.rgb(199, 75, 55);
+                android.app.Dialog dialog = new android.app.Dialog(this);
+                dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+                android.widget.LinearLayout content = new android.widget.LinearLayout(this);
+                content.setOrientation(android.widget.LinearLayout.VERTICAL);
+                content.setPadding(vcDp(22), vcDp(20), vcDp(22), vcDp(18));
+                content.setBackground(vcSaveShape(panel, border, 12));
+                TextView title = new TextView(this);
+                title.setText("Save As");
+                title.setTextSize(23);
+                title.setTextColor(text);
+                content.addView(title);
+                vcSaveLabel(content, "File name", text, 18);
+                android.widget.EditText nameInput = new android.widget.EditText(this);
+                nameInput.setSingleLine(true);
+                nameInput.setTextSize(15);
+                nameInput.setTextColor(text);
+                nameInput.setHintTextColor(Color.LTGRAY);
+                nameInput.setText(stem.isEmpty() ? "Untitled" : stem);
+                nameInput.setSelectAllOnFocus(true);
+                nameInput.setPadding(vcDp(12), 0, vcDp(12), 0);
+                nameInput.setBackground(vcSaveShape(field, border, 6));
+                content.addView(nameInput, new android.widget.LinearLayout.LayoutParams(-1, vcDp(44)));
+                vcSaveLabel(content, "File format", text, 15);
+                final int[] selected = {initial};
+                TextView format = new TextView(this);
+                format.setText(labels[initial] + "  ▾");
+                format.setTextSize(15);
+                format.setTextColor(text);
+                format.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                format.setPadding(vcDp(12), 0, vcDp(12), 0);
+                format.setBackground(vcSaveShape(field, border, 6));
+                format.setFocusable(true);
+                format.setContentDescription("File format");
+                content.addView(format, new android.widget.LinearLayout.LayoutParams(-1, vcDp(44)));
+                format.setOnClickListener(v -> {
+                    android.widget.PopupMenu popup = new android.widget.PopupMenu(this, format);
+                    for (int i = 0; i < labels.length; i++) popup.getMenu().add(0, i, i, labels[i]);
+                    popup.setOnMenuItemClickListener(item -> {
+                        selected[0] = item.getItemId();
+                        format.setText(labels[selected[0]] + "  ▾");
+                        return true;
+                    });
+                    popup.show();
+                });
+                android.widget.LinearLayout actions = new android.widget.LinearLayout(this);
+                actions.setGravity(android.view.Gravity.END);
+                android.widget.LinearLayout.LayoutParams row = new android.widget.LinearLayout.LayoutParams(-1, -2);
+                row.topMargin = vcDp(19);
+                content.addView(actions, row);
+                android.widget.Button cancel = vcSaveButton("Cancel", field, border, text);
+                android.widget.Button choose = vcSaveButton("Choose location", accent, accent, Color.WHITE);
+                actions.addView(cancel, new android.widget.LinearLayout.LayoutParams(-2, vcDp(44)));
+                android.widget.LinearLayout.LayoutParams primary = new android.widget.LinearLayout.LayoutParams(-2, vcDp(44));
+                primary.leftMargin = vcDp(10);
+                actions.addView(choose, primary);
+                cancel.setOnClickListener(v -> dialog.cancel());
+                dialog.setOnCancelListener(d -> enqueueCancel(id, "save"));
+                choose.setOnClickListener(v -> {
+                    String entered = nameInput.getText().toString().trim();
+                    if (entered.isEmpty() || entered.equals(".") || entered.equals("..") ||
+                            entered.indexOf('/') >= 0 || entered.indexOf('\\') >= 0) {
+                        nameInput.setError("Enter a valid file name");
+                        return;
+                    }
+                    String ext = extensions[selected[0]];
+                    String enteredLower = entered.toLowerCase(Locale.ROOT);
+                    for (String known : extensions) {
+                        String suffix = "." + known.toLowerCase(Locale.ROOT);
+                        if (enteredLower.endsWith(suffix)) {
+                            entered = entered.substring(0, entered.length() - suffix.length());
+                            break;
+                        }
+                    }
+                    if (entered.trim().isEmpty()) {
+                        nameInput.setError("Enter a file name");
+                        return;
+                    }
+                    String name = safeName(entered + "." + ext);
+                    vcSelectedSaveExtensions.put(id, ext);
+                    dialog.dismiss();
+                    vcRequestSave(id, name, mimeFor(name));
+                });
+                dialog.setOnKeyListener((d, key, event) -> {
+                    if (key != KeyEvent.KEYCODE_ESCAPE) return false;
+                    if (event.getAction() == KeyEvent.ACTION_UP) dialog.cancel();
+                    return true;
+                });
+                content.setFocusableInTouchMode(true);
+                dialog.setContentView(content);
+                content.requestFocus();
+                dialog.show();
+                Window window = dialog.getWindow();
+                if (window != null) {
+                    window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+                    window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+                    window.setDimAmount(0.55f);
+                    window.setLayout(Math.max(vcDp(220), Math.min(vcDp(480), getResources().getDisplayMetrics().widthPixels - vcDp(36))), -2);
+                    window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN |
+                            android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+                }
             } catch (Exception e) {
                 enqueueError(id, "save", e.toString());
             }

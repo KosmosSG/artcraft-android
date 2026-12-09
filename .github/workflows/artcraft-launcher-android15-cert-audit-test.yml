@@ -1,0 +1,165 @@
+name: ArtCraft Launcher Android.15 certificate audit isolated test (NO RELEASE)
+on:
+  push:
+    branches: [integration/artcraft-launcher-android15-cert-audit-20261209]
+    paths:
+      - 'launcher-android/**'
+      - '.github/workflows/artcraft-launcher-android15-cert-audit-test.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: launcher-workspace-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compile-preflight:
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/artcraft-launcher-android15-cert-audit-20261209'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Install Android SDK
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+      - name: Audit all thirteen official publisher certificates and verify immutable PhotoCraft pair
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/launcher_verify_publisher_baselines.py
+      - name: Build and run native unit tests
+        run: |
+          set -euo pipefail
+          mkdir -p preflight
+          gradle -p launcher-android --no-daemon testDebugUnitTest assembleDebug 2>&1 | tee preflight/unoptimized.log
+          cp launcher-android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/unoptimized.apk"
+          cp -r launcher-android/app/build/test-results/testDebugUnitTest preflight/unoptimized-tests
+      - name: Optimized disposable build and repeat tests
+        env:
+          ARTCRAFT_OPTIMIZED_TEST: '1'
+        run: |
+          set -euo pipefail
+          status=0
+          gradle -p launcher-android --no-daemon clean testDebugUnitTest assembleDebug lintDebug 2>&1 | tee preflight/optimized.log || status=$?
+          if [ -d launcher-android/app/build/test-results/testDebugUnitTest ]; then
+            cp -r launcher-android/app/build/test-results/testDebugUnitTest preflight/optimized-tests
+          fi
+          for report in launcher-android/app/build/reports/lint-results-debug.* launcher-android/app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt; do
+            if [ -f "$report" ]; then cp "$report" preflight/; fi
+          done
+          if [ -f preflight/lint-results-debug.txt ]; then cat preflight/lint-results-debug.txt; fi
+          exit "$status"
+      - name: Verify isolated package, signature, size and approved stable baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          apk=launcher-android/app/build/outputs/apk/debug/app-debug.apk
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" verify --verbose --print-certs "$apk" > preflight/candidate-certificate.txt
+          "$tools/aapt" dump badging "$apk" > preflight/candidate-badging.txt
+          grep -F "package: name='com.artcraft.launcher.test' versionCode='15' versionName='0.1.0-android.15'" preflight/candidate-badging.txt
+          unzip -tq "$apk"
+          # Native Android Java-only launcher has no architecture-specific binaries.
+          if unzip -Z1 "$apk" | grep -q '^lib/'; then echo 'Unexpected native library; assess ABI'; exit 1; fi
+          gh release download artcraft-launcher-v0.1.0-android.10 -R "$GITHUB_REPOSITORY" -p ArtCraft-Launcher-v0.1.0-android.10-arm64-v8a.apk -D "$RUNNER_TEMP/prior"
+          prior="$RUNNER_TEMP/prior/ArtCraft-Launcher-v0.1.0-android.10-arm64-v8a.apk"
+          echo "eaf08f2ba88f2a86a6cc6b0ab772653c6ce2db16bab0053eb0f05bbc9c68e33d  $prior" | sha256sum --check
+          "$tools/apksigner" verify --verbose --print-certs "$prior" > preflight/baseline-certificate.txt
+          "$tools/aapt" dump badging "$prior" > preflight/baseline-badging.txt
+          python3 - "$apk" "$prior" "$RUNNER_TEMP/unoptimized.apk" <<'PY'
+          import hashlib, json, os, pathlib, sys, zipfile
+          apk, prior, reference = map(pathlib.Path, sys.argv[1:])
+          result = {"source_commit":os.environ["GITHUB_SHA"],"candidate_bytes":apk.stat().st_size,
+                    "unoptimized_bytes":reference.stat().st_size,"published_baseline_bytes":prior.stat().st_size,
+                    "candidate_sha256":hashlib.sha256(apk.read_bytes()).hexdigest(),
+                    "handoff_authorized":False,"golden_pretest_status":"pending full review and validation"}
+          with zipfile.ZipFile(apk) as z:
+              result["largest_entries"] = [{"name":i.filename,"bytes":i.compress_size} for i in sorted(z.infolist(),key=lambda i:i.compress_size,reverse=True)[:15]]
+          pathlib.Path("preflight/build-measurements.json").write_text(json.dumps(result,indent=2))
+          print(json.dumps(result,indent=2))
+          PY
+      - name: Verify Android.14 feature parity and record lightweight Golden Rules
+        run: |
+          set -euo pipefail
+          git diff --stat 22d0f95d9a54d57c36e9d543f548ebf6404c59e8 HEAD > preflight/android14-parity-diff.txt
+          git diff --exit-code 22d0f95d9a54d57c36e9d543f548ebf6404c59e8 HEAD -- launcher-android/app/src/main/java/com/artcraft/launcher/MainActivity.java launcher-android/app/src/main/java/com/artcraft/launcher/CatalogClient.java launcher-android/app/src/main/java/com/artcraft/launcher/ReleaseRules.java launcher-android/app/src/main/java/com/artcraft/launcher/DownloadQueue.java launcher-android/app/src/main/java/com/artcraft/launcher/LauncherLayout.java launcher-android/app/src/main/java/com/artcraft/launcher/ApkProvider.java launcher-android/app/src/main/AndroidManifest.xml launcher-android/app/src/main/res
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,re,xml.etree.ElementTree as ET,zipfile
+          p=pathlib.Path("preflight")
+          apk=pathlib.Path("launcher-android/app/build/outputs/apk/debug/app-debug.apk")
+          audit=json.loads((p/"publisher-certificate-audit.json").read_text())
+          pins=audit["candidate_pins"]; current=audit["current_catalogue"]
+          assert len(current)==13 and len(pins)==len(set(pins.values()))
+          assert not audit["blocking_findings"]
+          pc="com.artcraft.photocraft"
+          assert pins[pc]=="edda8ab30390e383e10450193b8ae5864312a6ff80e9d6c7f3437816524e6936"
+          assert current[pc]["status"]=="verified"
+          src=pathlib.Path("launcher-android/app/src/main/java/com/artcraft/launcher/TrustedSigners.java").read_text()
+          hardcoded=dict(re.findall(r'case "([^"]+)": return "([a-f0-9]{64})";',src))
+          assert hardcoded==audit["registry_pins"]
+          with zipfile.ZipFile(apk) as z:
+              assert z.testzip() is None
+              props=dict(l.split("=",1) for l in z.read("assets/verified-signers.properties").decode().splitlines() if l)
+              assert props=={k:v for k,v in pins.items() if k not in hardcoded}
+          certs=re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]{64})$", (p/"candidate-certificate.txt").read_text(),re.M)
+          assert len(certs)==1 and certs[0].lower() not in set(pins.values())|{"4448e1999cb3a41c6ba3cae20bdaa09462a5d19dc8e43912d5081565329cbb0e"}
+          def tests(folder):
+              files=list(folder.glob("TEST-*.xml"))
+              assert files
+              roots=[ET.parse(x).getroot() for x in files]
+              assert all(int(n.get(k,0))==0 for n in roots for k in ("failures","errors","skipped"))
+              assert any(c.get("name")=="photocraftUsesVerifiedPermanentV2Pin" for n in roots for c in n.iter("testcase"))
+              return sum(int(n.get("tests",0)) for n in roots)
+          before=tests(p/"unoptimized-tests");after=tests(p/"optimized-tests")
+          assert before==after
+          m=json.loads((p/"build-measurements.json").read_text())
+          digest=hashlib.sha256(apk.read_bytes()).hexdigest()
+          assert m["candidate_sha256"]==digest and m["source_commit"]==os.environ["GITHUB_SHA"]
+          rules={
+              "code_review":{"status":"reviewed_with_limits","detail":"Source parity and focused certificate policy review; JUnit and lint passed, device verification pending"},
+              "apk_size":{"status":"measured","unoptimized_bytes":m["unoptimized_bytes"],"optimized_bytes":apk.stat().st_size,"detail":"R8 best effort; no arbitrary size gate"},
+              "performance":{"status":"not_measured"},"memory":{"status":"not_measured"},
+              "gpu":{"status":"not_applicable","detail":"Java-only launcher; rendering performance not measured"},
+              "input":{"status":"partial","detail":"Existing Android.14 input code unchanged"},
+              "battery_thermal":{"status":"not_measured"},
+              "security":{"status":"partial","detail":"All 13 official catalogue apps audited; immutable PhotoCraft pair and existing verified pins retained. Missing evidence/mismatch stays untrusted or rejected by existing checks; no runtime trust rotation."},
+              "ui_ux":{"status":"partial","detail":"Android.14 UI sources and resources byte-identical"},
+              "regression":{"status":"partial","detail":str(after)+" host unit tests pass in both builds; actual device update pending"}
+          }
+          (p/"golden-pretest-evidence.json").write_text(json.dumps({"source_commit":os.environ["GITHUB_SHA"],"apk_sha256":digest,"rules":rules,"audit_statuses":{k:v["status"] for k,v in current.items()},"device_tested":False},indent=2)+"\n")
+          print("PASS exact Android.14 behavior/UI parity; corrected PhotoCraft pin; audit scope 13; host tests",after)
+          PY
+      - name: Package exact verified isolated test APK
+        run: |
+          set -euo pipefail
+          mkdir -p owner-test
+          cp launcher-android/app/build/outputs/apk/debug/app-debug.apk owner-test/ArtCraft-Launcher-v0.1.0-android.15-TEST-ONLY.apk
+          cp preflight/golden-pretest-evidence.json preflight/publisher-certificate-audit.json owner-test/
+          (cd owner-test && sha256sum *.apk > SHA256SUMS.txt)
+      - name: Upload verified test-only APK (no GitHub Release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: launcher-workspace-android15-owner-test-only
+          path: owner-test/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload compile and measurement evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: launcher-android15-cert-audit-evidence
+          path: |
+            preflight/
+            launcher-android/app/build/test-results/testDebugUnitTest/
+          if-no-files-found: warn
+          retention-days: 14

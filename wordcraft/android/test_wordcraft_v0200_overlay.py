@@ -53,7 +53,7 @@ class WordcraftV0200DcsTest(unittest.TestCase):
         self.assertIn("CloseAnswer::Save", result)
         self.assertIn("self.answer_save_changes(answer)", result)
         frame = target.with_name("frame.rs").read_text(encoding="utf-8")
-        for key, label in (("unsaved.no", "(N) NO"), ("common.cancel", "(C) Cancel"), ("unsaved.yes", "(Y) YES")):
+        for key, label in (("unsaved.dontSave", "(D) Don't Save"), ("common.cancel", "(C) Cancel"), ("unsaved.save", "(S) Save")):
             self.assertIn(key, frame)
             self.assertIn(label, frame)
         self.assertIn("WordsOverride::Overlay(rows)", frame)

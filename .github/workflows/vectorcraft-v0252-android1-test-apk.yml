@@ -685,7 +685,7 @@ jobs:
     needs: [behaviour-gates, android-preflight]
     if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/vectorcraft-v0252-android1-20261206'
     runs-on: ubuntu-24.04
-    timeout-minutes: 220
+    timeout-minutes: 300
     env:
       UPSTREAM_SHA: b8e28a9f71e78638233896dab6fd709b423c83e5
       BUILDER_SHA: 52308fbcb26d8d8625f35fc1f048813f8e1e12a8
@@ -696,11 +696,15 @@ jobs:
       ARTCRAFT_TARGET_SDK: '35'
       ARTCRAFT_BUILD_TOOLS_VERSION: 35.0.0
       ARTCRAFT_NDK_VERSION: 27.2.12479018
-      CARGO_BUILD_JOBS: '2'
+      # Build 22 recovery: bound peak rustc/LLVM memory for the disposable job.
+      CARGO_BUILD_JOBS: '1'
       CARGO_INCREMENTAL: '0'
-      # Strip native symbol tables but retain Release opt-level 3 / thin-LTO
-      # to avoid slowing startup, painting, font import or trackpad gestures.
+      CARGO_PROFILE_RELEASE_LTO: 'off'
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '4'
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: '3'
+      CARGO_PROFILE_RELEASE_DEBUG: '0'
       CARGO_PROFILE_RELEASE_STRIP: symbols
+      CMAKE_BUILD_PARALLEL_LEVEL: '1'
     steps:
       - uses: actions/checkout@v5
         with:
@@ -951,9 +955,48 @@ jobs:
         with:
           path: ~/.gradle/caches/modules-2
           key: vc-gradle-maven-linux-v0252-52308fb-sdk35-v1
+      - name: Capture runner limits and constrain Gradle workers
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p candidate-build-diagnostics
+          {
+            date -u
+            uname -srmo
+            nproc
+            free -h
+            swapon --show
+            df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
+            df -i "$GITHUB_WORKSPACE"
+            ulimit -a
+            cat /proc/self/cgroup
+            for f in memory.max memory.high memory.current memory.peak memory.events memory.swap.max cpu.max pids.max; do
+              if [ -r "/sys/fs/cgroup/$f" ]; then
+                printf '%s: ' "$f"
+                cat "/sys/fs/cgroup/$f"
+              fi
+            done
+            printf 'Cargo jobs=%s LTO=%s codegen units=%s opt=%s debug=%s\n' "$CARGO_BUILD_JOBS" "$CARGO_PROFILE_RELEASE_LTO" "$CARGO_PROFILE_RELEASE_CODEGEN_UNITS" "$CARGO_PROFILE_RELEASE_OPT_LEVEL" "$CARGO_PROFILE_RELEASE_DEBUG"
+            rustc --version
+            cargo --version
+          } | tee candidate-build-diagnostics/runner-limits.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("builder/lib/android_project.py")
+          s = p.read_text()
+          old = "org.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8"
+          assert s.count(old) == 1, "Unexpected Gradle JVM configuration"
+          p.write_text(s.replace(old, "org.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8\norg.gradle.workers.max=1\norg.gradle.parallel=false\norg.gradle.daemon=false", 1))
+          PY
+      - name: Upload runner limits before native compilation
+        uses: actions/upload-artifact@v4
+        with:
+          name: VectorCraft-runner-resource-baseline
+          path: candidate-build-diagnostics/runner-limits.txt
+          retention-days: 7
       - name: Compile optimized ARM64 VectorCraft Android test APK (disposable builder key)
         shell: bash
-        timeout-minutes: 180
+        timeout-minutes: 260
         run: |
           set -euo pipefail
           test "$(git -C builder/source/vectorcraft rev-parse HEAD)" = "$UPSTREAM_SHA"
@@ -977,12 +1020,37 @@ jobs:
           mkdir -p candidate-build-diagnostics
           df -h | tee candidate-build-diagnostics/disk-before.txt
           free -h | tee candidate-build-diagnostics/memory-before.txt
-          # Finish inside the Actions deadline so a timeout still leaves
-          # time for diagnostic upload and disposable-key cleanup.
+          # Periodic flushed resource samples show the last observable compiler
+          # state even if the build process dies. Never print command arguments,
+          # environment variables or credentials.
+          (
+            while true; do
+              printf '\n=== VectorCraft resource heartbeat %s ===\n' "$(date -u +%FT%TZ)"
+              free -m
+              df -h "$GITHUB_WORKSPACE"
+              for f in memory.current memory.peak memory.events memory.pressure; do
+                if [ -r "/sys/fs/cgroup/$f" ]; then
+                  printf '%s: ' "$f"
+                  cat "/sys/fs/cgroup/$f"
+                fi
+              done
+              ps -eo pid,comm,rss,pcpu --sort=-rss | head -n 12 || true
+              sleep 60
+            done
+          ) > >(tee -a candidate-build-diagnostics/resource-heartbeat.log) 2>&1 &
+          monitor_pid=$!
+          trap 'kill "$monitor_pid" 2>/dev/null || true; wait "$monitor_pid" 2>/dev/null || true' EXIT
+          # Finish inside the Actions deadline, with time to upload diagnostics.
           set +e
-          timeout --signal=TERM --kill-after=30s 165m bash builder/build.sh -vectorcraft --noupdate "-appicon=$RUNNER_TEMP/vectorcraft-test-icon.png" 2>&1 | tee candidate-build-diagnostics/build.log
+          timeout --signal=TERM --kill-after=30s 240m /usr/bin/time -v -o candidate-build-diagnostics/build-time.txt bash builder/build.sh -vectorcraft --noupdate "-appicon=$RUNNER_TEMP/vectorcraft-test-icon.png" 2>&1 | tee candidate-build-diagnostics/build.log
           build_status=${PIPESTATUS[0]}
           set -e
+          kill "$monitor_pid" 2>/dev/null || true
+          wait "$monitor_pid" 2>/dev/null || true
+          trap - EXIT
+          if [ -r /sys/fs/cgroup/memory.events ]; then
+            cat /sys/fs/cgroup/memory.events | tee candidate-build-diagnostics/memory-events-after.txt
+          fi
           printf 'builder_exit_code=%s\n' "$build_status" | tee candidate-build-diagnostics/status.txt
           df -h > candidate-build-diagnostics/disk-after.txt
           free -h > candidate-build-diagnostics/memory-after.txt
@@ -1075,6 +1143,10 @@ jobs:
           print("PASS: APK size report recorded",report["apk_bytes"],"bytes")
           PY
           cp candidate/docs/vectorcraft/v0252-android1-test.md private-test/TEST-NOTES.md
+          cp candidate-build-diagnostics/runner-limits.txt private-test/
+          cp candidate-build-diagnostics/resource-heartbeat.log private-test/
+          cp candidate-build-diagnostics/build-time.txt private-test/
+          printf 'Build 22 recovery: Cargo jobs=1, LTO off, 4 codegen units, opt-level 3. Performance impact requires device verification.\n' >> private-test/TEST-NOTES.md
           cat >> private-test/TEST-NOTES.md <<'EOF'
 
           ## Android.12 menu refinement device checks
@@ -1121,7 +1193,7 @@ jobs:
           associations = all(x in manifest for x in ("android.intent.action.VIEW", "application/x-vectorcraft", "application/x-vectorcraft-template", "image/svg+xml"))
           rules = [
               {"rule": 1, "name": "Code review", "status": "best-effort", "evidence": "Save bridge boundary corrected; existing source reconstruction and compiled gates completed before packaging."},
-              {"rule": 2, "name": "Performance optimisation", "status": "partial", "evidence": "Existing release build optimisation retained; no device benchmark."},
+              {"rule": 2, "name": "Performance optimisation", "status": "partial", "evidence": "Release opt-level 3 retained; LTO disabled and codegen units increased to reduce peak compile memory. Device performance not benchmarked."},
               {"rule": 3, "name": "Memory optimisation", "status": "unverified", "evidence": "No on-device memory profiling."},
               {"rule": 4, "name": "GPU optimisation", "status": "unverified", "evidence": "No on-device GPU profiling."},
               {"rule": 5, "name": "Input optimisation", "status": "partial", "evidence": "Protected compiled behavioural gates completed; stylus, trackpad and touch need device testing."},

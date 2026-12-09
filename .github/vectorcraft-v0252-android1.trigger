@@ -12,3 +12,5 @@
 2026-12-09 Build 23: official VectorCraft v0.25.3 pin with new matching framework; owner-tested Build 22 follow-up: Home touch/trackpad scrolling, system edge Back manifest opt-in, CADCraft-style Save As filename/format modal and Vc accent. Preserve ARM64 test-only identity and low-memory compilation.
 
 2026-12-09 Build 24: explicit v0.25.3 tooling trace port preserving sampled/deferred previews, upstream static anchor review, full transplant diagnostic log and staged Home/edge Back/Save As assertions. Approved Vc #FF9F00 orange and #2D0000 maroon supersede terracotta. Retain Build 22 low-memory settings and test-only signing.
+
+2026-12-09 Build 25: correct Craft umbrella workspace-member binding; all 43 pinned package manifests independently verified; emit binding evidence. Retain Build 24 source ports, Home scrolling, edge Back, CADCraft-style Save As and approved orange/maroon, low-memory ARM64 test-only workflow and lightweight Golden Rules.

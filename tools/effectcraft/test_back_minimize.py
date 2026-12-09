@@ -54,9 +54,12 @@ class BackMinimizeTests(unittest.TestCase):
         self.assertIn("queue.finish_event(ndk_event, true)", result)
         for marker in ("(source & 0x1002) != 0x1002 || tool != 1",
                        "x >= width - edge", "x <= edge", "count != 1",
+                       "(width * 0.035).clamp(36.0, 64.0)",
+                       "(swipe.width * 0.035).clamp(72.0, 144.0)",
                        "kind == 1 && swipe.valid && dx >= threshold",
                        "kind == 1 || kind == 3", "EC_NATIVE_EDITOR_PENDING.fetch_or(128",
-                       "window.width() as u32", "elapsed > 900_000_000"):
+                       "window.width() as u32", "elapsed > 1_200_000_000",
+                       "dy <= dx * 0.70"):
             self.assertIn(marker, LIB_INSERT)
         self.assertNotIn("fetch_or(128", rewrite_native_queue(NATIVE_ANCHOR))
         activity = rewrite(FIXTURE)
@@ -65,6 +68,10 @@ class BackMinimizeTests(unittest.TestCase):
         self.assertIn("if ((actions & 128) != 0) ecBackgroundTask();", activity)
         self.assertIn("!hasWindowFocus() || ecDialogActive", activity)
         self.assertIn("ecLastBackground", activity)
+        self.assertIn("if (moveTaskToBack(true))", activity)
+        self.assertNotIn("Toast", activity)
+        self.assertNotIn('Log.i(TAG, "EffectCraft system Back received")', activity)
+        self.assertIn("event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE", activity)
 
     def test_anchor_drift(self):
         with self.assertRaises(RuntimeError):

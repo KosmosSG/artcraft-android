@@ -19,7 +19,6 @@ METHODS = r'''
         if (isFinishing() || isDestroyed() || !hasWindowFocus() || ecDialogActive) return;
         long now = android.os.SystemClock.uptimeMillis();
         if (ecLastBackground != 0 && now - ecLastBackground < 500) return;
-        Log.i(TAG, "EffectCraft system Back received");
         // Normally the IME handles Back first. Retain keyboard dismissal if
         // a device dispatches Back directly to the Activity while it is visible.
         if (Build.VERSION.SDK_INT >= 30) {
@@ -33,9 +32,7 @@ METHODS = r'''
             imeHide();
             return;
         }
-        if (!moveTaskToBack(true)) {
-            Log.w(TAG, "Back: task could not move to background; editor kept open");
-        } else {
+        if (moveTaskToBack(true)) {
             ecLastBackground = now;
         }
     }
@@ -255,7 +252,9 @@ pub(crate) fn ec_native_edge_swipe(device: i32, source: i32, tool: i32,
     if kind == 0 {
         *state = None;
         if width < 300.0 || count != 1 || !x.is_finite() || !y.is_finite() { return false; }
-        let edge = (width * 0.012).clamp(16.0, 36.0);
+        // About 12–21dp on common tablets, accommodating HONOR's gesture
+        // inset while staying narrow enough to avoid ordinary canvas work.
+        let edge = (width * 0.035).clamp(36.0, 64.0);
         let direction = if x >= 0.0 && x <= edge { 1.0 }
             else if x >= width - edge && x <= width { -1.0 }
             else { return false; };
@@ -267,15 +266,15 @@ pub(crate) fn ec_native_edge_swipe(device: i32, source: i32, tool: i32,
     let elapsed = event_ns.saturating_sub(swipe.started_ns);
     let dx = (x - swipe.x) * swipe.direction;
     let dy = (y - swipe.y).abs();
-    let threshold = (swipe.width * 0.045).clamp(64.0, 160.0);
+    let threshold = (swipe.width * 0.035).clamp(72.0, 144.0);
     if count != 1 || kind == 5 || kind == 6 || width != swipe.width
-        || !x.is_finite() || !y.is_finite() || elapsed > 900_000_000
-        || dx < -12.0 || dy > threshold.max(dx * 0.55) {
+        || !x.is_finite() || !y.is_finite() || elapsed > 1_200_000_000
+        || dx < -12.0 || dy > 36.0_f32.max(dx * 0.70) {
         swipe.valid = false;
     }
     if kind == 1 || kind == 3 {
         let commit = kind == 1 && swipe.valid && dx >= threshold
-            && dy <= dx * 0.55 && elapsed >= 0;
+            && dy <= dx * 0.70 && elapsed >= 0;
         *state = None;
         if commit {
             EC_NATIVE_EDITOR_PENDING.fetch_or(128, Ordering::Release);

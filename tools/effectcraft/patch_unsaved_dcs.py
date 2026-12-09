@@ -10,12 +10,16 @@ def apply(root: Path) -> None:
     target = root / "crates/ui-egui/src/panels/unsaved.rs"
     source = target.read_text()
     substitutions = [
+        ('let r = ui.add(egui::Button::new(egui::RichText::new(label).color(Color32::WHITE)).fill(if revert { t.danger } else { t.accent }));',
+         'let save_text = if t.kind.is_light() { Color32::WHITE } else { t.app_bg };\n            let r = ui.add(egui::Button::new(egui::RichText::new(label).color(if revert { Color32::WHITE } else { save_text })).fill(if revert { t.danger } else { t.accent }).min_size(vec2(0.0, 38.0)));'),
         ('let (label, key) = if revert { ("  Revert  ", "dialog.unsaved.revert") } else { ("   Save   ", "dialog.unsaved.save") };',
          'let (label, key) = if revert { ("  Revert  ", "dialog.unsaved.revert") } else { ("   Save   ", "dialog.unsaved.save") };\n            let save_hint = format!("{} (S)", tr("Save"));\n            let label = if revert { label } else { save_hint.as_str() };'),
         ('let r = ui.button(tr("Cancel"));\n            app.auto.add("dialog.unsaved.cancel", r.rect, "Cancel");',
-         'let r = ui.button(if revert { tr("Cancel").to_string() } else { format!("{} (C)", tr("Cancel")) });\n            app.auto.add("dialog.unsaved.cancel", r.rect, "Cancel");'),
+         'let r = ui.add(egui::Button::new(if revert { tr("Cancel").to_string() } else { format!("{} (C)", tr("Cancel")) }).min_size(vec2(0.0, 38.0)));\n            app.auto.add("dialog.unsaved.cancel", r.rect, "Cancel");'),
         ('let r = ui.button(tr("Don\'t Save"));',
-         'let r = ui.button(format!("{} (D)", tr("Don\'t Save")));'),
+         'let r = ui.add(egui::Button::new(format!("{} (D)", tr("Don\'t Save"))).min_size(vec2(0.0, 38.0)));'),
+        ('                ui.add_space(ui.available_width() - 90.0);',
+         '                // Fixed breathing room keeps the left action inside the modal padding.\n                ui.add_space(22.0);'),
         ('    if answer.is_none() && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {',
          '''    // Android hardware dispatch queues a dialog-only action without touching IME text.
     if answer.is_none() && !revert {

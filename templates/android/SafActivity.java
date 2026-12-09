@@ -451,7 +451,8 @@ public final class __CLASS__ extends NativeActivity {
         final int field = dark ? 0xff2b2b2b : 0xffeeeeee;
         final int border = dark ? 0xff414141 : 0xffc9c9c9;
         final int fg = dark ? 0xffe5e5e5 : 0xff222222;
-        final int accent = dark ? 0xff345d9d : 0xff2456a4;
+        // EffectCraft palette sampled from the approved Ec icon.
+        final int accent = 0xff050083;
         android.app.Dialog dialog = new android.app.Dialog(this);
         dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         android.widget.LinearLayout body = new android.widget.LinearLayout(this);
@@ -495,9 +496,9 @@ public final class __CLASS__ extends NativeActivity {
 
         String[] labels = {"EffectCraft Project (.ecproj)", "EffectCraft XML Project (.ecprojx)"};
         android.widget.Spinner formats = new android.widget.Spinner(this, android.widget.Spinner.MODE_DROPDOWN);
-        final int selectedFill = dark ? 0xff304968 : 0xffdce9fb;
-        final int focusFill = dark ? 0xff3c5674 : 0xffc7dcf8;
-        final int pressedFill = dark ? 0xff48678d : 0xffb5d0f5;
+        final int selectedFill = dark ? 0xff28235f : 0xffe2e1ff;
+        final int focusFill = dark ? 0xff403a88 : 0xffd4d2ff;
+        final int pressedFill = dark ? 0xff514aa3 : 0xffc3c1ff;
         android.widget.ArrayAdapter<String> adapter = new android.widget.ArrayAdapter<String>(
                 this, android.R.layout.simple_spinner_item, labels) {
             // Inflate/style each row only when necessary; reuse its drawable and

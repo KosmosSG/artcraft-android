@@ -64,28 +64,28 @@ def _apply_craft_ui_dcs(root):
         frame.read_text(encoding="utf-8"),
         "        self.dialog_host.run(ui);",
         """        #[cfg(target_os = "android")]
-        let wc_ncy = self.closing.as_ref().is_some_and(|closing| {
+        let wc_dcs = self.closing.as_ref().is_some_and(|closing| {
             closing.guard.scope() != craft::quit::CloseScope::Revert
                 && closing.prompt.is_some_and(|id| {
                     self.dialog_host.open_dialogs().last().is_some_and(|dialog| dialog.id == id)
                 })
         });
         #[cfg(not(target_os = "android"))]
-        let wc_ncy = false;
-        if wc_ncy {
+        let wc_dcs = false;
+        if wc_dcs {
             use craft::i18n::{Word, WordRows};
             use craft::ui::runtime::env::{with_env, WordsOverride};
             let rows = WordRows::new()
-                .row(Word::keyed("unsaved.no", "No"), "(N) NO")
+                .row(Word::keyed("unsaved.dontSave", "Don't Save"), "(D) Don't Save")
                 .row(Word::keyed("common.cancel", "Cancel"), "(C) Cancel")
-                .row(Word::keyed("unsaved.yes", "Yes"), "(Y) YES");
+                .row(Word::keyed("unsaved.save", "Save"), "(S) Save");
             with_env(ui, |overrides| {
                 overrides.words = Some(WordsOverride::Overlay(rows));
             }, |ui| self.dialog_host.run(ui));
         } else {
             self.dialog_host.run(ui);
         }""",
-        "label N/C/Y directly on hosted close prompt buttons",
+        "label D/C/S directly on hosted close prompt buttons",
     )
     frame.write_text(frame_source, encoding="utf-8")
     target.write_text(source, encoding="utf-8")

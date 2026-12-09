@@ -232,3 +232,20 @@ palette = guarded_replace(palette,
     }''')
 palette_path.write_text(palette)
 print("PASS: Android command palette empty result uses a measured non-selectable row")
+
+
+# Keep Save As's two fields vertically stacked like the EffectCraft dialog,
+# using framework-managed text and Select controls (keyboard, theme, focus).
+# Limit this to PDFCraft's own filename and format rows; no shared app changes.
+rows_path = src / "crates/ui-patterns/src/patterns/form_dialogs/rows.rs"
+rows = rows_path.read_text()
+rows = guarded_replace(rows,
+    "        let mut field = Field::new(self.name.clone()).id_salt(self.key).enabled(self.enabled);",
+    '''        let mut field = Field::new(self.name.clone()).id_salt(self.key).enabled(self.enabled);
+        // PDFCRAFT_ANDROID_SAVE_AS_STACKED_FIELDS
+        #[cfg(target_os = "android")]
+        if self.key == "android_pdfcraft_filename" || self.key == "android_pdfcraft_filetype" {
+            field = field.layout(FieldLayout::Above);
+        }''')
+rows_path.write_text(rows)
+print("PASS: PDFCraft Save As filename and file type use stacked field layout")

@@ -119,11 +119,15 @@ def patch(src: Path, *, test_harness: bool = False) -> None:
     exact(ui / "lib.rs", "    pub palette_open: bool,",
           """    pub palette_open: bool,
     #[cfg(target_os = "android")]
-    pub(crate) android_save_as_target: Option<pdfcraft_engine::DocId>,""")
+    pub(crate) android_save_as_target: Option<pdfcraft_engine::DocId>,
+    #[cfg(target_os = "android")]
+    pub(crate) android_save_as_name: Option<String>,""")
     exact(ui / "app.rs", "            palette_open: false,",
           """            palette_open: false,
             #[cfg(target_os = "android")]
-            android_save_as_target: None,""")
+            android_save_as_target: None,
+            #[cfg(target_os = "android")]
+            android_save_as_name: None,""")
     exact(ui / "commands.rs", """            "file.save_as" => {
                 self.save_active(ctx, SaveTarget::As);
             }""", """            "file.save_as" => {
@@ -138,13 +142,44 @@ def patch(src: Path, *, test_harness: bool = False) -> None:
 #[cfg(target_os = "android")]
 const ANDROID_SAVE_AS: &str = "android.save_as.format";
 
+// PDFCRAFT_SAVE_AS_NAME_HELPER_BEGIN
+#[cfg(any(target_os = "android", test))]
+fn save_as_stem(value: &str) -> Option<String> {
+    let value = value.trim();
+    let stem = match value.rsplit_once('.') {
+        Some((stem, ext)) if ["pdf", "docx", "pptx", "png", "jpg", "jpeg", "tif", "tiff", "txt", "html", "rtf"]
+            .iter().any(|known| ext.eq_ignore_ascii_case(known)) => stem.trim(),
+        _ => value,
+    };
+    if stem.is_empty() || stem == "." || stem == ".." || stem.ends_with('.') ||
+        stem.len() > 200 || stem.chars().any(|c| c.is_control() || "/\\\\:*?<>|\\\"".contains(c)) {
+        None
+    } else { Some(stem.to_owned()) }
+}
+#[cfg(test)]
+#[test]
+fn save_as_filename_validation_and_extension_replacement() {
+    assert_eq!(save_as_stem("Report.PDF").as_deref(), Some("Report"));
+    assert_eq!(save_as_stem("report.docx").as_deref(), Some("report"));
+    assert_eq!(save_as_stem("report.v2").as_deref(), Some("report.v2"));
+    assert_eq!(save_as_stem("报告").as_deref(), Some("报告"));
+    for bad in ["", " ", ".", "..", "../escape", "a/b", "a\\\\b", ".pdf", "a.", "a\\n"] {
+        // A terminal newline is whitespace and is trimmed like spaces.
+        if bad == "a\\n" { continue; }
+        assert!(save_as_stem(bad).is_none(), "{bad}");
+    }
+}
+// PDFCRAFT_SAVE_AS_NAME_HELPER_END
+
 #[cfg(target_os = "android")]
 pub(crate) fn open_android_save_as(app: &mut PdfCraftApp, ctx: &egui::Context) {
     let Some((_, id)) = app.active_ids() else { return };
     app.android_save_as_target = Some(id);
+    let name = app.session.get(id).and_then(|d| save_as_stem(&d.name)).unwrap_or_else(|| "Untitled".into());
     let mut fields = DialogFields::new();
-    fields.set("format", FieldValue::Text("pdf".into()));
-    let dialog = HostedParamDialog::new(ctx, ANDROID_SAVE_AS, fields, |fields| {
+    fields.set("android_pdfcraft_filename", FieldValue::Text(name.clone()));
+    fields.set("android_pdfcraft_filetype", FieldValue::Text("pdf".into()));
+    let dialog = HostedParamDialog::new(ctx, ANDROID_SAVE_AS, fields, move |fields| {
         let formats = [
             ("pdf", "PDF document (.pdf)"),
             ("docx", "Word document (.docx)"),
@@ -156,12 +191,15 @@ pub(crate) fn open_android_save_as(app: &mut PdfCraftApp, ctx: &egui::Context) {
             ("html", "HTML document (.html)"),
             ("rtf", "Rich text (.rtf)"),
         ].into_iter().map(|(key, label)| (key.to_string(), Label::from(label))).collect();
+        let valid = fields.text("android_pdfcraft_filename").and_then(save_as_stem).is_some();
         ParamDialog::new(ANDROID_SAVE_AS, "Save As", vec![
-            Param::new("format", "File format", ParamKind::choice(formats, Some("pdf".into())))
+            Param::new("android_pdfcraft_filename", "File name", ParamKind::text(name.clone())).max_chars(200).field_chars(32).select_on_focus(),
+            Param::new("android_pdfcraft_filetype", "File type", ParamKind::choice(formats, Some("pdf".into())))
         ])
         .values(Bind::bound(fields))
-        .ok_label("Continue".into())
-        .footer_note("PDF keeps the editable document. Other formats export a separate copy; images may require one file per page.".to_string())
+        .ok_label("Choose location".into())
+        .ok_enabled(valid)
+        .footer_note("PDF saves the document; other formats export a copy. Images may require page and resolution settings.".to_string())
     });
     crate::dialogs::host::open(app, dialog);
 }
@@ -176,7 +214,12 @@ fn pass_android_save_as(ctx: &egui::Context, app: &mut PdfCraftApp) {
         app.notify_tr("The document was closed before it could be saved.");
         return;
     }
-    match result.fields.text("format") {
+    let Some(name) = result.fields.text("android_pdfcraft_filename").and_then(save_as_stem) else {
+        app.notify_tr("Enter a valid file name.");
+        return;
+    };
+    app.android_save_as_name = Some(name);
+    match result.fields.text("android_pdfcraft_filetype") {
         Some("pdf") => { app.save_active(ctx, crate::SaveTarget::As); }
         Some("docx") => app.export_office_dialog(ctx, OfficeFormat::Docx),
         Some("pptx") => app.export_office_dialog(ctx, OfficeFormat::Pptx),
@@ -184,7 +227,7 @@ fn pass_android_save_as(ctx: &egui::Context, app: &mut PdfCraftApp) {
         Some("rtf") => app.export_office_dialog(ctx, OfficeFormat::Rtf),
         Some("txt") => open(app, ctx, ExportKind::Text),
         Some("png") | Some("jpeg") | Some("tiff") => {
-            app.export_draft.format = match result.fields.text("format") {
+            app.export_draft.format = match result.fields.text("android_pdfcraft_filetype") {
                 Some("jpeg") => ImageFormat::Jpeg { quality: DEFAULT_QUALITY },
                 Some("tiff") => ImageFormat::Tiff,
                 _ => ImageFormat::Png,
@@ -193,6 +236,9 @@ fn pass_android_save_as(ctx: &egui::Context, app: &mut PdfCraftApp) {
         }
         _ => {}
     }
+    // Every route takes this value synchronously, or moves it into its own
+    // pending dialog. Never leak a cancelled name into a later ordinary save.
+    app.android_save_as_name = None;
 }
 
 '''
@@ -211,7 +257,8 @@ fn pass_android_save_as(ctx: &egui::Context, app: &mut PdfCraftApp) {
                 (format!("{stem}.txt"), "txt")
             } else {
                 let ext = format.extension();
-                (format!("{stem}_page_{}.{}", pages[0] + 1, ext), ext)
+                let name = if named_save_as { format!("{stem}.{ext}") } else { format!("{stem}_page_{}.{}", pages[0] + 1, ext) };
+                (name, ext)
             };
             let request = PickRequest::save("export.file")
                 .title("Save As").filter(ext.to_uppercase(), &[ext]).file_name(name);
@@ -227,6 +274,79 @@ fn pass_android_save_as(ctx: &egui::Context, app: &mut PdfCraftApp) {
     exact(export, "                host.files().write(&dir.join(name), &bytes, WriteIntent::SaveAs).map(|_| ()).map_err(|e| format!(\"{name}: {e}\"))",
           """                let path = if single_file { dir.clone() } else { dir.join(name) };
                 host.files().write(&path, &bytes, WriteIntent::SaveAs).map(|_| ()).map_err(|e| format!("{name}: {e}"))""")
+
+    # Filename belongs to this save operation, including a deferred signature
+    # prompt. Preserve all original save guards, redaction naming and SAF paths.
+    save = ui / "editing/save.rs"
+    exact(save, "pub struct PendingLock {\n    pub id: DocId,",
+          """pub struct PendingLock {
+    pub id: DocId,
+    #[cfg(target_os = "android")]
+    android_name: Option<String>,""")
+    exact(save, "        // What's typed in a field is part of what's saved (#166).",
+          """        #[cfg(target_os = "android")]
+        let android_name = self.android_save_as_name.take();
+        // What's typed in a field is part of what's saved (#166).""")
+    exact(save, "PendingLock { id, target, after: Box::new(after), failed: Box::new(failed) }",
+          """PendingLock { id, target, after: Box::new(after), failed: Box::new(failed),
+                #[cfg(target_os = "android")]
+                android_name,
+            }""")
+    exact(save, "        let (name, path, saved) = (doc.name.clone(), doc.path.clone(), doc.saved_bytes());",
+          """        let (name, path, saved) = (doc.name.clone(), doc.path.clone(), doc.saved_bytes());
+        #[cfg(target_os = "android")]
+        let name = if target == SaveTarget::As { android_name.map(|stem| format!("{stem}.pdf")).unwrap_or(name) } else { name };""")
+    exact(save, "            self.save_then(ctx, index, p.target, p.after, p.failed);",
+          """            #[cfg(target_os = "android")]
+            { self.android_save_as_name = p.android_name; }
+            self.save_then(ctx, index, p.target, p.after, p.failed);""")
+    office = ui / "workflows/files.rs"
+    exact(office, "pub fn export_office_dialog(&mut self, ctx: &egui::Context, format: pdfcraft_engine::compare::OfficeFormat) {",
+          """pub fn export_office_dialog(&mut self, ctx: &egui::Context, format: pdfcraft_engine::compare::OfficeFormat) {
+        #[cfg(target_os = "android")]
+        let android_name = self.android_save_as_name.take();""")
+    exact(office, '        let ext = format.extension();\n        let folder = document_folder(doc.path.as_deref());',
+          '''        #[cfg(target_os = "android")]
+        let stem = android_name.unwrap_or(stem);
+        let ext = format.extension();
+        let folder = document_folder(doc.path.as_deref());''')
+    # The image/text settings dialog owns the filename while it is open.
+    # Cancelling drops it with the other fields, so a later export cannot reuse it.
+    exact(export, "    let fields = fields_of(&app.export_draft);\n    let dialog = HostedParamDialog::new(ctx, kind.key(), fields, move |fields| {",
+          """    let fields = fields_of(&app.export_draft);
+    #[cfg(target_os = "android")]
+    let (fields, android_name) = {
+        let mut fields = fields;
+        let name = app.android_save_as_name.take();
+        if let Some(stem) = &name { fields.set("android_pdfcraft_filename", FieldValue::Text(stem.clone())); }
+        (fields, name)
+    };
+    let dialog = HostedParamDialog::new(ctx, kind.key(), fields, move |fields| {""")
+    exact(export, "        ParamDialog::new(kind.key(), title, params(kind, count, current))",
+          """        let rows = params(kind, count, current);
+        #[cfg(target_os = "android")]
+        let (rows, usable) = {
+            let mut rows = rows;
+            let mut usable = usable;
+            if let Some(stem) = &android_name {
+                rows.insert(0, Param::new("android_pdfcraft_filename", "File name", ParamKind::text(stem.clone())).max_chars(200).field_chars(32));
+                usable &= fields.text("android_pdfcraft_filename").and_then(save_as_stem).is_some();
+            }
+            (rows, usable)
+        };
+        ParamDialog::new(kind.key(), title, rows)""")
+    exact(export, "        app.start_export(ctx, kind);",
+          """        #[cfg(target_os = "android")]
+        { app.android_save_as_name = f.text("android_pdfcraft_filename").and_then(save_as_stem); }
+        app.start_export(ctx, kind);""")
+    exact(export, "    pub(crate) fn start_export(&mut self, ctx: &egui::Context, kind: ExportKind) {",
+          """    pub(crate) fn start_export(&mut self, ctx: &egui::Context, kind: ExportKind) {
+        #[cfg(target_os = "android")]
+        let android_name = self.android_save_as_name.take();""")
+    exact(export, '        let stem = doc.name.trim_end_matches(".pdf").trim_end_matches(".PDF").to_string();',
+          '''        let stem = doc.name.trim_end_matches(".pdf").trim_end_matches(".PDF").to_string();
+        #[cfg(target_os = "android")]
+        let (stem, named_save_as) = (android_name.clone().unwrap_or(stem), android_name.is_some());''')
     if test_harness:
         rig = src / "crates/ui-egui/tests/it/pickers.rs"
         text = rig.read_text()

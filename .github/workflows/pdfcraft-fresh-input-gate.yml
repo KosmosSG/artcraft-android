@@ -101,7 +101,7 @@ jobs:
     env:
       PDFCRAFT_BASELINE_SHA: 0c6c55a14ed304c7465d953b5602539499c9b529
       PDFCRAFT_ANDROID_VERSION_NAME: 0.23.2-android.3
-      PDFCRAFT_ANDROID_TEST_PACKAGE: com.artcraft.pdfcraft.v0232a3test3
+      PDFCRAFT_ANDROID_TEST_PACKAGE: com.artcraft.pdfcraft.v0232a3test4
       PDFCRAFT_REF: v0.23.2
       PDFCRAFT_SHA: 1955e5635f37405e001a086eb00f06762d3296a7
       EXPECTED_EPHEMERAL_VERSION_CODE: '16783107'
@@ -217,6 +217,16 @@ jobs:
           sed -n '/^\/\/ PDFCRAFT_PALETTE_NATIVE_PRE_DISPATCH:/,$p' tools/pdfcraft/stylus_native.rs > "$RUNNER_TEMP/pdfcraft-native-palette.rs"
           rustc --crate-name pdfcraft_native_palette --edition 2024 --test --cfg 'feature="native-activity"' "$RUNNER_TEMP/pdfcraft-native-palette.rs" -o "$RUNNER_TEMP/pdfcraft-native-palette-tests"
           "$RUNNER_TEMP/pdfcraft-native-palette-tests"
+          # Execute the filename helper as emitted by Python, independently of the Android target.
+          python3 - <<'PY'
+          import ast, pathlib, os
+          script = ast.parse(pathlib.Path("tools/pdfcraft/fresh_runtime_patch.py").read_text())
+          selector = next(n.value for n in ast.walk(script) if isinstance(n, ast.Constant) and isinstance(n.value, str) and "// PDFCRAFT_SAVE_AS_NAME_HELPER_BEGIN" in n.value)
+          helper = selector.split("// PDFCRAFT_SAVE_AS_NAME_HELPER_BEGIN", 1)[1].split("// PDFCRAFT_SAVE_AS_NAME_HELPER_END", 1)[0]
+          pathlib.Path(os.environ["RUNNER_TEMP"], "pdfcraft-save-as-name.rs").write_text(helper)
+          PY
+          rustc --edition 2024 --test "$RUNNER_TEMP/pdfcraft-save-as-name.rs" -o "$RUNNER_TEMP/pdfcraft-save-as-name-tests"
+          "$RUNNER_TEMP/pdfcraft-save-as-name-tests"
 
       # The prior pdfcraft-cos --lib invocation ran zero tests; do not count it as a regression gate.
 
@@ -245,7 +255,7 @@ jobs:
           test ! -e keys/artcraft-builder.jks
           test ! -e keys/.keystore-password
           test "$PDFCRAFT_ANDROID_TEST_PACKAGE" != "com.artcraft.pdfcraft"
-          test "$PDFCRAFT_ANDROID_TEST_PACKAGE" = "com.artcraft.pdfcraft.v0232a3test3"
+          test "$PDFCRAFT_ANDROID_TEST_PACKAGE" = "com.artcraft.pdfcraft.v0232a3test4"
           PDFCRAFT_CANDIDATE_VERSION_CODE="$EXPECTED_EPHEMERAL_VERSION_CODE" CARGO_PROFILE_RELEASE_STRIP=symbols CARGO_PROFILE_RELEASE_OPT_LEVEL=s bash build.sh -pdfcraft -appname=PDFCraft "-packagename=$PDFCRAFT_ANDROID_TEST_PACKAGE" -appicon=tools/approved-branding/assets/PDFCraft.png
           test -f output/pdfcraft-0.23.2.apk
 
@@ -319,7 +329,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v5
         with:
-          name: PDFCraft-0.23.2-android.3-PALETTE-LAYOUT-EPHEMERAL-NOT-UPDATE
+          name: PDFCraft-0.23.2-android.3-SAVE-AS-NAME-EPHEMERAL-NOT-UPDATE
           path: |
             output/pdfcraft-0.23.2.apk
             output/pdfcraft-badging.txt

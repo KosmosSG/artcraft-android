@@ -29,6 +29,7 @@ assert 'arboard = { path = "vendor/arboard" }' in script, 'Android arboard path 
 clipboard_patch = (root / 'tools/pdfcraft/android_craft_platform_clipboard_patch.py').read_text()
 compile(clipboard_patch, '<craft-platform-clipboard-patch>', 'exec')
 assert 'PDFCRAFT_ANDROID_DCS' in clipboard_patch
+assert 'PDFCRAFT_ANDROID_SAVE_AS_STACKED_FIELDS' in clipboard_patch
 assert 'PDFCRAFT_ANDROID_PALETTE_EMPTY_LAYOUT' in clipboard_patch
 assert 'keys.push(Line::Heading)' in clipboard_patch
 assert 'enabled: false, heading: true, separator: false' in clipboard_patch
@@ -145,6 +146,13 @@ with tempfile.TemporaryDirectory() as folder:
     if tomllib.loads((dst / 'Cargo.toml').read_text())['workspace']['package']['version'] == '0.23.2':
         export = (dst / 'crates/ui-egui/src/workflows/export_ui.rs').read_text()
         assert 'open_android_save_as' in export
+        assert 'android_pdfcraft_filename' in export
+        assert 'android_pdfcraft_filetype' in export
+        assert 'ParamKind::text(name.clone())' in export
+        assert 'ParamKind::choice(formats' in export
+        assert 'Choose location' in export
+        assert 'self.android_save_as_name.take()' in (dst / 'crates/ui-egui/src/editing/save.rs').read_text()
+        assert 'android_name.unwrap_or(stem)' in (dst / 'crates/ui-egui/src/workflows/files.rs').read_text()
         assert 'app.save_active(ctx, crate::SaveTarget::As)' in export
         assert 'PickRequest::save("export.file")' in export
         assert 'PickRequest::folder("export.folder")' in export

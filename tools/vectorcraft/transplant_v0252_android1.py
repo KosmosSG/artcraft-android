@@ -421,7 +421,19 @@ def device_regressions(root):
         "controller.hide(WindowInsets.Type.statusBars());\n                controller.show(WindowInsets.Type.navigationBars());")
     java = once(java, "WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE",
         "WindowInsetsController.BEHAVIOR_DEFAULT")
-    java = once(java, "            applyImmersiveFullscreen();\n            // Some Android keyboards", "            applyImmersiveFullscreen();\n            vcAllowSystemEdgeBack();\n            // Some Android keyboards")
+    # Earlier Android overlays insert lifecycle work after the fullscreen call.
+    # Scope the patch to the actual focus callback, not an adjacent comment.
+    focus = re.search(r"(?m)^    public void onWindowFocusChanged\(boolean \w+\) \{", java)
+    if focus is None:
+        raise ValueError("Reconstructed Activity missing focus callback")
+    stop = re.search(r"(?m)^    \}", java[focus.end():])
+    if stop is None:
+        raise ValueError("Cannot delimit Activity focus callback")
+    end = focus.end() + stop.end()
+    body = java[focus.start():end]
+    body = once(body, "            applyImmersiveFullscreen();",
+                "            applyImmersiveFullscreen();\n            vcAllowSystemEdgeBack();")
+    java = java[:focus.start()] + body + java[end:]
     java = once(java, "View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY\n                            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE\n                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION\n                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN\n                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION\n                            | View.SYSTEM_UI_FLAG_FULLSCREEN",
         "View.SYSTEM_UI_FLAG_LAYOUT_STABLE\n                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN\n                            | View.SYSTEM_UI_FLAG_FULLSCREEN")
     # Activity dispatch is a second passive observer when MagicOS delivers

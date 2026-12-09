@@ -1,4 +1,4 @@
-name: PhotoCraft v0.24.3 Android.4 upstream port ARM64 isolated TEST
+name: PhotoCraft v0.24.3 Android.5 desktop experience ARM64 isolated TEST
 on:
   push:
     branches:
@@ -326,9 +326,9 @@ jobs:
           p=Path("adapters/photocraft/Cargo.toml")
           s=p.read_text()
           for a,b,n in [
-              ('package = "com.artcraft.photocraft.candidate_v0242a5"','package = "com.artcraft.photocraft.candidate_v0243a4"',1),
-              ('label = "PhotoCraft 0.24.2 Android.5 Test"','label = "PhotoCraft 0.24.3 Android.4 Test"',2),
-              ('version = "0.24.2-android.5"','version = "0.24.3-android.4"',1),
+              ('package = "com.artcraft.photocraft.candidate_v0242a5"','package = "com.artcraft.photocraft.candidate_v0243a5"',1),
+              ('label = "PhotoCraft 0.24.2 Android.5 Test"','label = "PhotoCraft 0.24.3 Android.5 Test"',2),
+              ('version = "0.24.2-android.5"','version = "0.24.3-android.5"',1),
           ]:
               assert s.count(a)==n,(a,s.count(a))
               s=s.replace(a,b)
@@ -528,6 +528,137 @@ jobs:
           p.write_text(s)
           print("PASS: editable filename, live extension preview, validated native picker handoff, preserved Save As formats and ESC cancellation")
           PY
+      - name: Enhance desktop keyboard, trackpad and searchable shortcuts (PhotoCraft only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          a=Path("adapters/photocraft")
+          u=Path("source/photocraft/crates/ui-egui/src")
+          def change(s,old,new):
+              assert s.count(old)==1,(old[:140],s.count(old))
+              return s.replace(old,new,1)
+          # Expand the existing finite, de-duplicated physical-key bridge, not
+          # the text/IME path. Let the upstream scoped keymap own all commands.
+          p=a/"java/com/artcraft/photocraft/PhotoCraftActivity.java"
+          s=p.read_text()
+          keys={7+i:"Num"+str(i) for i in range(10)}
+          keys.update({19:"ArrowUp",20:"ArrowDown",21:"ArrowLeft",22:"ArrowRight",
+              55:"Comma",56:"Period",61:"Tab",62:"Space",67:"Backspace",
+              69:"Minus",70:"Equals",71:"OpenBracket",72:"CloseBracket",
+              76:"Slash",81:"Plus",92:"PageUp",93:"PageDown",112:"Delete",
+              122:"Home",123:"End"})
+          keys.update({131+i:"F"+str(i+1) for i in range(12)})
+          # Android KEYCODE values match the SDK. Maintain the same Java
+          # hardware gate, deduplication and Rust key map for both transitions.
+          anchor="        if ((code < KeyEvent.KEYCODE_A || code > KeyEvent.KEYCODE_Z)"
+          extra=" || ".join("code == "+str(k) for k in sorted(keys))
+          s=change(s,anchor,
+              "        boolean pcDesktopShortcutKey = "+extra+";\n"
+              "        if (!pcDesktopShortcutKey && (code < KeyEvent.KEYCODE_A || code > KeyEvent.KEYCODE_Z)")
+          assert 'pcHardwareKeyGate.accept(' in s
+          # Keep typing entirely in the original Android IME and application
+          # context gates. No second command dispatcher or typed-text recovery.
+          # Improve the compact native dropdown's affordance and panel spacing.
+          s=change(s,'        content.setPadding(pcDp(24), pcDp(18), pcDp(24), pcDp(8));',
+              '        content.setPadding(pcDp(20), pcDp(12), pcDp(20), pcDp(8));')
+          s=change(s,'        title.setTextSize(24);','        title.setTextSize(22);')
+          s=change(s,'                if (dropdown) {\n                    item.setBackgroundColor(position == format.getSelectedItemPosition()',
+              '                if (!dropdown) item.setText(SAVE_FORMATS[position] + "  \u25be");\n'
+              '                if (dropdown) {\n                    item.setBackgroundColor(position == format.getSelectedItemPosition()')
+          s=change(s,'                  nameLabelParams.topMargin = pcDp(18);',
+              '                  nameLabelParams.topMargin = pcDp(12);') if '                  nameLabelParams.topMargin = pcDp(18);' in s else change(s,'        nameLabelParams.topMargin = pcDp(18);','        nameLabelParams.topMargin = pcDp(12);')
+          assert 'filename.setText(pcSaveNameStem(suggestedName));' in s
+          assert 'launchSaveDocument(id, withExtension(entered, ext), ext);' in s
+          assert 'dialog.setOnKeyListener' in s and 'pcMoveTaskToBackground' in s
+          p.write_text(s)
+          p=a/"src/hardware_keys.rs"
+          s=p.read_text()
+          anchor="        66 => egui::Key::Enter,"
+          mappings="".join(f"        {k} => egui::Key::{v},\n" for k,v in sorted(keys.items()))
+          s=change(s,anchor,mappings+anchor)
+          assert 'fn merge(' in s and 'ModifiersChanged' in s
+          assert 'recover_text_keys' not in s
+          p.write_text(s)
+          # Respect modifier-wheel operations from the existing framework:
+          # don't consume them in the independent touchpad canvas-pan route.
+          p=a/"src/trackpad_wheel.rs"
+          s=p.read_text()
+          anchor="    let native = android_activity::pc_pad_gesture_take();"
+          s=change(s,anchor,'''    let pc_desktop_modifiers = raw.events.iter().rev().find_map(|event| match event {
+                  Event::ModifiersChanged(m) => Some(*m),
+                  Event::Key { modifiers, .. } => Some(*modifiers),
+                  _ => None,
+              }).unwrap_or_else(|| ctx.input(|i| i.modifiers));
+              let pc_modified_wheel = pc_desktop_modifiers.ctrl || pc_desktop_modifiers.alt || pc_desktop_modifiers.shift;
+          '''+anchor)
+          s=change(s,"    if !menu {\n        for [dx, dy, scale, x, y] in native {",
+              "    if !menu && !pc_modified_wheel {\n        for [dx, dy, scale, x, y] in native {")
+          s=change(s,"        if native_wheel_present || native_delta != 0.0 || native_scroll { continue; }",
+              "        if native_wheel_present || native_delta != 0.0 || (native_scroll && !pc_modified_wheel) { continue; }")
+          s=change(s,"            modifiers: egui::Modifiers::NONE, source: MouseWheelSource::Trackpad,\n        });",
+              "            modifiers: pc_desktop_modifiers, source: MouseWheelSource::Trackpad,\n        });") if s.count("            modifiers: egui::Modifiers::NONE, source: MouseWheelSource::Trackpad,\n        });")==1 else change(s,"            unit: MouseWheelUnit::Point, delta, phase: TouchPhase::Move,\n            modifiers: egui::Modifiers::NONE, source: MouseWheelSource::Trackpad,",
+              "            unit: MouseWheelUnit::Point, delta, phase: TouchPhase::Move,\n            modifiers: pc_desktop_modifiers, source: MouseWheelSource::Trackpad,")
+          p.write_text(s)
+          # Extend the existing Edit > Keyboard Shortcuts dialog, retaining
+          # the actual editor, conflict checks, custom bindings and menu hints.
+          # Search the saved effective catalog (not unsaved draft assignments).
+          p=u/"prefs/prefs_ui/shortcuts.rs"
+          s=p.read_text()
+          s=change(s,"    let mut legacy = was_legacy;\n    let output = dialog(keymap, profiles, &builtins, &options)",
+              '''    let mut legacy = was_legacy;
+              #[cfg(target_os = "android")]
+              let pc_search_rows: Vec<(String, String, String)> =
+                  crate::shortcut_dispatch::command_rows(app).into_iter()
+                      .chain(crate::shortcut_dispatch::bridged_rows())
+                      .map(|row| {
+                          let id = row.command.id.clone();
+                          let key = crate::shortcuts::shortcut_label(app, &id).unwrap_or_default();
+                          (row.label, id, key)
+                      }).collect();
+              let output = dialog(keymap, profiles, &builtins, &options)''')
+          s=change(s,"            legacy_channel_row(ui, legacy_channel);\n        })",
+              '''            legacy_channel_row(ui, legacy_channel);
+                      #[cfg(target_os = "android")]
+                      ui.collapsing("Search saved keyboard shortcuts", |ui| {
+                          let id = egui::Id::new("pc-desktop-shortcut-search");
+                          let mut query = ui.ctx().data(|d| d.get_temp::<String>(id)).unwrap_or_default();
+                          ui.add(egui::TextEdit::singleline(&mut query).hint_text("Search command or shortcut"));
+                          ui.ctx().data_mut(|d| d.insert_temp(id, query.clone()));
+                          let q = query.trim().to_lowercase();
+                          if q.is_empty() { ui.label("Type a command name or key, such as Save or Ctrl+S."); return; }
+                          egui::ScrollArea::vertical().max_height(140.0).show(ui, |ui| {
+                              let mut count = 0;
+                              for (label, command, key) in &pc_search_rows {
+                                  if label.to_lowercase().contains(&q) || command.to_lowercase().contains(&q) || key.to_lowercase().contains(&q) {
+                                      ui.horizontal_wrapped(|ui| {
+                                          ui.label(label.as_str());
+                                          ui.weak(if key.is_empty() { "Unassigned" } else { key.as_str() });
+                                      });
+                                      count += 1;
+                                      if count == 40 { ui.weak("Refine your search for more results."); break; }
+                                  }
+                              }
+                              if count == 0 { ui.weak("No matching shortcuts."); }
+                          });
+                      });
+                  })''')
+          p.write_text(s)
+          catalog=(u/"menu_catalog.rs").read_text()
+          for cmd in ("file.new","file.open","file.save","file.saveAs","edit.freeTransform","image.imageSize","image.canvasSize","layer.new.layerViaCopy","select.deselect","edit.keyboardShortcuts"):
+              assert '"'+cmd+'"' in catalog,cmd
+          report={"source_checks":"passed","hardware_keycodes":keys,"search":"saved effective catalog","mouse_trackpad":"modifier-aware wheel fallback; existing touch and pinch preserved","device_tested":False}
+          Path("preservation-report/android5-desktop-source.json").write_text(json.dumps(report,indent=2)+"\n")
+          print("PASS PhotoCraft desktop physical key coverage, compact Save As, saved shortcut search and modifier-wheel routing staged")
+          PY
+          # Preserve and exercise the existing key de-duplication regression.
+          mkdir -p "$RUNNER_TEMP/pc-desktop-key-test"
+          javac -d "$RUNNER_TEMP/pc-desktop-key-test" \
+            tools/photocraft_keyboard_repair/PcHardwareKeyGate.java \
+            tools/photocraft_keyboard_repair/PcHardwareKeyGateTest.java
+          java -cp "$RUNNER_TEMP/pc-desktop-key-test" PcHardwareKeyGateTest | tee preservation-report/android5-key-gate.txt
       - name: Install Android toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -556,7 +687,7 @@ jobs:
           assert s.count(old)==1,"Unexpected ndk-build2 1.5.0 serializer"
           new=old+'''
                   // PhotoCraft test candidate only; preserve generated content.
-                  if self.package == "com.artcraft.photocraft.candidate_v0243a4" {
+                  if self.package == "com.artcraft.photocraft.candidate_v0243a5" {
                       assert!(buf.matches("<application").count() == 1);
                       assert!(!buf.contains("android:enableOnBackInvokedCallback="));
                       let filter = r#"<intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="content"/><data android:scheme="file"/><data android:mimeType="image/*"/><data android:mimeType="application/x-photocraft"/><data android:mimeType="application/vnd.adobe.photoshop"/><data android:mimeType="application/octet-stream"/><data android:mimeType="application/pdf"/></intent-filter>"#;
@@ -576,13 +707,13 @@ jobs:
           PY
           cargo install --path "$RUNNER_TEMP/pc-apk2/cargo-apk2" --offline --force
           cargo apk2 --version
-      - name: Compile Android.4 with preserved Android.5 features (TEST ONLY)
+      - name: Compile Android.5 with preserved Android.5 features (TEST ONLY)
         shell: bash
         run: |
           set -euo pipefail
           export ARTCRAFT_TARGET_SDK=35 ARTCRAFT_BUILD_TOOLS_VERSION=35.0.0
           export CARGO_BUILD_JOBS=2 CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_STRIP=symbols
-          export PHOTOCRAFT_OVERRIDE_VERSION=0.24.3-android.4
+          export PHOTOCRAFT_OVERRIDE_VERSION=0.24.3-android.5
           mkdir -p keys
           test ! -e keys/artcraft-builder.jks
           python3 - <<'PY' > keys/.keystore-password
@@ -598,12 +729,12 @@ jobs:
           bash build.sh -photocraft
           test -s output/photocraft-0.24.3.apk
           mkdir -p verified
-          cp output/photocraft-0.24.3.apk verified/PhotoCraft-v0.24.3-android.4-ARM64-TEMP-SIGNED.apk
+          cp output/photocraft-0.24.3.apk verified/PhotoCraft-v0.24.3-android.5-ARM64-TEMP-SIGNED.apk
       - name: Verify test APK package, version, ABI and disposable signature
         shell: bash
         run: |
           set -euo pipefail
-          APK=verified/PhotoCraft-v0.24.3-android.4-ARM64-TEMP-SIGNED.apk
+          APK=verified/PhotoCraft-v0.24.3-android.5-ARM64-TEMP-SIGNED.apk
           AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
           APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           "$AAPT" dump badging "$APK" | tee verified/package.txt
@@ -614,12 +745,12 @@ jobs:
           import sys,zipfile
           with zipfile.ZipFile(sys.argv[1]) as z:
               dex=b"".join(z.read(n) for n in z.namelist() if n.startswith("classes") and n.endswith(".dex"))
-              for marker in (b"pcMoveTaskToBackground", b"moveTaskToBack", b"registerOnBackInvokedCallback", b"PhotoCraft system Back: task backgrounded=", b"PhotoCraft keyboard Escape routed", b"artcraftHardwareKeys", b"Save As format", b"File format", b"File name", b"Choose location", b"File to save: ", b"pcSaveNameStem", b"pcOpenExternalUrl", b"Photoshop Large Document PSB"):
+              for marker in (b"pcMoveTaskToBackground", b"moveTaskToBack", b"registerOnBackInvokedCallback", b"PhotoCraft system Back: task backgrounded=", b"PhotoCraft keyboard Escape routed", b"artcraftHardwareKeys", b"Save As", b"File format", b"File name", b"Choose location", b"File to save: ", b"pcSaveNameStem", b"pcOpenExternalUrl", b"Photoshop Large Document PSB"):
                   assert marker in dex,marker
           print("PASS: packaged Back handling, Save As formats and native browser bridge verified")
           PY
-          grep -Fq "name='com.artcraft.photocraft.candidate_v0243a4'" verified/package.txt
-          grep -Fq "versionName='0.24.3-android.4'" verified/package.txt
+          grep -Fq "name='com.artcraft.photocraft.candidate_v0243a5'" verified/package.txt
+          grep -Fq "versionName='0.24.3-android.5'" verified/package.txt
           grep -Fq 'android.intent.action.VIEW' verified/manifest.txt
           grep -Fq 'application/x-photocraft' verified/manifest.txt
           grep -Fq 'application/vnd.adobe.photoshop' verified/manifest.txt
@@ -643,7 +774,7 @@ jobs:
           python3 - <<'PY'
           import json
           from pathlib import Path
-          apk=Path("verified/PhotoCraft-v0.24.3-android.4-ARM64-TEMP-SIGNED.apk")
+          apk=Path("verified/PhotoCraft-v0.24.3-android.5-ARM64-TEMP-SIGNED.apk")
           review=Path("preservation-report/v0243-code-review-diff-check.txt")
           rules={
             "Code review":{"status":"reviewed_with_limits","detail":"Overlay whitespace check; semantic review and runtime verification not complete","diff_check":review.read_text()[:8000]},
@@ -651,18 +782,19 @@ jobs:
             "Performance optimization":{"status":"not_measured"},
             "Memory optimization":{"status":"not_measured"},
             "GPU optimization":{"status":"not_measured"},
-            "Input optimization":{"status":"partial","detail":"Back handler/manifest verified; stylus and touch runtime not verified"},
+            "Input optimization":{"status":"partial","detail":"Desktop key expansion, modifier-wheel source checks and key gate regression; runtime device verification pending"},
             "Battery and thermal optimization":{"status":"not_measured"},
             "Security hardening":{"status":"partial","detail":"Isolated package and disposable signer verified; dependency audit not completed"},
-            "UI/UX optimization":{"status":"partial","detail":"Approved branding checked; visual/device validation pending"},
+            "UI/UX optimization":{"status":"partial","detail":"Compact filename dropdown and saved shortcut search source checks; visual/device validation pending"},
             "Regression and feature verification":{"status":"partial","detail":"Overlay applied and ARM64 compiled; behavioral/device checks pending"}
           }
           Path("verified/golden-pretest-evidence.json").write_text(json.dumps({"rules":rules,"device_tested":False},indent=2)+"\n")
+          Path("verified/android5-desktop-source.json").write_text(Path("preservation-report/android5-desktop-source.json").read_text())
           PY
       - name: Upload verified test APK (not production or device verified)
         uses: actions/upload-artifact@v4
         with:
-          name: PhotoCraft-v0.24.3-android.4-ARM64-TEMP-SIGNED
+          name: PhotoCraft-v0.24.3-android.5-ARM64-TEMP-SIGNED
           path: verified/
           if-no-files-found: error
           retention-days: 14

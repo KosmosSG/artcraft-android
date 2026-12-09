@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build 13: CADCraft-inspired Save As styling, no save or input backend changes."""
+"""Build 14: CADCraft-inspired Save As styling, no save or input backend changes."""
 from pathlib import Path
 import sys
 
@@ -101,12 +101,12 @@ def main(android):
                             egui::Button::new(crate::rtl::widget(ui, egui::RichText::new(ok_label).color(egui::Color32::WHITE)))
                                 .fill(crate::theme::Tokens::get(ui.ctx()).accent_strong)
                         },''')
-    once(d, '''                let cancel = d.id != "alert" && ui.button(crate::rtl::widget(ui, crate::i18n::tr(&app.ui.language, cancel_label))).clicked();''', '''                let cancel = if d.id == "dcSaveAs" {
+    once(d, '''                let cancel = d.id != "alert" && ui.button(crate::rtl::widget(ui, cancel_text)).clicked();''', '''                let cancel = if d.id == "dcSaveAs" {
                     ui.add(egui::Button::new(egui::RichText::new("Cancel").size(14.0).color(dc_text))
                         .fill(dc_field).stroke(egui::Stroke::new(1.0, dc_border))
                         .corner_radius(6).min_size(egui::vec2(84.0, 38.0))).clicked()
                 } else {
-                    d.id != "alert" && ui.button(crate::rtl::widget(ui, crate::i18n::tr(&app.ui.language, cancel_label))).clicked()
+                    d.id != "alert" && ui.button(crate::rtl::widget(ui, cancel_text)).clicked()
                 };''')
     print("PASS: CADCraft-style rounded local Save As frame, filename, inline dropdown and touch-sized actions; validation retained")
 

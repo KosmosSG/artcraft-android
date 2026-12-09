@@ -1,4 +1,4 @@
-name: "DesignCraft v0.22.0 Android.6 - Build 13: CADCraft-style Save As scoped anchor fix"
+name: "DesignCraft v0.22.0 Android.6 - Build 14: CADCraft-style Save As Android overlay compatibility"
 # Engineering-only preflight; isolated package, no production signer or release.
 on:
   push:
@@ -199,6 +199,7 @@ jobs:
           staged+='python3 "$ROOT/tools/designcraft/stage_v0220_android6_tool_icons.py" "$PWD"\n'
           staged+='python3 "$ROOT/tools/designcraft/stage_v0220_android6_edge_swipe.py" "$PWD"\n'
           staged+='python3 "$ROOT/tools/designcraft/stage_v0220_android6_cad_saveas.py" "$PWD"\n'
+          staged+='python3 "$ROOT/tools/designcraft/check_v0220_android6_staged_source.py" "$PWD"\n'
           # At this point the builder is already in the staged launcher directory.
           staged=staged.replace('$ANDROID_DIR/java','java')
           staged+='sha256sum ../../Cargo.lock > "$RUNNER_TEMP/dc-cargo-lock.sha256"\n'
@@ -275,7 +276,7 @@ jobs:
           ! grep -Fq 'Show / Hide Wheel' source/designcraft/crates/ui-egui/src/menus/bar.rs
           grep -Fq '✓ Stylus Wheel On' source/designcraft/crates/ui-egui/src/menus/bar.rs
           grep -Fq 'artcraftSelectSharedFonts' source/designcraft/crates/ui-egui/src/menus/ui_commands.rs
-      - name: Repackage isolated test APK with monotonic versionCode 16800032 (TEMP signed only)
+      - name: Repackage isolated test APK with monotonic versionCode 16800033 (TEMP signed only)
         run: |
           set -euo pipefail
           BUILDER="$RUNNER_TEMP/designcraft-builder"
@@ -299,7 +300,7 @@ jobs:
           BADGING="$("$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$APK")"
           grep -q "name='com.artcraft.designcraft.test'" <<<"$BADGING"
           grep -q "versionName='0.22.0-android.6'" <<<"$BADGING"
-          grep -q "versionCode='16800032'" <<<"$BADGING"
+          grep -q "versionCode='16800033'" <<<"$BADGING"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree "$APK" AndroidManifest.xml > "$RUNNER_TEMP/dc-manifest.txt"
           grep -Fq 'enableOnBackInvokedCallback' "$RUNNER_TEMP/dc-manifest.txt"
           grep -Fq 'application/x-designcraft' "$RUNNER_TEMP/dc-manifest.txt"
@@ -328,7 +329,7 @@ jobs:
           old=80877478
           new=apk.stat().st_size
           print(f'Published Android.3 APK: {old:,} bytes')
-          print(f'Android.6 Build 13 isolated APK: {new:,} bytes')
+          print(f'Android.6 Build 14 isolated APK: {new:,} bytes')
           print(f'Size reduction: {old-new:,} bytes ({(old-new)/old*100:.1f}%)')
           # APK size is best effort; report actual bytes without blocking.
           PY
@@ -351,7 +352,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: DesignCraft-v0.22.0-android.6-Build13-ARM64-TEST
+          name: DesignCraft-v0.22.0-android.6-Build14-ARM64-TEST
           path: |
             ${{ runner.temp }}/designcraft-builder/output/designcraft-0.22.0-android.6-debug.apk
             ${{ runner.temp }}/SHA256SUMS.txt

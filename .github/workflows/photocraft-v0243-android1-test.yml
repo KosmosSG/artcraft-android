@@ -343,30 +343,8 @@ jobs:
           # PhotoCraft's preserved native Android browser service.
           p=Path("source/photocraft/crates/ui-egui/src/canvas/start_screen.rs")
           s=p.read_text()
-          anchor="""    };
-    app.ui.chrome.home_recent_view = view;
-"""
-          replacement="""    };
-    #[cfg(target_os = "android")]
-    {
-        let home_urls = ctx.output_mut(|output| {
-            let mut urls = Vec::new();
-            output.commands.retain(|command| {
-                if let egui::OutputCommand::OpenUrl(open) = command {
-                    urls.push(open.url.clone());
-                    false
-                } else {
-                    true
-                }
-            });
-            urls
-        });
-        for url in home_urls {
-            crate::links::open(app, &ctx, &url);
-        }
-    }
-    app.ui.chrome.home_recent_view = view;
-"""
+          anchor = "    };\n    app.ui.chrome.home_recent_view = view;\n"
+          replacement = "    };\n    #[cfg(target_os = \"android\")]\n    {\n        let home_urls = ctx.output_mut(|output| {\n            let mut urls = Vec::new();\n            output.commands.retain(|command| {\n                if let egui::OutputCommand::OpenUrl(open) = command {\n                    urls.push(open.url.clone());\n                    false\n                } else {\n                    true\n                }\n            });\n            urls\n        });\n        for url in home_urls {\n            crate::links::open(app, &ctx, &url);\n        }\n    }\n    app.ui.chrome.home_recent_view = view;\n"
           assert s.count(anchor)==1,("start screen insertion anchor",s.count(anchor))
           s=s.replace(anchor,replacement,1)
           assert "egui::OutputCommand::OpenUrl(open)" in s

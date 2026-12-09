@@ -16,6 +16,7 @@ on:
       - tools/effectcraft/test_android_gestures.py
       - tools/effectcraft/patch_v0260_android2.py
       - tools/effectcraft/patch_back_minimize.py
+      - tools/effectcraft/install_packager.py
       - tools/effectcraft/patch_v0260_rustsec.py
       - tools/effectcraft/test_v0260_rustsec.py
       - tools/effectcraft/test_back_minimize.py
@@ -77,6 +78,7 @@ jobs:
             tools/effectcraft/test_android_gestures.py \
             tools/effectcraft/patch_v0260_android2.py \
             tools/effectcraft/patch_back_minimize.py \
+            tools/effectcraft/install_packager.py \
             tools/effectcraft/patch_v0260_rustsec.py \
             tools/effectcraft/test_v0260_rustsec.py \
             tools/effectcraft/test_back_minimize.py \

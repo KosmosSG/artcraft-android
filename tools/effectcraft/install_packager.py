@@ -55,7 +55,7 @@ def main():
             let xml_path = dir.join("AndroidManifest.xml");
             let xml = std::fs::read_to_string(&xml_path)?;
             if !xml.contains("android:enableOnBackInvokedCallback=") {
-                let xml = xml.replacen("<application", "<application android:enableOnBackInvokedCallback=\\"true\\"", 1);
+                let xml = xml.replacen("<application", r#"<application android:enableOnBackInvokedCallback="true""#, 1);
                 std::fs::write(&xml_path, xml)?;
             }
             config.manifest_override = Some(xml_path);

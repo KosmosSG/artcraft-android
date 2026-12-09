@@ -38,7 +38,7 @@ jobs:
       - name: Checkout WordCraft-only candidate
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: d17c3fe76794f7bce3aa38e840ef42cb7a8eaa48
+          ref: da64e809a3d82987c7ca589b8f27d878ce7bc7dc
           persist-credentials: false
 
       - name: Cheap blue wheel preflight before downloading Android tools
@@ -1813,7 +1813,7 @@ jobs:
           shutil.copyfile(apk,"inputs/production.apk")
           shutil.copyfile(graph,"signed/android-tree.txt")
           shutil.copyfile(audit,"signed/audit.json")
-          Path("signed/scope.json").write_text(json.dumps({"apk_sha256":digest,"runtime_validator_present":False,"failed_host_validator_tests":4,"docx_format_tests_run":48020258365,"docx_workload_run":48020258347,"prior_baseline_test_run":48208196141,"prior_baseline_source":"526cdc9d0496dc0c7d347cb269ae1cc14a27de63","hotfix_source":"d17c3fe76794f7bce3aa38e840ef42cb7a8eaa48","new_device_test_waived":True,"publication_authorized_by_owner":True},indent=2)+"\n")
+          Path("signed/scope.json").write_text(json.dumps({"apk_sha256":digest,"runtime_validator_present":False,"failed_host_validator_tests":4,"docx_format_tests_run":48020258365,"docx_workload_run":48020258347,"prior_baseline_test_run":48208196141,"prior_baseline_source":"526cdc9d0496dc0c7d347cb269ae1cc14a27de63","hotfix_source":"da64e809a3d82987c7ca589b8f27d878ce7bc7dc","new_device_test_waived":True,"publication_authorized_by_owner":True},indent=2)+"\n")
           print("PASS: exact production APK; host validator absent from Android runtime graph. Signing-only job; separate publication follows.")
           PY
       - name: Verify production identity and existing baseline certificate

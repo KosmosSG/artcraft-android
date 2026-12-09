@@ -1,6 +1,6 @@
-name: VectorCraft v0.25.2-android.1 Upstream Integration ARM64 TEST ONLY
+name: VectorCraft v0.25.3-android.1 Upstream Integration ARM64 TEST ONLY
 
-# Reconstruct the immutable Android.16 production source, then port it to pinned v0.25.2.
+# Reconstruct the immutable Android.16 production source, then port it to pinned v0.25.3.
 # Separate app ID, mandatory compiled gates, disposable signing only.
 # No production signing, release publication, or published APK replacement.
 on:
@@ -25,10 +25,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
-      UPSTREAM_SHA: b8e28a9f71e78638233896dab6fd709b423c83e5
+      UPSTREAM_SHA: c390b247d77ec5ee50ac5e2bde6acb41c7fa8b9d
       BUILDER_SHA: 52308fbcb26d8d8625f35fc1f048813f8e1e12a8
-      VERSION_NAME: 0.25.2-android.1
-      VERSION_CODE: '16784923'
+      VERSION_NAME: 0.25.3-android.1
+      VERSION_CODE: '16784924'
       LAST_PUBLISHED_CODE: '16784908'
       ORIGINAL_CERT: 7fc384231187a50f7ac3d6fe45e1f0c5b728e195ef24e783b087dce0d3af93f5
       ARTCRAFT_TARGET_SDK: '35'
@@ -64,13 +64,13 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: storytold/vectorcraft
-          ref: b8e28a9f71e78638233896dab6fd709b423c83e5
+          ref: c390b247d77ec5ee50ac5e2bde6acb41c7fa8b9d
           path: latest
           persist-credentials: false
       - uses: actions/checkout@v5
         with:
           repository: storytold/craft-libs
-          ref: 052344f6f86bbcbf44d97259a5720bf7049b2637
+          ref: 22334cf00f062aa4a34d8a4a26257e4397f46cb7
           path: builder/source/craft-libs
           persist-credentials: false
       - name: Reconstruct protected Android.16 and transplant current official upstream
@@ -79,7 +79,7 @@ jobs:
           set -euo pipefail
           test "$(git -C builder rev-parse HEAD)" = "$BUILDER_SHA"
           test "$(git -C latest rev-parse HEAD)" = "$UPSTREAM_SHA"
-          test "$(git -C builder/source/craft-libs rev-parse HEAD)" = "052344f6f86bbcbf44d97259a5720bf7049b2637"
+          test "$(git -C builder/source/craft-libs rev-parse HEAD)" = "22334cf00f062aa4a34d8a4a26257e4397f46cb7"
           test "$VERSION_CODE" -gt "$LAST_PUBLISHED_CODE"
           test ! -e builder/keys/artcraft-builder.jks
           test ! -e android-port/keys/artcraft-builder.jks
@@ -96,7 +96,7 @@ jobs:
           grep -Fq '(C) Cancel' builder/source/craft-libs/crates/ui-panels/src/dialog/unsaved.rs
           grep -Fq '(S) Save' builder/source/craft-libs/crates/ui-panels/src/dialog/unsaved.rs
           test "$(git -C builder/source/vectorcraft rev-parse HEAD)" = "$UPSTREAM_SHA"
-          grep -q '^version = "0.25.2"' builder/source/vectorcraft/Cargo.toml
+          grep -q '^version = "0.25.3"' builder/source/vectorcraft/Cargo.toml
           bash -n builder/lib/build-common.sh
           rustfmt --edition 2024 --config skip_children=true --emit stdout builder/adapters/vectorcraft/src/lib.rs >/dev/null
           test -f builder/adapters/vectorcraft/src/android_host_v0252.rs
@@ -239,8 +239,8 @@ jobs:
           p=Path("builder/adapters/vectorcraft/Cargo.toml")
           s=p.read_text()
           assert s.count('label = "VectorCraft Test"')==2
-          p.write_text(s.replace('label = "VectorCraft Test"', 'label = "VectorCraft v0.25.2 Test"'))
-          print("PASS: separate launcher label VectorCraft v0.25.2 Test")
+          p.write_text(s.replace('label = "VectorCraft Test"', 'label = "VectorCraft v0.25.3 Test"'))
+          print("PASS: separate launcher label VectorCraft v0.25.3 Test")
           PY
           python3 - <<'PY'
           from pathlib import Path
@@ -248,7 +248,7 @@ jobs:
           s=p.read_text()
           old="applicationId '{_groovy(namespace)}.test'"
           assert s.count(old)==1
-          p.write_text(s.replace(old,"applicationId '{_groovy(namespace)}.candidate_v0252a1'",1))
+          p.write_text(s.replace(old,"applicationId '{_groovy(namespace)}.candidate_v0253a1'",1))
           PY
           python3 -m pip install --disable-pip-version-check 'Pillow==11.3.0'
           # Owner supplied a NEW flat Vc artwork; the previous glossy approved
@@ -283,7 +283,9 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/registry/index
             ~/.cargo/git/db
-          key: vc-cargo-downloads-linux-v0252-b8e28a9-052344f-v1
+          key: vc-cargo-downloads-linux-v0253-c390b24-22334cf-v1
+          restore-keys: |
+            vc-cargo-downloads-linux-v0252-b8e28a9-052344f-v1
       - name: Compiled upstream behavior and owner input gates
         shell: bash
         timeout-minutes: 140
@@ -327,10 +329,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     env:
-      UPSTREAM_SHA: b8e28a9f71e78638233896dab6fd709b423c83e5
+      UPSTREAM_SHA: c390b247d77ec5ee50ac5e2bde6acb41c7fa8b9d
       BUILDER_SHA: 52308fbcb26d8d8625f35fc1f048813f8e1e12a8
-      VERSION_NAME: 0.25.2-android.1
-      VERSION_CODE: '16784923'
+      VERSION_NAME: 0.25.3-android.1
+      VERSION_CODE: '16784924'
       LAST_PUBLISHED_CODE: '16784908'
       ORIGINAL_CERT: 7fc384231187a50f7ac3d6fe45e1f0c5b728e195ef24e783b087dce0d3af93f5
       ARTCRAFT_TARGET_SDK: '35'
@@ -366,13 +368,13 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: storytold/vectorcraft
-          ref: b8e28a9f71e78638233896dab6fd709b423c83e5
+          ref: c390b247d77ec5ee50ac5e2bde6acb41c7fa8b9d
           path: latest
           persist-credentials: false
       - uses: actions/checkout@v5
         with:
           repository: storytold/craft-libs
-          ref: 052344f6f86bbcbf44d97259a5720bf7049b2637
+          ref: 22334cf00f062aa4a34d8a4a26257e4397f46cb7
           path: builder/source/craft-libs
           persist-credentials: false
       - name: Reconstruct protected Android.16 and transplant current official upstream
@@ -381,7 +383,7 @@ jobs:
           set -euo pipefail
           test "$(git -C builder rev-parse HEAD)" = "$BUILDER_SHA"
           test "$(git -C latest rev-parse HEAD)" = "$UPSTREAM_SHA"
-          test "$(git -C builder/source/craft-libs rev-parse HEAD)" = "052344f6f86bbcbf44d97259a5720bf7049b2637"
+          test "$(git -C builder/source/craft-libs rev-parse HEAD)" = "22334cf00f062aa4a34d8a4a26257e4397f46cb7"
           test "$VERSION_CODE" -gt "$LAST_PUBLISHED_CODE"
           test ! -e builder/keys/artcraft-builder.jks
           test ! -e android-port/keys/artcraft-builder.jks
@@ -398,7 +400,7 @@ jobs:
           grep -Fq '(C) Cancel' builder/source/craft-libs/crates/ui-panels/src/dialog/unsaved.rs
           grep -Fq '(S) Save' builder/source/craft-libs/crates/ui-panels/src/dialog/unsaved.rs
           test "$(git -C builder/source/vectorcraft rev-parse HEAD)" = "$UPSTREAM_SHA"
-          grep -q '^version = "0.25.2"' builder/source/vectorcraft/Cargo.toml
+          grep -q '^version = "0.25.3"' builder/source/vectorcraft/Cargo.toml
           bash -n builder/lib/build-common.sh
           rustfmt --edition 2024 --config skip_children=true --emit stdout builder/adapters/vectorcraft/src/lib.rs >/dev/null
           test -f builder/adapters/vectorcraft/src/android_host_v0252.rs
@@ -541,8 +543,8 @@ jobs:
           p=Path("builder/adapters/vectorcraft/Cargo.toml")
           s=p.read_text()
           assert s.count('label = "VectorCraft Test"')==2
-          p.write_text(s.replace('label = "VectorCraft Test"', 'label = "VectorCraft v0.25.2 Test"'))
-          print("PASS: separate launcher label VectorCraft v0.25.2 Test")
+          p.write_text(s.replace('label = "VectorCraft Test"', 'label = "VectorCraft v0.25.3 Test"'))
+          print("PASS: separate launcher label VectorCraft v0.25.3 Test")
           PY
           python3 - <<'PY'
           from pathlib import Path
@@ -550,7 +552,7 @@ jobs:
           s=p.read_text()
           old="applicationId '{_groovy(namespace)}.test'"
           assert s.count(old)==1
-          p.write_text(s.replace(old,"applicationId '{_groovy(namespace)}.candidate_v0252a1'",1))
+          p.write_text(s.replace(old,"applicationId '{_groovy(namespace)}.candidate_v0253a1'",1))
           PY
           python3 -m pip install --disable-pip-version-check 'Pillow==11.3.0'
           # Owner supplied a NEW flat Vc artwork; the previous glossy approved
@@ -585,7 +587,9 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/registry/index
             ~/.cargo/git/db
-          key: vc-cargo-downloads-linux-v0252-b8e28a9-052344f-v1
+          key: vc-cargo-downloads-linux-v0253-c390b24-22334cf-v1
+          restore-keys: |
+            vc-cargo-downloads-linux-v0252-b8e28a9-052344f-v1
       - name: Check final staged Android ARM64 Rust source only
         shell: bash
         timeout-minutes: 105
@@ -678,7 +682,7 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/registry/index
             ~/.cargo/git/db
-          key: vc-cargo-downloads-linux-v0252-b8e28a9-052344f-v1
+          key: vc-cargo-downloads-linux-v0253-c390b24-22334cf-v1
 
   disposable-test-apk:
     name: Optimized ARM64 test APK
@@ -687,10 +691,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     env:
-      UPSTREAM_SHA: b8e28a9f71e78638233896dab6fd709b423c83e5
+      UPSTREAM_SHA: c390b247d77ec5ee50ac5e2bde6acb41c7fa8b9d
       BUILDER_SHA: 52308fbcb26d8d8625f35fc1f048813f8e1e12a8
-      VERSION_NAME: 0.25.2-android.1
-      VERSION_CODE: '16784923'
+      VERSION_NAME: 0.25.3-android.1
+      VERSION_CODE: '16784924'
       LAST_PUBLISHED_CODE: '16784908'
       ORIGINAL_CERT: 7fc384231187a50f7ac3d6fe45e1f0c5b728e195ef24e783b087dce0d3af93f5
       ARTCRAFT_TARGET_SDK: '35'
@@ -730,13 +734,13 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: storytold/vectorcraft
-          ref: b8e28a9f71e78638233896dab6fd709b423c83e5
+          ref: c390b247d77ec5ee50ac5e2bde6acb41c7fa8b9d
           path: latest
           persist-credentials: false
       - uses: actions/checkout@v5
         with:
           repository: storytold/craft-libs
-          ref: 052344f6f86bbcbf44d97259a5720bf7049b2637
+          ref: 22334cf00f062aa4a34d8a4a26257e4397f46cb7
           path: builder/source/craft-libs
           persist-credentials: false
       - name: Reconstruct protected Android.16 and transplant current official upstream
@@ -745,7 +749,7 @@ jobs:
           set -euo pipefail
           test "$(git -C builder rev-parse HEAD)" = "$BUILDER_SHA"
           test "$(git -C latest rev-parse HEAD)" = "$UPSTREAM_SHA"
-          test "$(git -C builder/source/craft-libs rev-parse HEAD)" = "052344f6f86bbcbf44d97259a5720bf7049b2637"
+          test "$(git -C builder/source/craft-libs rev-parse HEAD)" = "22334cf00f062aa4a34d8a4a26257e4397f46cb7"
           test "$VERSION_CODE" -gt "$LAST_PUBLISHED_CODE"
           test ! -e builder/keys/artcraft-builder.jks
           test ! -e android-port/keys/artcraft-builder.jks
@@ -762,7 +766,7 @@ jobs:
           grep -Fq '(C) Cancel' builder/source/craft-libs/crates/ui-panels/src/dialog/unsaved.rs
           grep -Fq '(S) Save' builder/source/craft-libs/crates/ui-panels/src/dialog/unsaved.rs
           test "$(git -C builder/source/vectorcraft rev-parse HEAD)" = "$UPSTREAM_SHA"
-          grep -q '^version = "0.25.2"' builder/source/vectorcraft/Cargo.toml
+          grep -q '^version = "0.25.3"' builder/source/vectorcraft/Cargo.toml
           bash -n builder/lib/build-common.sh
           rustfmt --edition 2024 --config skip_children=true --emit stdout builder/adapters/vectorcraft/src/lib.rs >/dev/null
           test -f builder/adapters/vectorcraft/src/android_host_v0252.rs
@@ -905,8 +909,8 @@ jobs:
           p=Path("builder/adapters/vectorcraft/Cargo.toml")
           s=p.read_text()
           assert s.count('label = "VectorCraft Test"')==2
-          p.write_text(s.replace('label = "VectorCraft Test"', 'label = "VectorCraft v0.25.2 Test"'))
-          print("PASS: separate launcher label VectorCraft v0.25.2 Test")
+          p.write_text(s.replace('label = "VectorCraft Test"', 'label = "VectorCraft v0.25.3 Test"'))
+          print("PASS: separate launcher label VectorCraft v0.25.3 Test")
           PY
           python3 - <<'PY'
           from pathlib import Path
@@ -914,7 +918,7 @@ jobs:
           s=p.read_text()
           old="applicationId '{_groovy(namespace)}.test'"
           assert s.count(old)==1
-          p.write_text(s.replace(old,"applicationId '{_groovy(namespace)}.candidate_v0252a1'",1))
+          p.write_text(s.replace(old,"applicationId '{_groovy(namespace)}.candidate_v0253a1'",1))
           PY
           python3 -m pip install --disable-pip-version-check 'Pillow==11.3.0'
           # Owner supplied a NEW flat Vc artwork; the previous glossy approved
@@ -949,7 +953,9 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/registry/index
             ~/.cargo/git/db
-          key: vc-cargo-downloads-linux-v0252-b8e28a9-052344f-v1
+          key: vc-cargo-downloads-linux-v0253-c390b24-22334cf-v1
+          restore-keys: |
+            vc-cargo-downloads-linux-v0252-b8e28a9-052344f-v1
       - name: Reuse Gradle Maven dependency cache
         uses: actions/cache@v4
         with:
@@ -1094,7 +1100,7 @@ jobs:
           badging=Path("private-test/badging.txt").read_text()
           resources=Path("private-test/resources.txt").read_text()
           match=re.search(r"^package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'",badging,re.M)
-          assert match and match.groups()==("com.artcraft.vectorcraft.candidate_v0252a1",os.environ["VERSION_CODE"],os.environ["VERSION_NAME"]),match
+          assert match and match.groups()==("com.artcraft.vectorcraft.candidate_v0253a1",os.environ["VERSION_CODE"],os.environ["VERSION_NAME"]),match
           assert re.search(r"^launchable-activity: name='com\.artcraft\.vectorcraft\.VectorCraftActivity'",badging,re.M)
           sig=Path("private-test/signature.txt").read_text()
           fingerprints=re.findall(r"Signer #\d+ certificate SHA-256 digest: ([a-fA-F0-9]{64})",sig)
@@ -1212,6 +1218,13 @@ jobs:
           PY
           cat >> private-test/TEST-NOTES.md <<'EOF'
 
+          ## Owner-tested Build 22 follow-up (v0.25.3)
+          - Welcome/Home: one-finger drag and two-finger trackpad scroll down/up; preset taps still activate once; side panels and canvas gestures unchanged.
+          - Swipe from each screen edge with an unsaved document; task stays in Recents and the same document/undo history returns. ESC must not minimise.
+          - Save As follows CADCraft layout: editable filename, format dropdown, Cancel, terracotta Vc Choose location button; verify cancellation and extension handling.
+          - Check dark dialog on portrait/landscape tablet and physical keyboard.
+          - Verify upstream v0.25.3 changes against protected Android features and original branding.
+
           ## Save As and Android File Manager
           - Save a layered native document as .vectorcraft; reopen and verify layers, artboards and text.
           - Save As SVG, AI and PDF; verify actual format and native picker destination.
@@ -1223,7 +1236,7 @@ jobs:
       - name: Upload test artifact only — never publish a GitHub Release
         uses: actions/upload-artifact@v4
         with:
-          name: VectorCraft-v0.25.2-android.1-UPSTREAM-INTEGRATION-ARM64-TEST-ONLY
+          name: VectorCraft-v0.25.3-android.1-UPSTREAM-INTEGRATION-ARM64-TEST-ONLY
           path: private-test/
           if-no-files-found: error
           retention-days: 7

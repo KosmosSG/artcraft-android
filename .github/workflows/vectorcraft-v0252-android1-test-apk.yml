@@ -91,6 +91,8 @@ jobs:
           python3 candidate/tools/vectorcraft/transplant_v0252_android1.py builder builder/source/vectorcraft-v0241-reference 2>&1 | tee candidate-build-diagnostics/upstream-transplant.log
           grep -Fq 'PASS: v0.25.3 tooling trace explicitly ported' candidate-build-diagnostics/upstream-transplant.log
           grep -Fq 'PASS: welcome-screen touch scroll and pointerless trackpad wheel routing staged' candidate-build-diagnostics/upstream-transplant.log
+          grep -Fq 'PASS: welcome routing uses public Craft overlay and egui modal state in single-window Android host' candidate-build-diagnostics/upstream-transplant.log
+          if grep -Fq 'overlay::modal_elsewhere(' builder/adapters/vectorcraft/src/lib.rs; then echo 'Unexpected private overlay API'; exit 1; fi
           grep -Fq 'final int accent = Color.rgb(255, 159, 0);' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
           grep -Fq 'final int accentText = Color.rgb(45, 0, 0);' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
           grep -Fq 'vcAllowSystemEdgeBack();' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
@@ -411,6 +413,8 @@ jobs:
           python3 candidate/tools/vectorcraft/transplant_v0252_android1.py builder builder/source/vectorcraft-v0241-reference 2>&1 | tee candidate-build-diagnostics/upstream-transplant.log
           grep -Fq 'PASS: v0.25.3 tooling trace explicitly ported' candidate-build-diagnostics/upstream-transplant.log
           grep -Fq 'PASS: welcome-screen touch scroll and pointerless trackpad wheel routing staged' candidate-build-diagnostics/upstream-transplant.log
+          grep -Fq 'PASS: welcome routing uses public Craft overlay and egui modal state in single-window Android host' candidate-build-diagnostics/upstream-transplant.log
+          if grep -Fq 'overlay::modal_elsewhere(' builder/adapters/vectorcraft/src/lib.rs; then echo 'Unexpected private overlay API'; exit 1; fi
           grep -Fq 'final int accent = Color.rgb(255, 159, 0);' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
           grep -Fq 'final int accentText = Color.rgb(45, 0, 0);' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
           grep -Fq 'vcAllowSystemEdgeBack();' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
@@ -795,6 +799,8 @@ jobs:
           python3 candidate/tools/vectorcraft/transplant_v0252_android1.py builder builder/source/vectorcraft-v0241-reference 2>&1 | tee candidate-build-diagnostics/upstream-transplant.log
           grep -Fq 'PASS: v0.25.3 tooling trace explicitly ported' candidate-build-diagnostics/upstream-transplant.log
           grep -Fq 'PASS: welcome-screen touch scroll and pointerless trackpad wheel routing staged' candidate-build-diagnostics/upstream-transplant.log
+          grep -Fq 'PASS: welcome routing uses public Craft overlay and egui modal state in single-window Android host' candidate-build-diagnostics/upstream-transplant.log
+          if grep -Fq 'overlay::modal_elsewhere(' builder/adapters/vectorcraft/src/lib.rs; then echo 'Unexpected private overlay API'; exit 1; fi
           grep -Fq 'final int accent = Color.rgb(255, 159, 0);' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
           grep -Fq 'final int accentText = Color.rgb(45, 0, 0);' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
           grep -Fq 'vcAllowSystemEdgeBack();' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java

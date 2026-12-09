@@ -361,6 +361,173 @@ jobs:
           git -C "$UP" diff --cached --name-status HEAD > "$REPORT/v0243-candidate-files.txt"
           git -C "$UP" diff --cached --check > "$REPORT/v0243-code-review-diff-check.txt" 2>&1 || true
           test "$(git -C "$UP" rev-parse HEAD)" = "$TARGET_UPSTREAM"
+      - name: Add EffectCraft-style editable filename to Save As
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("adapters/photocraft/java/com/artcraft/photocraft/PhotoCraftActivity.java")
+          s=p.read_text()
+          def edit(old,new):
+              global s
+              assert s.count(old)==1, (old[:120],s.count(old))
+              s=s.replace(old,new,1)
+          
+          # Apply after reconstruction, so the existing approved format dispatch and
+          # browser/keyboard bridges are not displaced by the older overlay.
+          a=s.index("    private void showSaveFormatPicker(long id, String suggestedName) {")
+          b=s.index("    private int pcDp(float value)",a)
+          dialog=s[a:b]
+          def de(old,new):
+              global dialog
+              assert dialog.count(old)==1,(old[:100],dialog.count(old))
+              dialog=dialog.replace(old,new,1)
+          de('''        TextView label = new TextView(this);''','''        TextView description = new TextView(this);
+                  description.setText("Name your file and select a format, then choose where to store it.");
+                  description.setTextColor(Color.rgb(176, 176, 176));
+                  description.setTextSize(14);
+                  content.addView(description);
+          
+                  TextView filenameLabel = new TextView(this);
+                  filenameLabel.setText("File name");
+                  filenameLabel.setTextColor(Color.rgb(220, 220, 220));
+                  filenameLabel.setTextSize(14);
+                  LinearLayout.LayoutParams nameLabelParams = new LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                  nameLabelParams.topMargin = pcDp(18);
+                  nameLabelParams.bottomMargin = pcDp(6);
+                  content.addView(filenameLabel, nameLabelParams);
+          
+                  EditText filename = new EditText(this);
+                  filename.setSingleLine(true);
+                  filename.setInputType(InputType.TYPE_CLASS_TEXT);
+                  filename.setImeOptions(EditorInfo.IME_ACTION_DONE);
+                  filename.setTextColor(Color.rgb(242, 242, 242));
+                  filename.setHintTextColor(Color.rgb(160, 160, 160));
+                  filename.setTextSize(16);
+                  filename.setHint("Untitled");
+                  filename.setContentDescription("File name");
+                  filename.setPadding(pcDp(12), pcDp(8), pcDp(12), pcDp(8));
+                  filename.setBackground(pcRounded(Color.rgb(48, 48, 48), Color.rgb(82, 82, 82), 7));
+                  filename.setText(pcSaveNameStem(suggestedName));
+                  filename.setSelectAllOnFocus(true);
+                  content.addView(filename, new LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.MATCH_PARENT, pcDp(46)));
+          
+                  TextView label = new TextView(this);''')
+          de('''        AlertDialog dialog = new AlertDialog.Builder(this)
+                          .setView(content)
+                          .setPositiveButton("Continue", (ignored, which) -> {
+                              int index = Math.max(0, format.getSelectedItemPosition());
+                              String ext = SAVE_EXTENSIONS[index];
+                              launchSaveDocument(id, withExtension(suggestedName, ext), ext);
+                          })''','''        TextView preview = new TextView(this);
+                  preview.setTextColor(Color.rgb(176, 176, 176));
+                  preview.setTextSize(13);
+                  LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                  previewParams.topMargin = pcDp(12);
+                  content.addView(preview, previewParams);
+                  android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+                  scroll.setFillViewport(false);
+                  scroll.addView(content);
+                  content.setFocusableInTouchMode(true);
+                  content.requestFocus();
+          
+                  AlertDialog dialog = new AlertDialog.Builder(this)
+                          .setView(scroll)
+                          .setPositiveButton("Choose location", null)''')
+          de('''        dialog.setOnShowListener(ignored -> {
+                      dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(Color.rgb(74, 151, 255));''','''        Runnable refreshName = () -> {
+                      String entered = filename.getText().toString().trim();
+                      int index = Math.max(0, format.getSelectedItemPosition());
+                      boolean valid = pcValidSaveName(entered);
+                      preview.setText(valid
+                              ? "File to save: " + withExtension(entered, SAVE_EXTENSIONS[index])
+                              : "Enter a file name without path separators.");
+                      if (dialog.isShowing()) dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(valid);
+                  };
+                  filename.addTextChangedListener(new android.text.TextWatcher() {
+                      @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
+                      @Override public void onTextChanged(CharSequence text, int start, int before, int count) { refreshName.run(); }
+                      @Override public void afterTextChanged(android.text.Editable text) {}
+                  });
+                  format.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+                      @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long rowId) { refreshName.run(); }
+                      @Override public void onNothingSelected(android.widget.AdapterView<?> parent) { refreshName.run(); }
+                  });
+                  dialog.setOnKeyListener((ignored, key, event) -> {
+                      if (key != KeyEvent.KEYCODE_ESCAPE) return false;
+                      if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) dialog.cancel();
+                      return true;
+                  });
+                  dialog.setOnShowListener(ignored -> {
+                      android.widget.Button choose = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+                      choose.setTextColor(Color.rgb(74, 151, 255));
+                      choose.setOnClickListener(view -> {
+                          String entered = filename.getText().toString().trim();
+                          if (!pcValidSaveName(entered)) { filename.setError("Enter a valid file name"); return; }
+                          int index = Math.max(0, format.getSelectedItemPosition());
+                          String ext = SAVE_EXTENSIONS[index];
+                          InputMethodManager keyboard = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                          if (keyboard != null) keyboard.hideSoftInputFromWindow(filename.getWindowToken(), 0);
+                          dialog.dismiss();
+                          launchSaveDocument(id, withExtension(entered, ext), ext);
+                      });
+                      filename.setOnEditorActionListener((view, action, event) -> {
+                          if (action == EditorInfo.IME_ACTION_DONE) {
+                              if (choose.isEnabled()) choose.performClick();
+                              return true;
+                          }
+                          return false;
+                      });
+                      refreshName.run();''')
+          de('''                window.setAttributes(params);''','''                window.setAttributes(params);
+                          window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+                                  | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);''')
+          s=s[:a]+dialog+s[b:]
+          
+          # Only remove a known image/document extension. Dotted names such as
+          # "Artwork.v2" survive format switches and the second native SAF normalization.
+          edit('''    private static String withExtension(String name, String extension) {
+                  String clean = safeName(name);
+                  int dot = clean.lastIndexOf('.');
+                  if (dot > 0) clean = clean.substring(0, dot);
+                  return clean + "." + extension;
+              }''','''    private static boolean pcValidSaveName(String name) {
+                  if (name == null || name.trim().isEmpty() || name.equals(".") || name.equals("..")
+                          || name.indexOf('/') >= 0 || name.indexOf('\\\\') >= 0) return false;
+                  for (int i = 0; i < name.length(); i++) {
+                      if (Character.isISOControl(name.charAt(i))) return false;
+                  }
+                  return !pcSaveNameStem(name).trim().isEmpty();
+              }
+          
+              private static String pcSaveNameStem(String name) {
+                  String clean = safeName(name);
+                  int dot = clean.lastIndexOf('.');
+                  if (dot > 0 && dot < clean.length() - 1) {
+                      String current = extensionOf(clean);
+                      for (String known : SAVE_EXTENSIONS) {
+                          if (known.equals(current)) return clean.substring(0, dot);
+                      }
+                  }
+                  return clean;
+              }
+          
+              private static String withExtension(String name, String extension) {
+                  return pcSaveNameStem(name) + "." + extension;
+              }''')
+          assert "filename.setText(pcSaveNameStem(suggestedName));" in s
+          assert "launchSaveDocument(id, withExtension(entered, ext), ext);" in s
+          assert "intent.putExtra(Intent.EXTRA_TITLE, finalName);" in s
+          assert "String finalName = withExtension(name, extension);" in s
+          assert "PhotoCraft keyboard Escape routed" in s
+          assert "pcOpenExternalUrl" in s
+          p.write_text(s)
+          print("PASS: editable filename, live extension preview, validated native picker handoff, preserved Save As formats and ESC cancellation")
+          PY
       - name: Install Android toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -447,7 +614,7 @@ jobs:
           import sys,zipfile
           with zipfile.ZipFile(sys.argv[1]) as z:
               dex=b"".join(z.read(n) for n in z.namelist() if n.startswith("classes") and n.endswith(".dex"))
-              for marker in (b"pcMoveTaskToBackground", b"moveTaskToBack", b"registerOnBackInvokedCallback", b"PhotoCraft system Back: task backgrounded=", b"PhotoCraft keyboard Escape routed", b"artcraftHardwareKeys", b"Save As format", b"File format", b"Continue", b"pcOpenExternalUrl", b"Photoshop Large Document PSB"):
+              for marker in (b"pcMoveTaskToBackground", b"moveTaskToBack", b"registerOnBackInvokedCallback", b"PhotoCraft system Back: task backgrounded=", b"PhotoCraft keyboard Escape routed", b"artcraftHardwareKeys", b"Save As format", b"File format", b"File name", b"Choose location", b"File to save: ", b"pcSaveNameStem", b"pcOpenExternalUrl", b"Photoshop Large Document PSB"):
                   assert marker in dex,marker
           print("PASS: packaged Back handling, Save As formats and native browser bridge verified")
           PY

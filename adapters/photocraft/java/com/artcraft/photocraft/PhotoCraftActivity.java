@@ -451,8 +451,8 @@ public final class PhotoCraftActivity extends NativeActivity {
                     String ext = SAVE_EXTENSIONS[index];
                     launchSaveDocument(id, withExtension(suggestedName, ext), ext);
                 })
-                .setNegativeButton("Cancel", (dialog, which) -> enqueueCancel(id, "save"))
-                .setOnCancelListener(dialog -> enqueueCancel(id, "save"))
+                .setNegativeButton("Cancel", (cancelDialog, which) -> enqueueCancel(id, "save"))
+                .setOnCancelListener(cancelDialog -> enqueueCancel(id, "save"))
                 .create();
         dialog.setOnShowListener(ignored -> {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(Color.rgb(74, 151, 255));

@@ -1,4 +1,4 @@
-name: PhotoCraft v0.24.3 Android.3 upstream port ARM64 isolated TEST
+name: PhotoCraft v0.24.3 Android.4 upstream port ARM64 isolated TEST
 on:
   push:
     branches:
@@ -326,9 +326,9 @@ jobs:
           p=Path("adapters/photocraft/Cargo.toml")
           s=p.read_text()
           for a,b,n in [
-              ('package = "com.artcraft.photocraft.candidate_v0242a5"','package = "com.artcraft.photocraft.candidate_v0243a3"',1),
-              ('label = "PhotoCraft 0.24.2 Android.5 Test"','label = "PhotoCraft 0.24.3 Android.3 Test"',2),
-              ('version = "0.24.2-android.5"','version = "0.24.3-android.3"',1),
+              ('package = "com.artcraft.photocraft.candidate_v0242a5"','package = "com.artcraft.photocraft.candidate_v0243a4"',1),
+              ('label = "PhotoCraft 0.24.2 Android.5 Test"','label = "PhotoCraft 0.24.3 Android.4 Test"',2),
+              ('version = "0.24.2-android.5"','version = "0.24.3-android.4"',1),
           ]:
               assert s.count(a)==n,(a,s.count(a))
               s=s.replace(a,b)
@@ -389,7 +389,7 @@ jobs:
           assert s.count(old)==1,"Unexpected ndk-build2 1.5.0 serializer"
           new=old+'''
                   // PhotoCraft test candidate only; preserve generated content.
-                  if self.package == "com.artcraft.photocraft.candidate_v0243a3" {
+                  if self.package == "com.artcraft.photocraft.candidate_v0243a4" {
                       assert!(buf.matches("<application").count() == 1);
                       assert!(!buf.contains("android:enableOnBackInvokedCallback="));
                       let filter = r#"<intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="content"/><data android:scheme="file"/><data android:mimeType="image/*"/><data android:mimeType="application/x-photocraft"/><data android:mimeType="application/vnd.adobe.photoshop"/><data android:mimeType="application/octet-stream"/><data android:mimeType="application/pdf"/></intent-filter>"#;
@@ -409,13 +409,13 @@ jobs:
           PY
           cargo install --path "$RUNNER_TEMP/pc-apk2/cargo-apk2" --offline --force
           cargo apk2 --version
-      - name: Compile Android.3 with preserved Android.5 features (TEST ONLY)
+      - name: Compile Android.4 with preserved Android.5 features (TEST ONLY)
         shell: bash
         run: |
           set -euo pipefail
           export ARTCRAFT_TARGET_SDK=35 ARTCRAFT_BUILD_TOOLS_VERSION=35.0.0
           export CARGO_BUILD_JOBS=2 CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_STRIP=symbols
-          export PHOTOCRAFT_OVERRIDE_VERSION=0.24.3-android.3
+          export PHOTOCRAFT_OVERRIDE_VERSION=0.24.3-android.4
           mkdir -p keys
           test ! -e keys/artcraft-builder.jks
           python3 - <<'PY' > keys/.keystore-password
@@ -431,12 +431,12 @@ jobs:
           bash build.sh -photocraft
           test -s output/photocraft-0.24.3.apk
           mkdir -p verified
-          cp output/photocraft-0.24.3.apk verified/PhotoCraft-v0.24.3-android.3-ARM64-TEMP-SIGNED.apk
+          cp output/photocraft-0.24.3.apk verified/PhotoCraft-v0.24.3-android.4-ARM64-TEMP-SIGNED.apk
       - name: Verify test APK package, version, ABI and disposable signature
         shell: bash
         run: |
           set -euo pipefail
-          APK=verified/PhotoCraft-v0.24.3-android.3-ARM64-TEMP-SIGNED.apk
+          APK=verified/PhotoCraft-v0.24.3-android.4-ARM64-TEMP-SIGNED.apk
           AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
           APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           "$AAPT" dump badging "$APK" | tee verified/package.txt
@@ -451,8 +451,8 @@ jobs:
                   assert marker in dex,marker
           print("PASS: packaged Back handling, Save As formats and native browser bridge verified")
           PY
-          grep -Fq "name='com.artcraft.photocraft.candidate_v0243a3'" verified/package.txt
-          grep -Fq "versionName='0.24.3-android.3'" verified/package.txt
+          grep -Fq "name='com.artcraft.photocraft.candidate_v0243a4'" verified/package.txt
+          grep -Fq "versionName='0.24.3-android.4'" verified/package.txt
           grep -Fq 'android.intent.action.VIEW' verified/manifest.txt
           grep -Fq 'application/x-photocraft' verified/manifest.txt
           grep -Fq 'application/vnd.adobe.photoshop' verified/manifest.txt
@@ -476,7 +476,7 @@ jobs:
           python3 - <<'PY'
           import json
           from pathlib import Path
-          apk=Path("verified/PhotoCraft-v0.24.3-android.3-ARM64-TEMP-SIGNED.apk")
+          apk=Path("verified/PhotoCraft-v0.24.3-android.4-ARM64-TEMP-SIGNED.apk")
           review=Path("preservation-report/v0243-code-review-diff-check.txt")
           rules={
             "Code review":{"status":"reviewed_with_limits","detail":"Overlay whitespace check; semantic review and runtime verification not complete","diff_check":review.read_text()[:8000]},
@@ -495,7 +495,7 @@ jobs:
       - name: Upload verified test APK (not production or device verified)
         uses: actions/upload-artifact@v4
         with:
-          name: PhotoCraft-v0.24.3-android.3-ARM64-TEMP-SIGNED
+          name: PhotoCraft-v0.24.3-android.4-ARM64-TEMP-SIGNED
           path: verified/
           if-no-files-found: error
           retention-days: 14

@@ -16,3 +16,5 @@
 2026-12-09 Build 25: correct Craft umbrella workspace-member binding; all 43 pinned package manifests independently verified; emit binding evidence. Retain Build 24 source ports, Home scrolling, edge Back, CADCraft-style Save As and approved orange/maroon, low-memory ARM64 test-only workflow and lightweight Golden Rules.
 
 2026-12-09 Build 26: full reconstructed source validation run 48246109669 succeeded; 43/43 dependency paths verified, Java/Rust syntax and 10 native/SAF unit tests passed. Focus callback migration fixed. Preserve Home scrolling, edge Back, CADCraft-style Save As, Vc orange/maroon, resource optimisation and lightweight Golden Rules. Isolated ARM64 test APK only.
+
+2026-12-09 Build 27: adapt v0.25.3 raster cache and in-place panning to aligned u32 RGBA words, preserve allocation identity and safe full-render fallback, handle tool_window in Android egui-winit. Add dependency-free compiled word-pan checks and retain full upstream compiled gates. Preserve 43 Craft dependencies, Home scrolling, edge Back, Save As, orange/maroon, resource optimisation and lightweight Golden Rules. Isolated ARM64 test only.

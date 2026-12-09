@@ -55,6 +55,13 @@ class PatchSafety(unittest.TestCase):
         self.assertEqual(patched[patched.index(marker):], original[original.index(marker):])
         self.assertIn("if answer.is_none() && !revert {", patched)
         self.assertIn('("  Revert  ", "dialog.unsaved.revert")', patched)
+        self.assertIn('format!("{} (D)", tr("Don\'t Save"))', patched)
+        self.assertIn('format!("{} (C)", tr("Cancel"))', patched)
+        self.assertIn('format!("{} (S)", tr("Save"))', patched)
+        self.assertIn("ui.add_space(22.0);", patched)
+        self.assertNotIn("ui.available_width() - 90.0", patched)
+        self.assertEqual(patched.count("min_size(vec2(0.0, 38.0))"), 3)
+        self.assertIn("Some(Answer::Cancel)", patched)
 
 if __name__ == "__main__":
     unittest.main()

@@ -30,6 +30,10 @@ import re
 # Android reports ``application/octet-stream`` (an extension it does not know, e.g. ``psb`` or
 # ``cr3``) there is no type to declare and the filter falls back to the by-extension path pattern.
 EXT_MIME = {
+    # EffectCraft-specific MIME aliases for providers that retain custom types.
+    "ecproj": ("application/x-effectcraft-project",),
+    "ecprojx": ("application/x-effectcraft-project+xml",),
+    "ectemplate": ("application/x-effectcraft-template",),
     # Word-processing
     "docx": ("application/vnd.openxmlformats-officedocument.wordprocessingml.document",),
     "docm": ("application/vnd.ms-word.document.macroenabled.12", "application/vnd.ms-word.document.macroEnabled.12"),
@@ -264,6 +268,8 @@ def intent_filter_toml(app):
     """
     filters = [MAIN_FILTER]
     exts = ASSOCIATIONS.get(app, [])
+    if app == "effectcraft":
+        exts = exts + [ext.upper() for ext in exts]
     mimes = _mime_types(app)
 
     if mimes:
@@ -278,9 +284,10 @@ def intent_filter_toml(app):
             for mime in mimes
             for scheme in ("http", "https")
         )
-        filters.append(
-            '{{ actions = ["android.intent.action.VIEW"], categories = ["android.intent.category.DEFAULT", "android.intent.category.BROWSABLE"], data = [{0}] }}'.format(web)
-        )
+        if app != "effectcraft":  # SAF file handlers do not fetch arbitrary remote URLs.
+            filters.append(
+                '{{ actions = ["android.intent.action.VIEW"], categories = ["android.intent.category.DEFAULT", "android.intent.category.BROWSABLE"], data = [{0}] }}'.format(web)
+            )
         share = ", ".join('{{ mime_type = "{0}" }}'.format(m) for m in mimes)
         filters.append(
             '{{ actions = ["android.intent.action.SEND", "android.intent.action.SEND_MULTIPLE"], categories = ["android.intent.category.DEFAULT"], data = [{0}] }}'.format(share)

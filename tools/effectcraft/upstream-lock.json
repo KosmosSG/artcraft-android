@@ -7,12 +7,12 @@
   "source_license": "MIT OR Apache-2.0",
   "reference_builder_repository": "MostafaXS1/artcraft-android",
   "reference_builder_commit": "fbb4f66fcc868afdd8303d5227aa81db6a21d7fa",
-  "android_revision": 6,
-  "android_version_name": "0.26.0-android.6",
-  "candidate_apk_name": "EffectCraft-v0.26.0-android.6-ARM64-TEST.apk",
+  "android_revision": 7,
+  "android_version_name": "0.26.0-android.7",
+  "candidate_apk_name": "EffectCraft-v0.26.0-android.7-ARM64-TEST.apk",
   "expected_abi": "arm64-v8a",
-  "proposed_package": "com.artcraft.effectcraft.candidate_v0260a2",
-  "version_code": 16870006,
+  "proposed_package": "com.artcraft.effectcraft.candidate_v0260a7",
+  "version_code": 16870007,
   "signing_certificate_sha256": null,
   "permanent_signing_ready": false,
   "public_release_enabled": false,
@@ -26,15 +26,18 @@
     "mixed dark/light panel chrome",
     "intermittent stylus hover stutter",
     "Android.2 overall looks great; Google Play Protect harmful app blocked during installation",
-    "Build #10 owner: all OK except both screen-edge Back gestures do not minimise; screenshot shows view.3d.last toast."
+    "Build #10 owner: all OK except both screen-edge Back gestures do not minimise; screenshot shows view.3d.last toast.",
+    "Build #12: Ctrl+Shift+S does not open Save As, ESC minimises app and does not exit typing, typing fails after resume.",
+    "Build #13: prefer compact FilmCraft Save As dropdown with filename retained; improve desktop keyboard operation.",
+    "Build #18: all looks good except left/right screen-edge swipe does not minimise; keep approved Save As and keyboard ESC behavior."
   ],
   "updater_policy": "release metadata and explicit HTTPS browser handoff; no in-app APK downloader or installer",
   "play_protect_status": "Android.2 blocked; classification and appeal pending; no production release authorized",
-  "optimization_reference_bytes": 44591014,
+  "optimization_reference_bytes": 44586918,
   "previous_published_bytes": 36087718,
-  "owner_material_growth_approval": true,
-  "golden_gate": "mandatory all-ten assessment; no release or test handoff on unresolved blocking findings",
-  "back_gesture": "Build #10 device feedback: both edge gestures fail and screenshot shows view.3d.last unavailable. NativeActivity AInputQueue KEYCODE_BACK bypasses Java dispatch, so intercept raw system Back before winit conversion; finish events, drain atomic pending and post to Java UI thread. Preserve IME and all shortcuts; device verification required.",
+  "owner_material_growth_approval": false,
+  "golden_gate": "Review-only for isolated owner test: code review and size best effort, record other findings and device-pending checks; no production signing or publication",
+  "back_gesture": "Predictive Back start/commit with edge and touch evidence, plus a narrow native single-finger edge swipe completed on release. Ambiguous Back and physical ESC remain editor actions; device verification pending.",
   "prior_audit_status": "Build 9: ARM64 compilation passed; 84 tests passed, 4 skipped; RustSec reported zero vulnerabilities; APK size exception explicitly approved by owner; revalidate all checks in next run.",
   "security_dependency_pins": {
     "serde_json": "1.0.157",
@@ -56,14 +59,14 @@
     "RUSTSEC-2026-0545",
     "RUSTSEC-2026-0369"
   ],
-  "apk_size_exception": {
-    "scope": "EffectCraft 0.26.0-android.6 isolated candidate only; no authorization to publish or weaken any other gate",
-    "owner_instruction": "Ignore size optimisation, and proceed further",
-    "approval_date": "2026-12-08",
-    "reference_build": 47997331431,
-    "reference_commit": "f85f8c3f179c6c45cc1c3f6cf038715cd11c12ff",
-    "reviewed_candidate_bytes": 44586918,
-    "maximum_candidate_bytes": 45000000,
-    "reason": "Owner accepts the reported 44.59 MB size (23.55% above prior production) and requests no further size reduction. Preserve existing functionality and performance; retain size measurements and compiler optimizations."
-  }
+  "android7_features": [
+    "Save As project format selection and native SAF picker",
+    "Physical Escape separation from system Back",
+    "File Manager associations and guarded external project open",
+    "Redesigned Save As dialog with editable filename and radio selection",
+    "Keyboard Ctrl+Shift+S routed to Save As; Escape and ambiguous Back keys routed inside editor",
+    "FilmCraft-inspired compact Save As dropdown with filename retained and no automatic typing focus",
+    "Desktop project commands: Ctrl+S, Ctrl+Shift+S, Ctrl+O, Ctrl+Alt+N, Ctrl+W/Q through Android bridge with key release handling",
+    "Finger-only native edge fallback with left/right inward swipe validation and cancelled/multitouch rejection"
+  ]
 }

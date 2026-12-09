@@ -392,21 +392,256 @@ public final class __CLASS__ extends NativeActivity {
         });
     }
 
+    // EffectCraft project serialization is selected by the staged path extension.
+    private boolean ecProjectFormats() {
+        return "EffectCraftActivity".equals(getClass().getSimpleName());
+    }
+
+    private static String ecProjectExtension(String name) {
+        String lower = name.toLowerCase(java.util.Locale.ROOT);
+        if (lower.endsWith(".ecprojx")) return ".ecprojx";
+        if (lower.endsWith(".ecproj")) return ".ecproj";
+        return "";
+    }
+
+    private void startSaveDocument(long id, String name) {
+        try {
+            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            // Project-specific suffixes are not standard Android MIME extensions.
+            intent.setType(mimeFor(name));
+            intent.putExtra(Intent.EXTRA_TITLE, name);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            requestIds.put(REQ_SAVE, id);
+            suggestedNames.put(id, name);
+            startActivityForResult(intent, REQ_SAVE);
+        } catch (Exception e) {
+            requestIds.remove(REQ_SAVE);
+            suggestedNames.remove(id);
+            enqueueError(id, "save", e.toString());
+        }
+    }
+
+    private int ecDp(float value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private void ecCancelSave(long id) {
+        requestIds.remove(REQ_SAVE);
+        suggestedNames.remove(id);
+        enqueueCancel(id, "save");
+    }
+
+    // Compact desktop-inspired dialog. Android's native provider picker is step two.
+    private android.graphics.drawable.GradientDrawable ecSaveSurface(int fill, int stroke, int radius) {
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(fill);
+        bg.setCornerRadius(ecDp(radius));
+        bg.setStroke(ecDp(1), stroke);
+        return bg;
+    }
+
+    private void ecShowProjectSaveDialog(long id, String name) {
+        final String extension = ecProjectExtension(name);
+        String stem = name.substring(0, name.length() - extension.length()).trim();
+        if (stem.isEmpty()) stem = "Untitled Project";
+        boolean dark = (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+            == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        final int panel = dark ? 0xff202020 : 0xfffafafa;
+        final int field = dark ? 0xff2b2b2b : 0xffeeeeee;
+        final int border = dark ? 0xff414141 : 0xffc9c9c9;
+        final int fg = dark ? 0xffe5e5e5 : 0xff222222;
+        // EffectCraft palette sampled from the approved Ec icon.
+        final int accent = 0xff050083;
+        android.app.Dialog dialog = new android.app.Dialog(this);
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        android.widget.LinearLayout body = new android.widget.LinearLayout(this);
+        body.setOrientation(android.widget.LinearLayout.VERTICAL);
+        body.setPadding(ecDp(22), ecDp(18), ecDp(22), ecDp(16));
+        body.setBackground(ecSaveSurface(panel, border, 10));
+        body.setFocusableInTouchMode(true);
+
+        android.widget.TextView title = new android.widget.TextView(this);
+        title.setText("Save As");
+        title.setTextColor(fg);
+        title.setTextSize(22);
+        body.addView(title);
+
+        android.widget.TextView fileLabel = new android.widget.TextView(this);
+        fileLabel.setText("File name");
+        fileLabel.setTextColor(fg);
+        fileLabel.setTextSize(13);
+        fileLabel.setPadding(0, ecDp(16), 0, ecDp(5));
+        body.addView(fileLabel);
+        android.widget.EditText filename = new android.widget.EditText(this);
+        filename.setSingleLine(true);
+        filename.setText(stem);
+        filename.setHint("Untitled Project");
+        filename.setTextColor(fg);
+        filename.setHintTextColor(dark ? 0xffaaaaaa : 0xff777777);
+        filename.setTextSize(14);
+        filename.setBackground(ecSaveSurface(field, border, 5));
+        filename.setPadding(ecDp(10), 0, ecDp(10), 0);
+        filename.setSelectAllOnFocus(true);
+        filename.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        filename.setContentDescription("Project file name");
+        body.addView(filename, new android.widget.LinearLayout.LayoutParams(-1, ecDp(40)));
+
+        android.widget.TextView formatLabel = new android.widget.TextView(this);
+        formatLabel.setText("File format");
+        formatLabel.setTextColor(fg);
+        formatLabel.setTextSize(13);
+        formatLabel.setPadding(0, ecDp(14), 0, ecDp(5));
+        body.addView(formatLabel);
+
+        String[] labels = {"EffectCraft Project (.ecproj)", "EffectCraft XML Project (.ecprojx)"};
+        android.widget.Spinner formats = new android.widget.Spinner(this, android.widget.Spinner.MODE_DROPDOWN);
+        final int selectedFill = dark ? 0xff28235f : 0xffe2e1ff;
+        final int focusFill = dark ? 0xff403a88 : 0xffd4d2ff;
+        final int pressedFill = dark ? 0xff514aa3 : 0xffc3c1ff;
+        android.widget.ArrayAdapter<String> adapter = new android.widget.ArrayAdapter<String>(
+                this, android.R.layout.simple_spinner_item, labels) {
+            // Inflate/style each row only when necessary; reuse its drawable and
+            // toggle activation instead of allocating four drawables on every bind.
+            private android.widget.TextView row(android.view.View convert, boolean dropdown) {
+                if (convert instanceof android.widget.TextView
+                        && Boolean.valueOf(dropdown).equals(convert.getTag())) {
+                    return (android.widget.TextView) convert;
+                }
+                android.widget.TextView text = new android.widget.TextView(getContext());
+                text.setTag(Boolean.valueOf(dropdown));
+                text.setTextColor(fg);
+                text.setTextSize(14);
+                text.setSingleLine(true);
+                text.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                text.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                text.setPadding(ecDp(10), 0, ecDp(10), 0);
+                if (dropdown) {
+                    text.setMinHeight(ecDp(44));
+                    android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
+                    states.addState(new int[] {android.R.attr.state_pressed}, new android.graphics.drawable.ColorDrawable(pressedFill));
+                    states.addState(new int[] {android.R.attr.state_activated}, new android.graphics.drawable.ColorDrawable(selectedFill));
+                    states.addState(new int[] {android.R.attr.state_focused}, new android.graphics.drawable.ColorDrawable(focusFill));
+                    states.addState(new int[] {android.R.attr.state_hovered}, new android.graphics.drawable.ColorDrawable(focusFill));
+                    states.addState(new int[] {}, new android.graphics.drawable.ColorDrawable(panel));
+                    text.setBackground(states);
+                }
+                return text;
+            }
+            @Override public android.view.View getView(int pos, android.view.View convert, android.view.ViewGroup parent) {
+                android.widget.TextView text = row(convert, false);
+                String label = labels[pos] + "  ▾";
+                if (!label.contentEquals(text.getText())) text.setText(label);
+                return text;
+            }
+            @Override public android.view.View getDropDownView(int pos, android.view.View convert, android.view.ViewGroup parent) {
+                android.widget.TextView text = row(convert, true);
+                final boolean selected = pos == formats.getSelectedItemPosition();
+                if (!labels[pos].contentEquals(text.getText())) text.setText(labels[pos]);
+                text.setActivated(selected);
+                text.setContentDescription(labels[pos] + (selected ? ", selected" : ""));
+                return text;
+            }
+        };
+        formats.setAdapter(adapter);
+        formats.setSelection(".ecprojx".equals(extension) ? 1 : 0);
+        formats.setBackground(ecSaveSurface(field, border, 5));
+        formats.setPopupBackgroundDrawable(ecSaveSurface(panel, border, 5));
+        formats.setDropDownWidth(-1);
+        // Match the dropdown to the actual selector width after layout.
+        formats.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (right > left && formats.getDropDownWidth() != right - left)
+                formats.setDropDownWidth(right - left);
+        });
+        formats.setContentDescription("Project file format");
+        body.addView(formats, new android.widget.LinearLayout.LayoutParams(-1, ecDp(40)));
+
+        android.widget.LinearLayout footer = new android.widget.LinearLayout(this);
+        footer.setGravity(android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL);
+        footer.setPadding(0, ecDp(18), 0, 0);
+        android.widget.Button cancel = new android.widget.Button(this);
+        cancel.setText("Cancel");
+        cancel.setAllCaps(false);
+        cancel.setTextColor(fg);
+        cancel.setBackground(ecSaveSurface(field, border, 5));
+        android.widget.Button choose = new android.widget.Button(this);
+        choose.setText("Choose location");
+        choose.setAllCaps(false);
+        choose.setTextColor(android.graphics.Color.WHITE);
+        choose.setBackground(ecSaveSurface(accent, accent, 5));
+        choose.setPadding(ecDp(16), 0, ecDp(16), 0);
+        footer.addView(cancel, new android.widget.LinearLayout.LayoutParams(ecDp(88), ecDp(40)));
+        android.widget.LinearLayout.LayoutParams action = new android.widget.LinearLayout.LayoutParams(-2, ecDp(40));
+        action.leftMargin = ecDp(10);
+        footer.addView(choose, action);
+        body.addView(footer);
+
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.addView(body);
+        dialog.setContentView(scroll);
+        dialog.setOnCancelListener(d -> ecCancelSave(id));
+        dialog.setCanceledOnTouchOutside(false);
+        cancel.setOnClickListener(v -> dialog.cancel());
+        choose.setOnClickListener(v -> {
+            String raw = filename.getText().toString().trim();
+            String suffix = ecProjectExtension(raw);
+            if (!suffix.isEmpty()) raw = raw.substring(0, raw.length() - suffix.length()).trim();
+            if (raw.isEmpty() || raw.equals(".") || raw.equals("..") || !safeName(raw).equals(raw)) {
+                filename.setError("Enter a valid project file name");
+                return;
+            }
+            String selected = formats.getSelectedItemPosition() == 1 ? ".ecprojx" : ".ecproj";
+            dialog.dismiss();
+            startSaveDocument(id, raw + selected);
+        });
+        filename.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
+                choose.performClick();
+                return true;
+            }
+            return false;
+        });
+        dialog.setOnKeyListener((d, key, event) -> {
+            if (key == KeyEvent.KEYCODE_ESCAPE) {
+                if (event.getAction() == KeyEvent.ACTION_UP) dialog.cancel();
+                return true;
+            }
+            return false;
+        });
+        dialog.setOnShowListener(d -> {
+            if (dialog.getWindow() != null) {
+                dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
+                dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+                    | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+                int width = Math.min(ecDp(400), getResources().getDisplayMetrics().widthPixels - ecDp(32));
+                dialog.getWindow().setLayout(width, android.view.WindowManager.LayoutParams.WRAP_CONTENT);
+            }
+            body.requestFocus();
+        });
+        dialog.show();
+    }
+
     public void safRequestSave(long id, String suggestedName) {
         runOnUiThread(() -> {
-            try {
-                String name = safeName(suggestedName == null ? "untitled" : suggestedName);
-                Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-                intent.addCategory(Intent.CATEGORY_OPENABLE);
-                intent.setType(mimeFor(name));
-                intent.putExtra(Intent.EXTRA_TITLE, name);
-                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-                requestIds.put(REQ_SAVE, id);
-                suggestedNames.put(id, name);
-                startActivityForResult(intent, REQ_SAVE);
-            } catch (Exception e) {
-                enqueueError(id, "save", e.toString());
+            if (requestIds.containsKey(REQ_SAVE)) {
+                enqueueError(id, "save", "A save dialog is already open");
+                return;
             }
+            String name = safeName(suggestedName == null ? "untitled" : suggestedName);
+            // The pinned upstream File > Save As, first Save and Save a Copy
+            // suggest .ecproj. Leave explicit XML-copy and all export dialogs alone.
+            if (ecProjectFormats() && ".ecproj".equals(ecProjectExtension(name))) {
+                requestIds.put(REQ_SAVE, id);
+                try {
+                    ecShowProjectSaveDialog(id, name);
+                } catch (Exception e) {
+                    requestIds.remove(REQ_SAVE);
+                    enqueueError(id, "save", e.toString());
+                }
+                return;
+            }
+            startSaveDocument(id, name);
         });
     }
 
@@ -481,6 +716,13 @@ public final class __CLASS__ extends NativeActivity {
             try {
                 String name = displayName(uri);
                 if (name == null || name.trim().isEmpty()) name = suggestedNames.getOrDefault(id, "untitled");
+                String requested = suggestedNames.getOrDefault(id, "");
+                String projectExtension = ecProjectExtension(requested);
+                if (ecProjectFormats() && !projectExtension.isEmpty()
+                        && !projectExtension.equals(ecProjectExtension(name))) {
+                    enqueueError(id, kind, "Keep the selected " + projectExtension + " extension when naming the file");
+                    return;
+                }
                 File stage = newStageFile(name, uri);
                 rememberUri(stage, uri);
                 enqueueSave(id, stage.getAbsolutePath());
@@ -576,6 +818,21 @@ public final class __CLASS__ extends NativeActivity {
         throw new Exception("Could not find a free name for the selected document in " + dir);
     }
 
+    // Do not overwrite a staged project while its editor may still be open.
+    private File newIncomingEffectCraftStage(String name, Uri uri) throws Exception {
+        File first = newStageFile(name, uri);
+        if (!first.exists()) return first;
+        int dot = name.lastIndexOf('.');
+        String stem = dot > 0 ? name.substring(0, dot) : name;
+        String ext = dot > 0 ? name.substring(dot) : "";
+        for (int i = 0; i < 100; i++) {
+            String unique = stem + " (" + java.util.UUID.randomUUID().toString().substring(0, 8) + ")" + ext;
+            File next = newStageFile(unique, uri);
+            if (!next.exists()) return next;
+        }
+        throw new Exception("Could not allocate a new project working copy");
+    }
+
     private static String safeName(String name) {
         String clean = name.replace('\\', '/');
         int slash = clean.lastIndexOf('/');
@@ -663,7 +920,18 @@ public final class __CLASS__ extends NativeActivity {
         io.execute(() -> {
             for (Uri uri : uris) {
                 try {
-                    File stage = newStageFile(displayName(uri), uri);
+                    String name = displayName(uri);
+                    if (ecProjectFormats()) {
+                        String scheme = uri.getScheme();
+                        if (!"content".equals(scheme) && !"file".equals(scheme))
+                            throw new Exception("Unsupported document URI");
+                        String lower = name.toLowerCase(java.util.Locale.ROOT);
+                        if (!lower.endsWith(".ecproj") && !lower.endsWith(".ecprojx")
+                                && !lower.endsWith(".ectemplate"))
+                            throw new Exception("Unsupported EffectCraft document type");
+                    }
+                    File stage = ecProjectFormats()
+                        ? newIncomingEffectCraftStage(name, uri) : newStageFile(name, uri);
                     copyUriToFile(uri, stage);
                     rememberUri(stage, uri);
                     intentPaths.offer(stage.getAbsolutePath());
@@ -705,6 +973,9 @@ public final class __CLASS__ extends NativeActivity {
 
     private static String mimeFor(String fileName) {
         String lower = fileName.toLowerCase(java.util.Locale.ROOT);
+        if (lower.endsWith(".ecproj")) return "application/x-effectcraft-project";
+        if (lower.endsWith(".ecprojx")) return "application/x-effectcraft-project+xml";
+        if (lower.endsWith(".ectemplate")) return "application/x-effectcraft-template";
         if (lower.endsWith(".png")) return "image/png";
         if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
         if (lower.endsWith(".webp")) return "image/webp";

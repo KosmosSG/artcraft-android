@@ -48,6 +48,24 @@ impl Updater {
         });
         match actions {
             Ok(actions) => for code in actions {
+                if code == 4 {
+                    if inner.android_unsaved_dcs_active() {
+                        ctx.data_mut(|d| d.insert_temp(egui::Id::new("effectcraft.unsaved.dcs"), 2u8));
+                    } else if inner.dialog.is_none() && !egui::Popup::is_any_open(ctx)
+                        && inner.session.state.text_edit.is_some() {
+                        if let Err(error) = inner.session.execute("text.endEdit", serde_json::json!({})) {
+                            log::warn!("Physical Escape text commit: {error}");
+                        }
+                        ctx.memory_mut(|m| { if let Some(focus) = m.focused() { m.surrender_focus(focus); } });
+                    } else {
+                        ctx.input_mut(|i| i.events.push(egui::Event::Key {
+                            key: egui::Key::Escape, physical_key: Some(egui::Key::Escape),
+                            pressed: true, repeat: false, modifiers: egui::Modifiers::NONE,
+                        }));
+                    }
+                    ctx.request_repaint();
+                    continue;
+                }
                 if inner.dialog.is_some() { continue; }
                 let resume_text = if code == 2 {
                     inner.session.state.text_edit.as_ref().map(|edit| serde_json::json!({
@@ -65,7 +83,11 @@ impl Updater {
                 if let Some(params) = resume_text {
                     ctx.data_mut(|d| d.insert_temp(egui::Id::new("effectcraft.quit.resume_text"), (params, false)));
                 }
-                let command = match code { 1 => "file.close", 2 => "app.quit", _ => continue };
+                let command = match code {
+                    1 => "file.close", 2 => "app.quit", 3 => "file.saveAs",
+                    5 => "file.save", 6 => "file.open", 7 => "file.newProject",
+                    _ => continue,
+                };
                 log::info!("EffectCraft physical shortcut: {command}, dirty={}", inner.session.is_dirty());
                 if let Err(error) = effectcraft_ui_egui::menus::invoke(inner, ctx,
                     command, serde_json::json!({})) {

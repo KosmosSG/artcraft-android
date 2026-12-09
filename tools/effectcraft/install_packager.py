@@ -40,7 +40,28 @@ def main():
             archive.extractall(folder, filter="data")
         root = Path(folder) / "cargo-apk2-1.5.0"
         path = root / "src/apk.rs"
-        path.write_text(patch(path.read_text()))
+        source = patch(path.read_text())
+        # The manifest writer is in ndk-build2. Generate the normal manifest
+        # using its existing public write_to API, then add the activity-wide
+        # opt-in before passing it as the ordinary manifest_override.
+        anchor = "        let mut apk = config.create_apk(&gen_java_dir)?;"
+        if source.count(anchor) != 1:
+            raise ValueError("Unexpected cargo-apk2 create_apk anchor")
+        replacement = r'''        let mut config = config;
+        if config.manifest_override.is_none() {
+            let dir = config.build_dir.join("effectcraft-predictive-back");
+            std::fs::create_dir_all(&dir)?;
+            config.manifest.write_to(&dir)?;
+            let xml_path = dir.join("AndroidManifest.xml");
+            let xml = std::fs::read_to_string(&xml_path)?;
+            if !xml.contains("android:enableOnBackInvokedCallback=") {
+                let xml = xml.replacen("<application", r#"<application android:enableOnBackInvokedCallback="true""#, 1);
+                std::fs::write(&xml_path, xml)?;
+            }
+            config.manifest_override = Some(xml_path);
+        }
+        let mut apk = config.create_apk(&gen_java_dir)?;'''
+        path.write_text(source.replace(anchor, replacement, 1))
         subprocess.run(["cargo", "install", "--path", str(root), "--locked", "--force"], check=True)
 
 if __name__ == "__main__":

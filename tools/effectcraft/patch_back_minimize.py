@@ -103,9 +103,8 @@ METHODS = r'''
             return new android.window.OnBackAnimationCallback() {
                 private boolean progressed;
                 private boolean fromEdge(android.window.BackEvent event) {
-                    return event.getTouchY() > 0f &&
-                        (event.getSwipeEdge() == android.window.BackEvent.EDGE_LEFT ||
-                         event.getSwipeEdge() == android.window.BackEvent.EDGE_RIGHT);
+                    return event.getSwipeEdge() == android.window.BackEvent.EDGE_LEFT ||
+                           event.getSwipeEdge() == android.window.BackEvent.EDGE_RIGHT;
                 }
                 @Override public void onBackStarted(android.window.BackEvent event) {
                     // Some OEMs supply a start and commit but no progress callbacks.
@@ -119,7 +118,7 @@ METHODS = r'''
                     boolean gesture = progressed;
                     progressed = false;
                     if (gesture) activity.ecBackgroundTask();
-                    else activity.ecQueueEditorAction(4);
+                    // Unconfirmed system callback: do not inject an editor command.
                 }
             };
         }
@@ -331,6 +330,17 @@ def rewrite_winit(source):
         raise RuntimeError("STOP: winit Back bridge already patched")
     return once(source, WINIT_ANCHOR, WINIT_ANCHOR + WINIT_INSERT)
 
+def preserve_navigation_java(source):
+    source = once(source, "controller.hide(WindowInsets.Type.systemBars());",
+        "controller.hide(WindowInsets.Type.statusBars());\n"
+        "                controller.show(WindowInsets.Type.navigationBars());")
+    return once(source, "                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION\n", "")
+
+def preserve_navigation_rust_shell(source):
+    return once(source,
+        "0x0000_0100 | 0x0000_0002 | 0x0000_0004 | 0x0000_0200 | 0x0000_0400 | 0x0000_1000;",
+        "0x0000_0100 | 0x0000_0004 | 0x0000_0200 | 0x0000_0400;")
+
 def apply(root):
     root=Path(root)
     activity=root/"templates/android/SafActivity.java"
@@ -341,14 +351,15 @@ def apply(root):
     if "EC_NATIVE_EDITOR_PENDING" in lib_source:
         raise RuntimeError("STOP: native Back bridge already exists")
     updates={
-        activity: rewrite(activity.read_text(encoding="utf-8")),
+        activity: preserve_navigation_java(rewrite(activity.read_text(encoding="utf-8"))),
+        root/"lib/build-common.sh": preserve_navigation_rust_shell((root/"lib/build-common.sh").read_text(encoding="utf-8")),
         queue: rewrite_native_motion(rewrite_native_queue(queue.read_text(encoding="utf-8"))),
         lib: lib_source + "\n" + LIB_INSERT,
         winit: rewrite_winit(winit.read_text(encoding="utf-8")),
     }
     for path, content in updates.items():
         path.write_text(content,encoding="utf-8")
-    print("PASS: predictive Back and finger-only native edge swipe; keyboard ESC stays in editor")
+    print("PASS: CADCraft-style visible system navigation in Java and Rust; confirmed edge Back only; keyboard ESC stays in editor")
 
 if __name__ == "__main__":
     apply(sys.argv[1])

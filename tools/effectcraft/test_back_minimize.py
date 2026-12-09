@@ -1,6 +1,6 @@
 """Source contracts for EffectCraft Android keyboard and gesture isolation."""
 import unittest
-from patch_back_minimize import rewrite, rewrite_native_queue, rewrite_winit, NATIVE_ANCHOR, WINIT_ANCHOR, LIB_INSERT, MOTION_ANCHOR, rewrite_native_motion
+from patch_back_minimize import rewrite, rewrite_native_queue, rewrite_winit, NATIVE_ANCHOR, WINIT_ANCHOR, LIB_INSERT, MOTION_ANCHOR, rewrite_native_motion, preserve_navigation_java, preserve_navigation_rust_shell
 
 FIXTURE = """public final class __CLASS__ extends NativeActivity {
     protected void onCreate(Bundle savedInstanceState) {
@@ -64,7 +64,10 @@ class BackMinimizeTests(unittest.TestCase):
         self.assertNotIn("fetch_or(128", rewrite_native_queue(NATIVE_ANCHOR))
         activity = rewrite(FIXTURE)
         self.assertIn("progressed = fromEdge(event);", activity)
-        self.assertIn("event.getTouchY() > 0f", activity)
+        self.assertNotIn("event.getTouchY() > 0f", activity)
+        self.assertIn("event.getSwipeEdge() == android.window.BackEvent.EDGE_LEFT", activity)
+        self.assertIn("event.getSwipeEdge() == android.window.BackEvent.EDGE_RIGHT", activity)
+        self.assertNotIn("else activity.ecQueueEditorAction(4);", activity)
         self.assertIn("if ((actions & 128) != 0) ecBackgroundTask();", activity)
         self.assertIn("!hasWindowFocus() || ecDialogActive", activity)
         self.assertIn("ecLastBackground", activity)
@@ -72,6 +75,14 @@ class BackMinimizeTests(unittest.TestCase):
         self.assertNotIn("Toast", activity)
         self.assertNotIn('Log.i(TAG, "EffectCraft system Back received")', activity)
         self.assertIn("event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE", activity)
+
+    def test_navigation_is_not_hidden_by_either_fullscreen_handler(self):
+        java = "controller.hide(WindowInsets.Type.systemBars());\n                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION\n"
+        patched = preserve_navigation_java(java)
+        self.assertIn("controller.show(WindowInsets.Type.navigationBars());", patched)
+        self.assertNotIn("SYSTEM_UI_FLAG_HIDE_NAVIGATION", patched)
+        rust = "0x0000_0100 | 0x0000_0002 | 0x0000_0004 | 0x0000_0200 | 0x0000_0400 | 0x0000_1000;"
+        self.assertNotIn("0x0000_0002", preserve_navigation_rust_shell(rust))
 
     def test_anchor_drift(self):
         with self.assertRaises(RuntimeError):

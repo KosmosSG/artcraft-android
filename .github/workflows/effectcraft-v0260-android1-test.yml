@@ -201,6 +201,8 @@ jobs:
           python3 tools/effectcraft/render_wheel_ec_logo.py .
           python3 tools/effectcraft/patch_v0260_android2.py .
           python3 tools/effectcraft/patch_back_minimize.py .
+          grep -Fq 'controller.show(WindowInsets.Type.navigationBars())' templates/android/SafActivity.java
+          ! grep -Fq '0x0000_0100 | 0x0000_0002 | 0x0000_0004' lib/build-common.sh
           test -s source/effectcraft/crates/ui-egui/src/stylus_wheel.rs
           grep -Fq 'include_bytes!("stylus_wheel_ec.rgba")' source/effectcraft/crates/ui-egui/src/stylus_wheel.rs
           python3 - <<'PY'
@@ -320,6 +322,7 @@ jobs:
           grep -F "versionCode='16870007'" candidate/badging.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions "$OPT_APK" > candidate/permissions.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree "$OPT_APK" AndroidManifest.xml > candidate/manifest.txt
+          grep -E 'enableOnBackInvokedCallback.*(0xffffffff|true)' candidate/manifest.txt
           for type in application/x-effectcraft-project application/x-effectcraft-project+xml application/x-effectcraft-template; do
             grep -Fq "$type" candidate/manifest.txt
           done

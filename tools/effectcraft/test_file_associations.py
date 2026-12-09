@@ -51,5 +51,13 @@ class FileManagerTests(unittest.TestCase):
                        "Untitled Project", "body.requestFocus()", "getSelectedItemPosition()"):
             self.assertIn(marker, source)
 
+    def test_save_as_selected_format_highlight(self):
+        source = (ROOT / "templates/android/SafActivity.java").read_text()
+        for marker in ("pos == formats.getSelectedItemPosition()", "selected ? selectedFill : panel",
+                       'selected ? "✓  " : "     "', "state_hovered", "state_focused",
+                       "state_pressed", 'selected ? ", selected" : ""',
+                       "formats.setDropDownWidth(right - left)"):
+            self.assertIn(marker, source)
+
 if __name__ == "__main__":
     unittest.main()

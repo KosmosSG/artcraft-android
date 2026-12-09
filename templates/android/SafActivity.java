@@ -510,8 +510,23 @@ public final class __CLASS__ extends NativeActivity {
                 android.widget.TextView text = (android.widget.TextView) super.getDropDownView(pos, convert, parent);
                 text.setTextColor(fg);
                 text.setTextSize(14);
-                text.setBackgroundColor(panel);
+                final boolean selected = pos == formats.getSelectedItemPosition();
+                // Explicitly paint the committed selection: an opaque uniform row
+                // otherwise hides the native spinner's checked-item indication.
+                final int selectedFill = dark ? 0xff304968 : 0xffdce9fb;
+                final int focusFill = dark ? 0xff3c5674 : 0xffc7dcf8;
+                final int pressedFill = dark ? 0xff48678d : 0xffb5d0f5;
+                android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
+                states.addState(new int[] {android.R.attr.state_pressed}, new android.graphics.drawable.ColorDrawable(pressedFill));
+                states.addState(new int[] {android.R.attr.state_focused}, new android.graphics.drawable.ColorDrawable(focusFill));
+                states.addState(new int[] {android.R.attr.state_hovered}, new android.graphics.drawable.ColorDrawable(focusFill));
+                states.addState(new int[] {}, new android.graphics.drawable.ColorDrawable(selected ? selectedFill : panel));
+                text.setBackground(states);
+                text.setText((selected ? "✓  " : "     ") + labels[pos]);
+                text.setTypeface(null, selected ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+                text.setContentDescription(labels[pos] + (selected ? ", selected" : ""));
                 text.setMinHeight(ecDp(44));
+                text.setPadding(ecDp(10), 0, ecDp(10), 0);
                 text.setGravity(android.view.Gravity.CENTER_VERTICAL);
                 return text;
             }
@@ -522,6 +537,10 @@ public final class __CLASS__ extends NativeActivity {
         formats.setBackground(ecSaveSurface(field, border, 5));
         formats.setPopupBackgroundDrawable(ecSaveSurface(panel, border, 5));
         formats.setDropDownWidth(-1);
+        // Match the dropdown to the actual selector width after layout.
+        formats.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (right > left) formats.setDropDownWidth(right - left);
+        });
         formats.setContentDescription("Project file format");
         body.addView(formats, new android.widget.LinearLayout.LayoutParams(-1, ecDp(40)));
 

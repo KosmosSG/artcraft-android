@@ -7,6 +7,8 @@ import android.content.ContentResolver;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.database.Cursor;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -26,7 +28,11 @@ import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputConnectionWrapper;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
+import android.widget.ArrayAdapter;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.Spinner;
+import android.widget.TextView;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -381,16 +387,97 @@ public final class PhotoCraftActivity extends NativeActivity {
         for (int i = 0; i < SAVE_EXTENSIONS.length; i++) {
             if (SAVE_EXTENSIONS[i].equalsIgnoreCase(current)) { selected = i; break; }
         }
-        new AlertDialog.Builder(this)
-                .setTitle("Save As format")
-                .setSingleChoiceItems(SAVE_FORMATS, selected, (dialog, which) -> {
-                    dialog.dismiss();
-                    String ext = SAVE_EXTENSIONS[which];
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(pcDp(24), pcDp(18), pcDp(24), pcDp(8));
+
+        TextView title = new TextView(this);
+        title.setText("Save As");
+        title.setTextColor(Color.rgb(242, 242, 242));
+        title.setTextSize(24);
+        title.setGravity(Gravity.CENTER_VERTICAL);
+        content.addView(title, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, pcDp(38)));
+
+        TextView label = new TextView(this);
+        label.setText("File format");
+        label.setTextColor(Color.rgb(220, 220, 220));
+        label.setTextSize(14);
+        LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        labelParams.topMargin = pcDp(18);
+        labelParams.bottomMargin = pcDp(6);
+        content.addView(label, labelParams);
+
+        Spinner format = new Spinner(this, Spinner.MODE_DROPDOWN);
+        GradientDrawable field = new GradientDrawable();
+        field.setColor(Color.rgb(48, 48, 48));
+        field.setCornerRadius(pcDp(7));
+        field.setStroke(pcDp(1), Color.rgb(82, 82, 82));
+        format.setBackground(field);
+        format.setPopupBackgroundDrawable(pcRounded(Color.rgb(39, 39, 39), Color.rgb(79, 79, 79), 8));
+        ArrayAdapter<String> adapter = new ArrayAdapter<String>(
+                this, android.R.layout.simple_spinner_item, SAVE_FORMATS) {
+            private TextView style(View view, int position, boolean dropdown) {
+                TextView item = (TextView) view;
+                item.setTextColor(Color.rgb(238, 238, 238));
+                item.setTextSize(16);
+                item.setPadding(pcDp(12), pcDp(dropdown ? 10 : 8), pcDp(12), pcDp(dropdown ? 10 : 8));
+                if (dropdown) {
+                    item.setBackgroundColor(position == format.getSelectedItemPosition()
+                            ? Color.rgb(49, 119, 220) : Color.rgb(39, 39, 39));
+                }
+                return item;
+            }
+
+            @Override public View getView(int position, View convertView, android.view.ViewGroup parent) {
+                return style(super.getView(position, convertView, parent), position, false);
+            }
+
+            @Override public View getDropDownView(int position, View convertView, android.view.ViewGroup parent) {
+                return style(super.getDropDownView(position, convertView, parent), position, true);
+            }
+        };
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        format.setAdapter(adapter);
+        format.setSelection(selected);
+        content.addView(format, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, pcDp(44)));
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setView(content)
+                .setPositiveButton("Continue", (ignored, which) -> {
+                    int index = Math.max(0, format.getSelectedItemPosition());
+                    String ext = SAVE_EXTENSIONS[index];
                     launchSaveDocument(id, withExtension(suggestedName, ext), ext);
                 })
                 .setNegativeButton("Cancel", (dialog, which) -> enqueueCancel(id, "save"))
                 .setOnCancelListener(dialog -> enqueueCancel(id, "save"))
-                .show();
+                .create();
+        dialog.setOnShowListener(ignored -> {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(Color.rgb(74, 151, 255));
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(Color.rgb(210, 210, 210));
+            Window window = dialog.getWindow();
+            if (window != null) {
+                window.setBackgroundDrawable(pcRounded(Color.rgb(31, 31, 31), Color.rgb(70, 70, 70), 12));
+                WindowManager.LayoutParams params = window.getAttributes();
+                params.width = Math.min(getResources().getDisplayMetrics().widthPixels - pcDp(40), pcDp(560));
+                window.setAttributes(params);
+            }
+        });
+        dialog.show();
+    }
+
+    private int pcDp(float value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private GradientDrawable pcRounded(int fill, int stroke, int radiusDp) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(fill);
+        shape.setCornerRadius(pcDp(radiusDp));
+        shape.setStroke(pcDp(1), stroke);
+        return shape;
     }
 
     private void launchSaveDocument(long id, String name, String extension) {

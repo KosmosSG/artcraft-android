@@ -10,7 +10,7 @@ def once(text, old, new, label):
 
 def patch(source: Path, reference: Path):
     # The worker is a small executable built for Android ARM64. It speaks the
-    # official craft-dwg stdin/stdout protocol and runs only inside app-private storage.
+    # official craft-dwg stdin/stdout protocol and runs from Android's installed native library directory.
     worker = source / "apps/cadcraft-dwg-worker"
     (worker / "src").mkdir(parents=True, exist_ok=True)
     (worker / "Cargo.toml").write_text('''[package]
@@ -36,7 +36,7 @@ cadcraft-io = { path = "../../crates/io" }
                     "Android JNI worker dependency")
     bridge_manifest.write_text(manifest)
 
-    # Java stages the stripped ARM64 worker from APK assets before opening incoming files.
+    # Android installs the ARM64 worker in its read-only native library directory.
     java = reference / "templates/android/SafActivity.java"
     s = java.read_text()
     s = once(s, "    private static final String TAG = \"__TAG__\";\n",
@@ -46,31 +46,22 @@ cadcraft-io = { path = "../../crates/io" }
     anchor = "    protected void onCreate(Bundle savedInstanceState) {\n        super.onCreate(savedInstanceState);"
     replacement = """    protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        // CADCRAFT_DWG_WORKER: install the locally bundled converter in private storage.
+        // CADCRAFT_DWG_WORKER: configure the installed native executable.
         installCadDwgWorker();"""
     if anchor not in s:
         anchor = "    @Override\n    protected void onCreate(Bundle savedInstanceState) {\n        super.onCreate(savedInstanceState);"
         replacement = """    @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        // CADCRAFT_DWG_WORKER: install the locally bundled converter in private storage.
+        // CADCRAFT_DWG_WORKER: configure the installed native executable.
         installCadDwgWorker();"""
     s = once(s, anchor, replacement, "Activity startup")
     method = r'''
     private void installCadDwgWorker() {
-        File worker = new File(getFilesDir(), "cadcraft-dwg-worker");
+        File worker = new File(getApplicationInfo().nativeLibraryDir, "libcadcraft_dwg_worker.so");
         try {
-            if (!worker.isFile() || worker.length() == 0) {
-                try (InputStream in = getAssets().open("cadcraft-dwg-worker");
-                     FileOutputStream out = new FileOutputStream(worker, false)) {
-                    byte[] buffer = new byte[64 * 1024];
-                    int count;
-                    while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
-                    out.getFD().sync();
-                }
-            }
-            if (!worker.setExecutable(true, true) || !worker.canExecute()) {
-                throw new java.io.IOException("Android did not allow the bundled DWG worker to execute");
+            if (!worker.isFile() || !worker.canExecute()) {
+                throw new java.io.IOException("The installed DWG converter is unavailable");
             }
             cadSetDwgWorkerPath(worker.getAbsolutePath());
         } catch (Throwable error) {
@@ -221,7 +212,7 @@ cadcraft-io = { path = "../../crates/io" }
     java.write_text(s)
 
     # Configure the shared craft-dwg worker from the Activity JNI entry point.
-    bridge = Path(__file__).with_name("cadcraft_android_updater_bridge.rs")
+    bridge = source / "crates/cadcraft-android-updater-bridge/src/lib.rs"
     b = bridge.read_text()
     marker = "#[unsafe(no_mangle)]\npub extern \"system\" fn Java_com_artcraft_cadcraft_candidatev0210a6_CadCraftActivity_cadWheelButtonNative("
     jni = '''#[unsafe(no_mangle)]
@@ -244,7 +235,14 @@ pub extern "system" fn Java_com_artcraft_cadcraft_candidatev0210a6_CadCraftActiv
         raise SystemExit("DWG worker JNI insertion anchor changed")
     bridge.write_text(b.replace(marker, jni + marker, 1))
 
-    # Builder compiles the isolated worker for Android ARM64 and places it in the APK assets.
+    # Package the executable with the native libraries, extracted by Android at install.
+    # Android 10+ prohibits exec from writable app home directories.
+    generator = reference / "lib/android_project.py"
+    g = generator.read_text()
+    g = once(g, "useLegacyPackaging = false", "useLegacyPackaging = true\\n            keepDebugSymbols += ['**/libcadcraft_dwg_worker.so']", "extract native worker and preserve executable ELF")
+    compile(g, str(generator), "exec")
+    generator.write_text(g)
+    # Builder compiles the isolated worker after cargo-ndk has created jniLibs.
     shell = reference / "lib/build-common.sh"
     sh = shell.read_text()
     anchor = 'GRADLE_JDK="$(find_gradle_jdk || true)"'
@@ -254,9 +252,11 @@ cargo ndk -t arm64-v8a -P "$MIN_SDK" build --manifest-path "$ROOT/$SRC/Cargo.tom
   -p cadcraft-dwg-worker --release
 WORKER_BIN="$CARGO_TARGET_DIR/aarch64-linux-android/release/cadcraft-dwg-worker"
 [[ -s "$WORKER_BIN" ]] || fail "CADCraft ARM64 DWG worker was not built"
-ASSET_DIR="$ANDROID_DIR/android/app/src/main/assets"
-mkdir -p "$ASSET_DIR"
-install -m 700 "$WORKER_BIN" "$ASSET_DIR/cadcraft-dwg-worker"
+readelf -h "$WORKER_BIN" | grep -F 'AArch64'
+readelf -lW "$WORKER_BIN" | grep -F '/system/bin/linker64'
+NATIVE_DIR="$ANDROID_DIR/jniLibs/arm64-v8a"
+mkdir -p "$NATIVE_DIR"
+install -m 755 "$WORKER_BIN" "$NATIVE_DIR/libcadcraft_dwg_worker.so"
 
 '''
     shell.write_text(once(sh, anchor, block + anchor, "Android worker build step"))

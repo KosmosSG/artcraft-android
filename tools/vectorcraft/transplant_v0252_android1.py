@@ -5,6 +5,7 @@ from pathlib import Path
 from patch_v0252_android1_ime_lifecycle import patch as ime_lifecycle
 from patch_v0252_android1_pointer_repaint import patch as pointer_repaint
 from patch_v0253_eframe_apis import patch as eframe_apis
+from patch_v0253_android_dialogs import patch as android_dialogs
 import argparse
 import shutil
 import subprocess
@@ -981,6 +982,7 @@ def main(root, baseline):
     performance(root)
     native(root)
     bind_craft(root)
+    android_dialogs(root)
     back_to_background(root)
     stylus_wheel(root, baseline)
     device_regressions(root)

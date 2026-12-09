@@ -5,6 +5,7 @@ building the reviewed local canvas overlay. Never run on a production tree.
 """
 from pathlib import Path
 import argparse
+import fnmatch
 import json
 import re
 import subprocess
@@ -70,6 +71,29 @@ def bind(root: Path) -> None:
     old = p.read_text()
     doc = tomllib.loads(old)
     framework = tomllib.loads((craft / "Cargo.toml").read_text())
+    # Validate the complete pinned allowlist before changing any dependency.
+    # v0.25.3's umbrella "craft" crate is a workspace member, but it is
+    # no longer listed as its own workspace dependency.
+    workspace = framework["workspace"]
+    verified = {}
+    for name, relative in PATHS.items():
+        package_dir = (craft / relative).resolve()
+        if not package_dir.is_relative_to(craft.resolve()):
+            raise ValueError(f"framework package escapes checkout: {name}")
+        entry = workspace["dependencies"].get(name, {})
+        vendor = framework.get("patch", {}).get("crates-io", {}).get(name, {})
+        declared = any(isinstance(e, dict) and e.get("path") == relative for e in (entry, vendor))
+        member = (name == "craft" and relative == "crates/craft"
+                  and any(fnmatch.fnmatchcase(relative, pattern) for pattern in workspace.get("members", []))
+                  and not any(fnmatch.fnmatchcase(relative, pattern) for pattern in workspace.get("exclude", [])))
+        if not declared and not member:
+            raise ValueError(f"unexpected framework package path: {name}: {relative}")
+        package = tomllib.loads((package_dir / "Cargo.toml").read_text())["package"]
+        if package["name"] != name:
+            raise ValueError(f"package identity mismatch: {name}: {package['name']}")
+        verified[name] = {"path": relative, "identity": package["name"],
+                          "provenance": "declared-path" if declared else "workspace-member"}
+    print(f"PASS: {len(verified)}/{len(PATHS)} pinned framework package manifests and paths verified", flush=True)
     updates = []
     for section in (doc["workspace"]["dependencies"], doc["patch"]["crates-io"]):
         for name, spec in section.items():
@@ -78,13 +102,7 @@ def bind(root: Path) -> None:
             if name not in PATHS or spec.get("rev") != FRAMEWORK:
                 raise ValueError(f"unreviewed dependency: {name}: {spec}")
             relative = PATHS[name]
-            entry = framework["workspace"]["dependencies"].get(name, {})
-            vendor = framework.get("patch", {}).get("crates-io", {}).get(name, {})
-            if not any(isinstance(e, dict) and e.get("path") == relative for e in (entry, vendor)):
-                raise ValueError(f"unexpected framework package path: {name}")
-            package = tomllib.loads((craft / relative / "Cargo.toml").read_text())["package"]
-            if package["name"] != name:
-                raise ValueError(f"package identity mismatch: {name}")
+            assert verified[name]["path"] == relative
             candidates = [line for line in old.splitlines()
                           if line.startswith(name + " = {") and f'git = "{URL}", rev = "{FRAMEWORK}"' in line]
             if len(candidates) != 1:
@@ -93,8 +111,8 @@ def bind(root: Path) -> None:
             after = before.replace(f'git = "{URL}", rev = "{FRAMEWORK}"',
                                    f'path = "../craft-libs/{relative}"', 1)
             updates.append((name, before, after))
-    if {name for name, _, _ in updates} != set(PATHS):
-        raise ValueError("framework dependency set drift or already bound")
+    if len(updates) != len(PATHS) or {name for name, _, _ in updates} != set(PATHS):
+        raise ValueError("framework dependency set drift, duplicate entry or already bound")
     new = old
     for _, before, after in updates:
         new = new.replace(before, after, 1)
@@ -106,6 +124,10 @@ def bind(root: Path) -> None:
             if name in PATHS and isinstance(spec, dict) and "path" in spec:
                 assert spec["path"] == "../craft-libs/" + PATHS[name]
     p.write_text(new)
+    report = root.parent / "candidate-build-diagnostics" / "craft-binding-verification.json"
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text(json.dumps({"upstream": UPSTREAM, "framework": FRAMEWORK,
+                                  "count": len(verified), "packages": verified}, indent=2) + "\n")
     print(f"PASS: {len(updates)} pinned framework dependencies use local staged sources")
 
 

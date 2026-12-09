@@ -19,7 +19,8 @@ def main(android):
     crate::modal_drag::modal(ctx, host, instance).backdrop_color(backdrop).show(ctx, |ui| {''')
     once(d, '            "alert" => 440.0,', '            "dcSaveAs" => 360.0,\n            "alert" => 440.0,')
     once(d, '        ui.set_min_width(380.0_f32.min(width));', '''        ui.set_min_width(if d.id == "dcSaveAs" { width } else { 380.0_f32.min(width) });''')
-    once(d, '        let title_top = ui.cursor().top();', '''        let title_size = if d.id == "dcSaveAs" { 22.0 } else { 16.0 };
+    once(d, '        ui.set_max_width(width);\n        let title_top = ui.cursor().top();', '''        ui.set_max_width(width);
+        let title_size = if d.id == "dcSaveAs" { 22.0 } else { 16.0 };
         let title_top = ui.cursor().top();''')
     for line in ['                    crate::rtl::label(ui, egui::RichText::new(title).font(semibold(16.0)));',
                  '            crate::rtl::label(ui, egui::RichText::new(title).font(semibold(16.0)));']:

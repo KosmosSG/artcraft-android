@@ -32,3 +32,7 @@ Preserve the tested gesture-confirmed Back policy and all previous overlays. Sav
 ## Build 7: EffectCraft-inspired filename field
 
 Adds editable filename prefilled from current document path/title, full-width field above the existing FilmCraft-inspired format dropdown, live extension preview, and invalid-name feedback. The confirmed name is passed to the existing native SAF request; choosing IDML then switching to DesignCraft in the loss guard retains the requested basename and changes the extension. Cancel/commit acknowledgement and revision guard remain unchanged. Existing Build 6 desktop keyboard overlay retained, Build 5 gesture fix retained. Unit tests cover invalid/empty names, duplicate extensions, format switching and Unicode. VersionCode 16800026, distinct Build7 artifact. No production signing or publication; physical UI/keyboard testing remains required.
+
+## Build 8: source-staging correction
+
+Build 6 run 48207776053 failed before Rust compilation because two dialogs contain `let title_top = ui.cursor().top();`. Narrow the staging anchor to the unique preceding `ui.set_max_width(width);` in the general modal. The pinned upstream was inspected and both title text anchors were individually unique. Build 7's filename feature is unchanged. VersionCode 16800027. Build 5 remains the device-tested baseline. No permanent signing or publication.

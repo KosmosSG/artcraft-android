@@ -1,4 +1,4 @@
-name: "DesignCraft v0.22.0 Android.6 - Build 7: filename-first Save As and desktop keyboard"
+name: "DesignCraft v0.22.0 Android.6 - Build 8: filename-first Save As and desktop keyboard"
 # Engineering-only preflight; isolated package, no production signer or release.
 on:
   push:
@@ -259,7 +259,7 @@ jobs:
           ! grep -Fq 'Show / Hide Wheel' source/designcraft/crates/ui-egui/src/menus/bar.rs
           grep -Fq '✓ Stylus Wheel On' source/designcraft/crates/ui-egui/src/menus/bar.rs
           grep -Fq 'artcraftSelectSharedFonts' source/designcraft/crates/ui-egui/src/menus/ui_commands.rs
-      - name: Repackage isolated test APK with monotonic versionCode 16800026 (TEMP signed only)
+      - name: Repackage isolated test APK with monotonic versionCode 16800027 (TEMP signed only)
         run: |
           set -euo pipefail
           BUILDER="$RUNNER_TEMP/designcraft-builder"
@@ -283,7 +283,7 @@ jobs:
           BADGING="$("$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$APK")"
           grep -q "name='com.artcraft.designcraft.test'" <<<"$BADGING"
           grep -q "versionName='0.22.0-android.6'" <<<"$BADGING"
-          grep -q "versionCode='16800026'" <<<"$BADGING"
+          grep -q "versionCode='16800027'" <<<"$BADGING"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree "$APK" AndroidManifest.xml > "$RUNNER_TEMP/dc-manifest.txt"
           grep -Fq 'enableOnBackInvokedCallback' "$RUNNER_TEMP/dc-manifest.txt"
           grep -Fq 'application/x-designcraft' "$RUNNER_TEMP/dc-manifest.txt"
@@ -312,7 +312,7 @@ jobs:
           old=80877478
           new=apk.stat().st_size
           print(f'Published Android.3 APK: {old:,} bytes')
-          print(f'Android.6 Build 7 isolated APK: {new:,} bytes')
+          print(f'Android.6 Build 8 isolated APK: {new:,} bytes')
           print(f'Size reduction: {old-new:,} bytes ({(old-new)/old*100:.1f}%)')
           # APK size is best effort; report actual bytes without blocking.
           PY
@@ -335,7 +335,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: DesignCraft-v0.22.0-android.6-Build7-ARM64-TEST
+          name: DesignCraft-v0.22.0-android.6-Build8-ARM64-TEST
           path: |
             ${{ runner.temp }}/designcraft-builder/output/designcraft-0.22.0-android.6-debug.apk
             ${{ runner.temp }}/SHA256SUMS.txt

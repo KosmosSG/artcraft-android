@@ -201,3 +201,34 @@ unsaved = guarded_replace(unsaved_path.read_text(), "        let mut prompt = Pr
 footer_path.write_text(footer)
 unsaved_path.write_text(unsaved)
 print("PASS: PDFCraft Android D/C/S button hints, secondary styling, top-modal keyboard capture and Escape")
+
+
+# PDFCRAFT_ANDROID_PALETTE_EMPTY_LAYOUT: the upstream virtualized list's
+# zero-row placeholder can paint in a collapsed body, under Stack's footer.
+# Give the Android dialog a real measured non-selectable row instead. Keep
+# the native list (focus, key routing, selection, scroll) and result count.
+palette_path = src / "crates/ui-patterns/src/patterns/panels/palette.rs"
+palette = palette_path.read_text()
+palette = guarded_replace(palette,
+    "    let keys = layout(input.entries, &state.query, &folder, &texts, input.recent, suggested, input.fallback.is_some());",
+    '''    let keys = layout(input.entries, &state.query, &folder, &texts, input.recent, suggested, input.fallback.is_some());
+    #[cfg(target_os = "android")]
+    let mut keys = keys;''')
+palette = guarded_replace(palette,
+    "    let rows = row_data(input.ctx, input.entries, &texts, &keys, &heading, &fallback_text, env);",
+    '''    let rows = row_data(input.ctx, input.entries, &texts, &keys, &heading, &fallback_text, env);
+    #[cfg(target_os = "android")]
+    let mut rows = rows;
+    // PDFCRAFT_ANDROID_PALETTE_EMPTY_LAYOUT
+    #[cfg(target_os = "android")]
+    if input.fill && keys.is_empty() {
+        keys.push(Line::Heading);
+        rows.push(RowData {
+            label: env.resolve(&input.words.palette_empty).as_str().to_owned(),
+            path: None, chord: None, enabled: false, heading: true, separator: false,
+        });
+        // Reserve a full row plus breathing room before the shortcut footer.
+        ui.set_min_height(44.0);
+    }''')
+palette_path.write_text(palette)
+print("PASS: Android command palette empty result uses a measured non-selectable row")

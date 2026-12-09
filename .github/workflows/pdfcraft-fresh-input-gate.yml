@@ -101,7 +101,7 @@ jobs:
     env:
       PDFCRAFT_BASELINE_SHA: 0c6c55a14ed304c7465d953b5602539499c9b529
       PDFCRAFT_ANDROID_VERSION_NAME: 0.23.2-android.3
-      PDFCRAFT_ANDROID_TEST_PACKAGE: com.artcraft.pdfcraft.v0232a3test2
+      PDFCRAFT_ANDROID_TEST_PACKAGE: com.artcraft.pdfcraft.v0232a3test3
       PDFCRAFT_REF: v0.23.2
       PDFCRAFT_SHA: 1955e5635f37405e001a086eb00f06762d3296a7
       EXPECTED_EPHEMERAL_VERSION_CODE: '16783107'
@@ -245,7 +245,7 @@ jobs:
           test ! -e keys/artcraft-builder.jks
           test ! -e keys/.keystore-password
           test "$PDFCRAFT_ANDROID_TEST_PACKAGE" != "com.artcraft.pdfcraft"
-          test "$PDFCRAFT_ANDROID_TEST_PACKAGE" = "com.artcraft.pdfcraft.v0232a3test2"
+          test "$PDFCRAFT_ANDROID_TEST_PACKAGE" = "com.artcraft.pdfcraft.v0232a3test3"
           PDFCRAFT_CANDIDATE_VERSION_CODE="$EXPECTED_EPHEMERAL_VERSION_CODE" CARGO_PROFILE_RELEASE_STRIP=symbols CARGO_PROFILE_RELEASE_OPT_LEVEL=s bash build.sh -pdfcraft -appname=PDFCraft "-packagename=$PDFCRAFT_ANDROID_TEST_PACKAGE" -appicon=tools/approved-branding/assets/PDFCraft.png
           test -f output/pdfcraft-0.23.2.apk
 
@@ -319,7 +319,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v5
         with:
-          name: PDFCraft-0.23.2-android.3-ESC-REDO-EPHEMERAL-NOT-UPDATE
+          name: PDFCraft-0.23.2-android.3-PALETTE-LAYOUT-EPHEMERAL-NOT-UPDATE
           path: |
             output/pdfcraft-0.23.2.apk
             output/pdfcraft-badging.txt

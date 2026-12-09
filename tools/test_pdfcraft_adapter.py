@@ -29,6 +29,10 @@ assert 'arboard = { path = "vendor/arboard" }' in script, 'Android arboard path 
 clipboard_patch = (root / 'tools/pdfcraft/android_craft_platform_clipboard_patch.py').read_text()
 compile(clipboard_patch, '<craft-platform-clipboard-patch>', 'exec')
 assert 'PDFCRAFT_ANDROID_DCS' in clipboard_patch
+assert 'PDFCRAFT_ANDROID_PALETTE_EMPTY_LAYOUT' in clipboard_patch
+assert 'keys.push(Line::Heading)' in clipboard_patch
+assert 'enabled: false, heading: true, separator: false' in clipboard_patch
+assert 'ui.set_min_height(44.0)' in clipboard_patch
 assert 'button.android_dcs && chorded' in clipboard_patch
 assert 'Chord::plain(Key::Escape)' in clipboard_patch
 assert '9888a585552d872ec94734daf064f96a0a25c41e' in clipboard_patch, 'craft-platform patch is not pinned to PDFCraft v0.23.2 lockfile revision'

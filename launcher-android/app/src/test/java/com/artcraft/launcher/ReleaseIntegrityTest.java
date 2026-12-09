@@ -15,6 +15,11 @@ public final class ReleaseIntegrityTest {
         return new JSONObject().put("tag_name",tag).put("draft",false).put("prerelease",false)
             .put("assets",new JSONArray().put(apk).put(sums));
     }
+    @Test public void photocraftUsesVerifiedPermanentV2Pin() {
+        assertEquals("edda8ab30390e383e10450193b8ae5864312a6ff80e9d6c7f3437816524e6936",TrustedSigners.forPackage("com.artcraft.photocraft"));
+        assertNotEquals("45933a886c258e5be9f98ba68dc37e5ee2dd543a6efde008e407879bc9dc59ef",TrustedSigners.forPackage("com.artcraft.photocraft"));
+        assertNull(TrustedSigners.forPackage("com.artcraft.photocraft.candidate_v0243a7"));
+    }
     @Test public void detectsReplacedAssetAndConflictingChecksum() throws Exception {
         String a="a".repeat(64),b="b".repeat(64);
         CatalogClient.Release original=CatalogClient.parseRelease(app(),item(a));

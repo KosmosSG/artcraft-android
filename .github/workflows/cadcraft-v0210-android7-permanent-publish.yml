@@ -1,0 +1,381 @@
+name: CADCraft v0.21.0-android.7 permanent signed release (owner tested)
+on:
+  push:
+    branches:
+      - release/cadcraft-v0210-android7-stable-20261209
+    paths:
+      - '.github/workflows/cadcraft-v0210-android7-permanent-publish.yml'
+permissions:
+  contents: read
+concurrency:
+  group: cadcraft-v0210-android7-permanent-publish
+  cancel-in-progress: false
+jobs:
+  build-and-sign:
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref_name == 'release/cadcraft-v0210-android7-stable-20261209'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 125
+    env:
+      ANDROID_NDK_HOME: /usr/local/lib/android/sdk/ndk/27.2.12479018
+      ANDROID_NDK_ROOT: /usr/local/lib/android/sdk/ndk/27.2.12479018
+      ARTCRAFT_TARGET_SDK: '35'
+      CARGO_PROFILE_RELEASE_STRIP: 'debuginfo'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Confirm exact owner-tested source
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(git rev-parse HEAD^)" = "586d391aa6e1fcffd3a357a92d8b96299fc6776f"
+          test "$(git diff --name-only HEAD^ HEAD)" = ".github/workflows/cadcraft-v0210-android7-permanent-publish.yml"
+          echo "Owner tested Build #11 run 48239138007 and authorized permanent signing and release."
+
+      - name: Checkout read-only pinned MostafaXS1 Android builder
+        uses: actions/checkout@v4
+        with:
+          repository: MostafaXS1/artcraft-android
+          ref: 52308fbcb26d8d8625f35fc1f048813f8e1e12a8
+          path: reference
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Prepare Android SDK, NDK and icon tools
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          test -n "$SDKMANAGER"
+          if [[ ! -f "$SDK_ROOT/platforms/android-35/android.jar" ||
+                ! -d "$SDK_ROOT/build-tools/35.0.0" ||
+                ! -d "$SDK_ROOT/ndk/27.2.12479018" ]]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null || true
+            "$SDKMANAGER" --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+          fi
+          echo "$SDK_ROOT/build-tools/35.0.0" >> "$GITHUB_PATH"
+          python3 -m pip install --user --disable-pip-version-check "Pillow>=10,<13"
+
+      - name: Stage pinned official upstream and published Android overlay
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          git clone --depth 1 --branch v0.21.0 https://github.com/storytold/cadcraft.git reference/source/cadcraft
+          test "$(git -C reference/source/cadcraft rev-parse HEAD)" = "8c0f7658a3cadea9c9b303bd1cc80b5108328bc6"
+          # Promote the exact tested overlay to the established production identity.
+          python3 - <<'PY'
+          from pathlib import Path
+          def exact(path, old, new, count):
+              p = Path(path)
+              s = p.read_text()
+              assert s.count(old) == count, (path, old, s.count(old))
+              p.write_text(s.replace(old, new))
+          exact("tools/cadcraft_android_patch.py", "com.artcraft.cadcraft.candidatev0210a1", "com.artcraft.cadcraft", 1)
+          exact("tools/cadcraft_android_patch.py", "0.21.0-android.1", "0.21.0-android.7", 2)
+          exact("tools/cadcraft_android_updater_bridge.rs", "Java_com_artcraft_cadcraft_candidatev0210a1_CadCraftActivity_", "Java_com_artcraft_cadcraft_CadCraftActivity_", 2)
+          exact("tools/cadcraft_android5_dwg.py", "Java_com_artcraft_cadcraft_candidatev0210a8_CadCraftActivity_", "Java_com_artcraft_cadcraft_CadCraftActivity_", 2)
+          exact("reference/lib/android_project.py", "    code = version_code(version)\n",
+                "    code = version_code(version)\n"
+                "    if app == 'cadcraft' and android_meta['package'] == 'com.artcraft.cadcraft':\n"
+                "        assert version == '0.21.0-android.7'\n"
+                "        code += 7\n", 1)
+          PY
+          python3 -m py_compile tools/cadcraft_android_patch.py tools/cadcraft_icon_fix.py
+          python3 tools/cadcraft_android_patch.py --source reference/source/cadcraft --reference reference
+          python3 -m py_compile tools/cadcraft_android4_files.py
+          python3 tools/cadcraft_android4_files.py --reference reference
+          python3 -m py_compile tools/cadcraft_android5_dwg.py
+          python3 tools/cadcraft_android5_dwg.py --source reference/source/cadcraft --reference reference
+          grep -Fq CADCRAFT_FORMAT_SELECTOR reference/templates/android/SafActivity.java
+          grep -Fq 'cadDwgWorkerPath' reference/templates/android/SafActivity.java
+          grep -Fq 'OnBackAnimationCallback' reference/templates/android/SafActivity.java
+          grep -Fq 'controller.show(WindowInsets.Type.navigationBars())' reference/templates/android/SafActivity.java
+          grep -Fq 'BackEvent.EDGE_LEFT' reference/templates/android/SafActivity.java
+          grep -Fq 'BackEvent.EDGE_RIGHT' reference/templates/android/SafActivity.java
+          grep -Fq 'onBackCancelled() { edgeStarted = false; }' reference/templates/android/SafActivity.java
+          grep -Fq 'CADCraft: keyboard back mapped to Escape only' reference/lib/build-common.sh
+          ! grep -Fq '0x0000_0100 | 0x0000_0002 | 0x0000_0004' reference/lib/build-common.sh
+          grep -Fq 'cad_configure_dwg_worker(&android_app)' reference/lib/build-common.sh
+          grep -Fq 'Refusing to save non-DWG content' reference/templates/android/SafActivity.java
+          grep -Fq 'Choose location' reference/templates/android/SafActivity.java
+          grep -Fq CADCRAFT_ESCAPE_HANDLED reference/vendor/android-activity/src/native_activity/mod.rs
+          grep -Fq 'image/vnd.dwg' reference/lib/file_associations.py
+          grep -Fq 'CADCRAFT_SHELL_UPDATER_V2' reference/lib/build-common.sh
+          grep -Fq 'cadcraft-dwg-worker' reference/lib/build-common.sh
+          grep -Fq 'cadCheckUpdates' reference/templates/android/SafActivity.java
+          grep -Fq 'Checking for CADCraft updates' reference/templates/android/UpdateCheck.java
+          grep -Fq 'moveTaskToBack(true)' reference/templates/android/SafActivity.java
+          grep -Fq 'registerOnBackInvokedCallback' reference/templates/android/SafActivity.java
+          grep -Fq 'enableOnBackInvokedCallback' reference/lib/android_project.py
+          grep -Fq 'APP_VERSION="0.21.0-android.7"' reference/lib/build-common.sh
+          grep -Fq 'Java_com_artcraft_cadcraft_CadCraftActivity_cadWheelButtonNative' reference/source/cadcraft/crates/cadcraft-android-updater-bridge/src/lib.rs
+          grep -Fq 'Java_com_artcraft_cadcraft_CadCraftActivity_cadStylusHoverNative' reference/source/cadcraft/crates/cadcraft-android-updater-bridge/src/lib.rs
+          grep -Fq 'cad_stylus_metadata_authorize' reference/vendor/android-activity/src/lib.rs
+          grep -Fq 'Pair Stylus Button' reference/source/cadcraft/crates/ui-egui/src/cadcraft_android_wheel.rs
+          grep -Fq 'crate::framework::escape_pressed(ui.ctx())' reference/source/cadcraft/crates/ui-egui/src/closing.rs
+          ! grep -Fq 'Pen Input Status (TEST)' reference/source/cadcraft/crates/ui-egui/src/cadcraft_android_wheel.rs
+          ! grep -Fq 'Open Wheel Manually (TEST)' reference/source/cadcraft/crates/ui-egui/src/cadcraft_android_wheel.rs
+          test -s reference/assets/cadcraft/cc-icon-1024.png
+
+          # CADCraft v0.21.0 pins an egui PlatformOutput with reset retirement.
+          # Keep the published Android input bridge; no synthetic reset completion.
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("reference/vendor/egui-winit/src/lib.rs")
+          src = path.read_text()
+          old = (
+              '            request_discard_reasons: _, // `egui::Context::run` handles this\n'
+              '        } = platform_output;'
+          )
+          new = (
+              '            request_discard_reasons: _, // `egui::Context::run` handles this\n'
+              '            retired_ime_resets,\n'
+              '        } = platform_output;\n'
+              '\n'
+              '        // CADCRAFT_V0210_IME_RETIREMENT: report requests dropped by egui.\n'
+              '        self.egui_input.events.extend(retired_ime_resets.into_iter().map(|request_id| {\n'
+              '            egui::Event::ImeResetRetired { request_id }\n'
+              '        }));\n'
+              '        // The pinned Android backend cannot acknowledge request-bound native\n'
+              '        // resets. Retire rather than fake completion or flash the keyboard.\n'
+              '        #[cfg(target_os = "android")]\n'
+              '        if let Some(request_id) = ime.as_ref().and_then(|output| output.reset_request) {\n'
+              '            self.egui_input.events.push(egui::Event::ImeResetRetired { request_id });\n'
+              '        }'
+          )
+          assert src.count(old) == 1, "Pinned egui-winit PlatformOutput anchor changed"
+          path.write_text(src.replace(old, new, 1))
+          PY
+          grep -Fq 'CADCRAFT_V0210_IME_RETIREMENT' reference/vendor/egui-winit/src/lib.rs
+
+      - name: Validate upstream DWG worker round-trip on runner (host backend)
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cargo test --manifest-path reference/source/cadcraft/Cargo.toml -p cadcraft-cli --test dwg_worker -- --nocapture
+
+      - name: Compile optimized ARM64 production package with temporary signer
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test ! -e reference/keys/artcraft-builder.jks
+          bash reference/build.sh -cadcraft -tag=v0.21.0 --noupdate \
+            -appname=CADCraft -packagename=com.artcraft.cadcraft \
+            -appicon="$GITHUB_WORKSPACE/reference/assets/cadcraft/cc-icon-1024.png"
+          mkdir -p dist
+          src="$(find reference/output -maxdepth 1 -name 'cadcraft-*.apk' -type f -print -quit)"
+          test -s "$src"
+          cp "$src" dist/CADCraft-v0.21.0-android.7-arm64-v8a.apk
+
+      - name: Verify production package, version, ABI, JNI and temporary signature
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          apk="dist/CADCraft-v0.21.0-android.7-arm64-v8a.apk"
+          unzip -t "$apk" | tail -1
+          aapt dump badging "$apk" | tee dist/apk-badging.txt
+          grep -Fq "package: name='com.artcraft.cadcraft'" dist/apk-badging.txt
+          grep -Fq "versionCode='16782599' versionName='0.21.0-android.7'" dist/apk-badging.txt
+          grep -Fxq "native-code: 'arm64-v8a'" dist/apk-badging.txt
+          apksigner verify --verbose --print-certs "$apk" | tee dist/apk-signing.txt
+          grep -Fq 'Verified using v2 scheme (APK Signature Scheme v2): true' dist/apk-signing.txt
+          mkdir -p "$RUNNER_TEMP/cadcraft-native"
+          unzip -p "$apk" lib/arm64-v8a/libcadcraft_android.so > "$RUNNER_TEMP/cadcraft-native/libcadcraft_android.so"
+          readelf -Ws "$RUNNER_TEMP/cadcraft-native/libcadcraft_android.so" > "$RUNNER_TEMP/cadcraft-native/symbols"
+          grep -F 'Java_com_artcraft_cadcraft_CadCraftActivity_cadWheelButtonNative' "$RUNNER_TEMP/cadcraft-native/symbols"
+          grep -F 'Java_com_artcraft_cadcraft_CadCraftActivity_cadStylusHoverNative' "$RUNNER_TEMP/cadcraft-native/symbols"
+          grep -F 'Java_com_artcraft_cadcraft_CadCraftActivity_cadSetDwgWorkerPath' "$RUNNER_TEMP/cadcraft-native/symbols"
+          : > "$RUNNER_TEMP/cadcraft-native/dex-strings"
+          while read -r dex; do
+            unzip -p "$apk" "$dex" > "$RUNNER_TEMP/cadcraft-native/current.dex"
+            strings "$RUNNER_TEMP/cadcraft-native/current.dex" >> "$RUNNER_TEMP/cadcraft-native/dex-strings"
+          done < <(unzip -Z1 "$apk" | grep -E '^classes[0-9]*[.]dex$')
+          for symbol in CADCRAFT_EDGE_BACK_CONFIRMED cadDwgWorkerPath cadSetDwgWorkerPath libcadcraft_dwg_worker.so cadWheelButtonNative cadStylusHoverNative cadStylusIntercept cadMoveTaskToBackground moveTaskToBack registerOnBackInvokedCallback cadCheckUpdates "Checking for CADCraft updates"; do
+            if ! grep -Fq "$symbol" "$RUNNER_TEMP/cadcraft-native/dex-strings"; then
+              echo "Missing expected Android DEX marker: $symbol"
+              exit 1
+            fi
+          done
+          echo "All required native DEX markers verified."
+          aapt dump xmltree "$apk" AndroidManifest.xml > dist/manifest.txt
+          echo "Checking packaged local DWG native executable..."
+          unzip -p "$apk" lib/arm64-v8a/libcadcraft_dwg_worker.so > "$RUNNER_TEMP/cadcraft-native/dwg-worker"
+          test -s "$RUNNER_TEMP/cadcraft-native/dwg-worker"
+          readelf -h "$RUNNER_TEMP/cadcraft-native/dwg-worker" | tee dist/dwg-worker-elf.txt
+          grep -Fq AArch64 dist/dwg-worker-elf.txt
+          readelf -lW "$RUNNER_TEMP/cadcraft-native/dwg-worker" | tee -a dist/dwg-worker-elf.txt
+          grep -Fq '/system/bin/linker64' dist/dwg-worker-elf.txt
+          grep -E 'extractNativeLibs.*(0xffffffff|true)' dist/manifest.txt
+          echo "Checking DWG File Manager MIME association..."
+          grep -Fq 'image/vnd.dwg' dist/manifest.txt
+          echo "Checking DXF File Manager MIME association..."
+          grep -Fq 'image/vnd.dxf' dist/manifest.txt
+          echo "Checking Android VIEW file opening route..."
+          grep -Fq 'android.intent.action.VIEW' dist/manifest.txt
+          (cd dist && sha256sum CADCraft-v0.21.0-android.7-arm64-v8a.apk > SHA256SUMS.txt)
+
+      - name: Record lightweight Golden Rules evidence (review only)
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          apk="dist/CADCraft-v0.21.0-android.7-arm64-v8a.apk"
+          {
+            echo "APK size: $(stat -c %s "$apk") bytes; best effort"
+            echo "Code review: scoped source anchors and compile; best effort; no independent full review"
+            echo "Host DWG round-trip: passed"
+            echo "ARM64 build: passed"
+            echo "APK integrity, package and version: passed"
+            echo "Disposable signature: passed"
+            echo "JNI and native worker ELF packaging: passed"
+            echo "Manifest file associations: passed"
+            echo "Owner tested isolated Build #11 and authorized release; production package not device tested"
+            echo "Production signing and publication: pending verification"
+          } > dist/golden-review.txt
+
+      - name: Sign with backed-up permanent CADCraft certificate and verify
+        shell: bash
+        env:
+          CADCRAFT_KEYSTORE_BASE64: ${{ secrets.CADCRAFT_KEYSTORE_BASE64 }}
+          CADCRAFT_KEYSTORE_PASSWORD: ${{ secrets.CADCRAFT_KEYSTORE_PASSWORD }}
+          CADCRAFT_KEY_ALIAS: ${{ secrets.CADCRAFT_KEY_ALIAS }}
+          CADCRAFT_KEY_PASSWORD: ${{ secrets.CADCRAFT_KEY_PASSWORD }}
+          CADCRAFT_CERT_SHA256: ${{ secrets.CADCRAFT_CERT_SHA256 }}
+          CADCRAFT_BACKUP_VERIFIED: ${{ secrets.CADCRAFT_BACKUP_VERIFIED }}
+        run: |
+          set -Eeuo pipefail
+          for name in CADCRAFT_KEYSTORE_BASE64 CADCRAFT_KEYSTORE_PASSWORD CADCRAFT_KEY_ALIAS CADCRAFT_KEY_PASSWORD CADCRAFT_CERT_SHA256; do
+            [[ -n "${!name}" ]] || { echo "::error::Missing CADCraft signing configuration: $name"; exit 1; }
+          done
+          [[ "$CADCRAFT_BACKUP_VERIFIED" == YES ]]
+          [[ "$CADCRAFT_CERT_SHA256" =~ ^[0-9a-fA-F]{64}$ ]]
+          umask 077
+          keydir="$(mktemp -d)"
+          trap 'rm -rf "$keydir"' EXIT
+          printf '%s' "$CADCRAFT_KEYSTORE_BASE64" | base64 --decode > "$keydir/cadcraft.jks"
+          keytool -list -v -keystore "$keydir/cadcraft.jks" -storepass:env CADCRAFT_KEYSTORE_PASSWORD -alias "$CADCRAFT_KEY_ALIAS" > "$keydir/cert.txt"
+          cert="$(sed -n 's/^[[:space:]]*SHA256: //p' "$keydir/cert.txt" | head -1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          [[ "$cert" == "${CADCRAFT_CERT_SHA256,,}" ]]
+          apk="dist/CADCraft-v0.21.0-android.7-arm64-v8a.apk"
+          mkdir -p release
+          apksigner sign --ks "$keydir/cadcraft.jks" --ks-key-alias "$CADCRAFT_KEY_ALIAS" \
+            --ks-pass env:CADCRAFT_KEYSTORE_PASSWORD --key-pass env:CADCRAFT_KEY_PASSWORD \
+            --min-sdk-version 24 --v1-signing-enabled false --v2-signing-enabled true \
+            --v3-signing-enabled true --v4-signing-enabled false --out "release/$(basename "$apk")" "$apk"
+          signed="release/$(basename "$apk")"
+          # Android 9+ normally selects v3, so check the v2 block independently.
+          # These verifier SDK overrides do not change the manifest minSdk.
+          apksigner verify --verbose --print-certs --min-sdk-version 24 --max-sdk-version 27 "$signed" | tee release/apk-signing-v2.txt
+          apksigner verify --verbose --print-certs --min-sdk-version 28 "$signed" | tee release/apk-signing-v3.txt
+          apksigner verify --verbose --print-certs "$signed" | tee release/apk-signing.txt
+          grep -Fq 'Verified using v2 scheme (APK Signature Scheme v2): true' release/apk-signing-v2.txt
+          grep -Fq 'Verified using v3 scheme (APK Signature Scheme v3): true' release/apk-signing-v3.txt
+          for report in release/apk-signing{,-v2,-v3}.txt; do
+            actual="$(sed -n 's/.*Signer #1 certificate SHA-256 digest: //p' "$report" | head -1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+            [[ -n "$actual" && "$actual" == "${CADCRAFT_CERT_SHA256,,}" ]]
+            [[ "$(grep -Ec '^Signer #[0-9]+ certificate SHA-256 digest:' "$report")" == 1 ]]
+          done
+          zipalign -c -v 4 "$signed" > release/zipalign.txt
+          unzip -t "$signed" | tail -1
+          aapt dump badging "$signed" | tee release/apk-badging.txt
+          grep -Fq "package: name='com.artcraft.cadcraft' versionCode='16782599' versionName='0.21.0-android.7'" release/apk-badging.txt
+          grep -Fxq "native-code: 'arm64-v8a'" release/apk-badging.txt
+          echo "APK size (best effort): $(stat -c%s "$signed") bytes"
+          # Signing must not alter native executable or DEX content.
+          python3 - <<'PY'
+          import hashlib
+          from zipfile import ZipFile, ZIP_DEFLATED
+          name = "CADCraft-v0.21.0-android.7-arm64-v8a.apk"
+          with ZipFile("dist/" + name) as before, ZipFile("release/" + name) as after:
+              def payload(z):
+                  return {i.filename: hashlib.sha256(z.read(i)).hexdigest()
+                          for i in z.infolist() if not i.filename.startswith("META-INF/") and not i.is_dir()}
+              assert payload(before) == payload(after), "Signing changed APK payload"
+              assert after.getinfo("lib/arm64-v8a/libcadcraft_android.so").compress_type == ZIP_DEFLATED
+          PY
+          cp dist/golden-review.txt release/golden-review.txt
+          (cd release && sha256sum CADCraft-v0.21.0-android.7-arm64-v8a.apk > SHA256SUMS.txt)
+          rm -f "$apk"
+          echo "Verified signed APK bytes: $(stat -c%s "$signed")" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Retain verified signed APK and checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: CADCraft-v0.21.0-android.7-PERMANENT-SIGNED-ARM64
+          path: release/
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    needs: build-and-sign
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: CADCraft-v0.21.0-android.7-PERMANENT-SIGNED-ARM64
+          path: release
+      - name: Verify retained APK and publish CADCraft only
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: KosmosSG/artcraft-android
+          CADCRAFT_CERT_SHA256: ${{ secrets.CADCRAFT_CERT_SHA256 }}
+        run: |
+          set -Eeuo pipefail
+          test "$GITHUB_REPOSITORY" = KosmosSG/artcraft-android
+          test "$GITHUB_REF_NAME" = "release/cadcraft-v0210-android7-stable-20261209"
+          tag=cadcraft-v0.21.0-android.7
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "::error::Release already exists; refusing overwrite"; exit 1
+          fi
+          (cd release && sha256sum -c SHA256SUMS.txt)
+          apk="release/CADCraft-v0.21.0-android.7-arm64-v8a.apk"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          if [[ ! -x "$tools/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"
+          fi
+          "$tools/apksigner" verify --verbose --print-certs --min-sdk-version 24 --max-sdk-version 27 "$apk" > release/publish-verification-v2.txt
+          "$tools/apksigner" verify --verbose --print-certs --min-sdk-version 28 "$apk" > release/publish-verification-v3.txt
+          "$tools/apksigner" verify --verbose --print-certs "$apk" > release/publish-verification.txt
+          grep -Fq 'Verified using v2 scheme (APK Signature Scheme v2): true' release/publish-verification-v2.txt
+          grep -Fq 'Verified using v3 scheme (APK Signature Scheme v3): true' release/publish-verification-v3.txt
+          for report in release/publish-verification{,-v2,-v3}.txt; do
+            actual="$(sed -n 's/.*Signer #1 certificate SHA-256 digest: //p' "$report" | head -1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+            [[ -n "$actual" && "$actual" == "${CADCRAFT_CERT_SHA256,,}" ]]
+            [[ "$(grep -Ec '^Signer #[0-9]+ certificate SHA-256 digest:' "$report")" == 1 ]]
+          done
+          "$tools/aapt" dump badging "$apk" > release/publish-badging.txt
+          grep -Fq "package: name='com.artcraft.cadcraft' versionCode='16782599' versionName='0.21.0-android.7'" release/publish-badging.txt
+          grep -Fxq "native-code: 'arm64-v8a'" release/publish-badging.txt
+          bytes="$(stat -c%s "$apk")"
+          echo "APK size (best effort): $bytes bytes"
+          cat > release/RELEASE-NOTES.md <<'NOTES'
+          # CADCraft v0.21.0-android.7 — Stable ARM64
+          - Official Storytold CADCraft v0.21.0, pinned upstream commit 8c0f7658a3cadea9c9b303bd1cc80b5108328bc6.
+          - Owner tested isolated Android.7 Build #11 (run 48239138007) and authorized permanent signing and publication.
+          - Left and right system edge swipes minimize the app; physical Escape remains isolated from system Back.
+          - Compact Save As dialog with editable filename, DWG/DXF dropdown and native Android file picker.
+          - Offline native ARM64 DWG worker, native-thread initialization and DWG file-header validation before storage commit.
+          - Retains approved branding, stylus controls, file associations, updater and existing Android features.
+          - Production package com.artcraft.cadcraft, versionCode 16782599; permanent certificate verified under APK signature schemes v2 and v3.
+          - APK size and code review best effort; lightweight build evidence retained. Production package build-verified; device testing was on isolated candidate.
+          NOTES
+          printf '\nAPK size: %s bytes (previous stable: 55394392 bytes; best-effort optimization).\n' "$bytes" >> release/RELEASE-NOTES.md
+          gh release create "$tag" --target "$GITHUB_SHA" --title "CADCraft v0.21.0-android.7 — Stable ARM64" \
+            --latest=false --notes-file release/RELEASE-NOTES.md "$apk" release/SHA256SUMS.txt
+          gh release view "$tag" --json url,tagName,assets,isDraft,isPrerelease

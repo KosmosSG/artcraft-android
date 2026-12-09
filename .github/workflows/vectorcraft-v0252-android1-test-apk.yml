@@ -97,7 +97,17 @@ jobs:
           grep -Fq 'final int accentText = Color.rgb(45, 0, 0);' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
           grep -Fq 'vcAllowSystemEdgeBack();' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
           grep -Fq 'vcSaveButton("Choose location", accent, accent, accentText)' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
-          grep -Fq 'nameInput.getText().toString().trim()' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
+          VC_ACTIVITY=builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
+          # Both the live preview and the committed SAF filename must use the same validated helper.
+          test "$(grep -Fc 'vcSaveFilename(nameInput.getText().toString(), extensions, selected[0])' "$VC_ACTIVITY")" -eq 2
+          grep -Fq 'private static String vcSaveFilename(String raw, String[] extensions, int selected)' "$VC_ACTIVITY"
+          grep -Fq '"File to save: " + name' "$VC_ACTIVITY"
+          grep -Fq 'nameInput.addTextChangedListener(new android.text.TextWatcher()' "$VC_ACTIVITY"
+          grep -Fq 'vcRequestSave(id, name, mimeFor(name));' "$VC_ACTIVITY"
+          grep -Fq 'VECTORCRAFT_EDGE_BACK_CONFIRMED' "$VC_ACTIVITY"
+          grep -Fq 'VECTORCRAFT_ESCAPE_HANDLED' builder/vendor/android-activity/src/native_activity/mod.rs
+          grep -Fq 'queue.finish_event(ndk_event, vc_escape || handled == InputStatus::Handled);' builder/vendor/android-activity/src/native_activity/mod.rs
+          echo "PASS: shared live filename helper, SAF dispatch and Escape/edge guards present"
           # Fail cheaply if the actual candidate sources lack the device fixes.
           grep -Fq 'controller.show(WindowInsets.Type.navigationBars());' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
           grep -Fq 'vc_menu_touch(ctx, raw);' builder/adapters/vectorcraft/src/lib.rs
@@ -425,7 +435,17 @@ jobs:
           grep -Fq 'final int accentText = Color.rgb(45, 0, 0);' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
           grep -Fq 'vcAllowSystemEdgeBack();' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
           grep -Fq 'vcSaveButton("Choose location", accent, accent, accentText)' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
-          grep -Fq 'nameInput.getText().toString().trim()' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
+          VC_ACTIVITY=builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
+          # Both the live preview and the committed SAF filename must use the same validated helper.
+          test "$(grep -Fc 'vcSaveFilename(nameInput.getText().toString(), extensions, selected[0])' "$VC_ACTIVITY")" -eq 2
+          grep -Fq 'private static String vcSaveFilename(String raw, String[] extensions, int selected)' "$VC_ACTIVITY"
+          grep -Fq '"File to save: " + name' "$VC_ACTIVITY"
+          grep -Fq 'nameInput.addTextChangedListener(new android.text.TextWatcher()' "$VC_ACTIVITY"
+          grep -Fq 'vcRequestSave(id, name, mimeFor(name));' "$VC_ACTIVITY"
+          grep -Fq 'VECTORCRAFT_EDGE_BACK_CONFIRMED' "$VC_ACTIVITY"
+          grep -Fq 'VECTORCRAFT_ESCAPE_HANDLED' builder/vendor/android-activity/src/native_activity/mod.rs
+          grep -Fq 'queue.finish_event(ndk_event, vc_escape || handled == InputStatus::Handled);' builder/vendor/android-activity/src/native_activity/mod.rs
+          echo "PASS: shared live filename helper, SAF dispatch and Escape/edge guards present"
           # Fail cheaply if the actual candidate sources lack the device fixes.
           grep -Fq 'controller.show(WindowInsets.Type.navigationBars());' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
           grep -Fq 'vc_menu_touch(ctx, raw);' builder/adapters/vectorcraft/src/lib.rs
@@ -817,7 +837,17 @@ jobs:
           grep -Fq 'final int accentText = Color.rgb(45, 0, 0);' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
           grep -Fq 'vcAllowSystemEdgeBack();' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
           grep -Fq 'vcSaveButton("Choose location", accent, accent, accentText)' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
-          grep -Fq 'nameInput.getText().toString().trim()' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
+          VC_ACTIVITY=builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
+          # Both the live preview and the committed SAF filename must use the same validated helper.
+          test "$(grep -Fc 'vcSaveFilename(nameInput.getText().toString(), extensions, selected[0])' "$VC_ACTIVITY")" -eq 2
+          grep -Fq 'private static String vcSaveFilename(String raw, String[] extensions, int selected)' "$VC_ACTIVITY"
+          grep -Fq '"File to save: " + name' "$VC_ACTIVITY"
+          grep -Fq 'nameInput.addTextChangedListener(new android.text.TextWatcher()' "$VC_ACTIVITY"
+          grep -Fq 'vcRequestSave(id, name, mimeFor(name));' "$VC_ACTIVITY"
+          grep -Fq 'VECTORCRAFT_EDGE_BACK_CONFIRMED' "$VC_ACTIVITY"
+          grep -Fq 'VECTORCRAFT_ESCAPE_HANDLED' builder/vendor/android-activity/src/native_activity/mod.rs
+          grep -Fq 'queue.finish_event(ndk_event, vc_escape || handled == InputStatus::Handled);' builder/vendor/android-activity/src/native_activity/mod.rs
+          echo "PASS: shared live filename helper, SAF dispatch and Escape/edge guards present"
           # Fail cheaply if the actual candidate sources lack the device fixes.
           grep -Fq 'controller.show(WindowInsets.Type.navigationBars());' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
           grep -Fq 'vc_menu_touch(ctx, raw);' builder/adapters/vectorcraft/src/lib.rs

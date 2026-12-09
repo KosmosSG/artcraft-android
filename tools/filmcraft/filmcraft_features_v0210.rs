@@ -335,7 +335,7 @@ impl FilmcraftFeatures {
                 let source = option_env!("GITHUB_SHA").unwrap_or("unknown");
                 let source = &source[..source.len().min(12)];
                 self.update_status = format!(
-                    "FilmCraft Android 0.21.1-android.7-test | source {source}"
+                    "FilmCraft Android 0.21.1-android.8-test | source {source}"
                 );
             },
             _ => return String::new(),
@@ -380,7 +380,7 @@ impl FilmcraftFeatures {
                 } else {
                     egui::Color32::from_rgb(225, 227, 231)
                 };
-                let icon_fill = egui::Color32::from_rgb(30, 102, 205);
+                let icon_fill = egui::Color32::from_rgb(0, 0, 112);
                 let foreground = if dark {
                     egui::Color32::from_rgb(238, 238, 238)
                 } else {

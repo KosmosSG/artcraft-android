@@ -66,11 +66,38 @@ def patch_keys(source):
 ''' + old
     return once(source, old, new)
 
+def patch_brand_tokens(source):
+    # Use the already approved Fc navy/lavender palette, leave neutral surfaces and status colors alone.
+    colors = {
+        "accent": ("0x2f, 0x6b, 0xdf", "0x00, 0x00, 0x70"),
+        "accent_hover": ("0x3f, 0x7c, 0xe8", "0x25, 0x25, 0x8f"),
+        "focus": ("0x57, 0x94, 0xec", "0x9a, 0x9a, 0xdb"),
+        "hot_text": ("0x40, 0x96, 0xf3", "0x9a, 0x9a, 0xdb"),
+        "timecode": ("0x40, 0x96, 0xf3", "0x9a, 0x9a, 0xdb"),
+        "playhead": ("0x58, 0x95, 0xec", "0x9a, 0x9a, 0xdb"),
+        "track_target": ("0x26, 0x5b, 0xc1", "0x24, 0x24, 0x85"),
+    }
+    for token, (old, new) in colors.items():
+        source = once(source, f"{token}: Color32::from_rgb({old}),",
+            f'{token}: if cfg!(target_os = "android") {{ Color32::from_rgb({new}) }} else {{ Color32::from_rgb({old}) }},')
+    # Lavender focus/time values need a darker tone on the light theme.
+    source = once(source, "                row_selected: Color32::from_rgb(170, 200, 240),",
+        """                row_selected: if cfg!(target_os = "android") { Color32::from_rgb(210, 210, 242) } else { Color32::from_rgb(170, 200, 240) },
+                focus: if cfg!(target_os = "android") { Color32::from_rgb(0x36, 0x36, 0x91) } else { dark.focus },
+                hot_text: if cfg!(target_os = "android") { Color32::from_rgb(0x36, 0x36, 0x91) } else { dark.hot_text },
+                timecode: if cfg!(target_os = "android") { Color32::from_rgb(0x36, 0x36, 0x91) } else { dark.timecode },
+                playhead: if cfg!(target_os = "android") { Color32::from_rgb(0x36, 0x36, 0x91) } else { dark.playhead },""")
+    # Old default-blue highlight preference should not silently overwrite the new brand defaults.
+    source = once(source, "        if let Some([r, g, b]) = highlight {",
+        """        let highlight = if cfg!(target_os = "android") && highlight == Some([0x2f, 0x6b, 0xdf]) { None } else { highlight };
+        if let Some([r, g, b]) = highlight {""")
+    return source
+
 def stage(root):
     if root.name != "filmcraft" or "filmcraft-builder" not in root.resolve().parts:
         raise ValueError("Only disposable FilmCraft source may be patched")
     base = root / "crates/ui-egui/src"
-    jobs = [(base/"app/ime.rs", patch_ime), (base/"framework.rs", patch_framework), (base/"app/keys.rs", patch_keys)]
+    jobs = [(base/"app/ime.rs", patch_ime), (base/"framework.rs", patch_framework), (base/"app/keys.rs", patch_keys), (base/"theme.rs", patch_brand_tokens)]
     changes = [(p, f(p.read_text())) for p, f in jobs]
     for p, content in changes:
         p.write_text(content)

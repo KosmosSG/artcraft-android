@@ -39,11 +39,16 @@ fixture_java = "public class FcGestureTest {\n" + classifier + """
         right.begin(1000, 300); check(right.end(900, 300));
         left.begin(0, 300); check(!left.end(20, 300));
         right.begin(1000, 300); check(!right.end(1100, 300));
-        left.begin(0, 300); left.move(30, 410); check(!left.end(120, 300));
+        left.begin(0, 300); left.move(30, 450); check(!left.end(120, 300));
         left.begin(0, 300); left.cancel(); check(!left.end(120, 300));
         check(!left.end(120, 300));
-        right.begin(1000, 300); check(!right.end(900, 380));
+        right.begin(1000, 300); check(!right.end(950, 380));
         left.begin(0, 300); check(left.end(100, 300)); check(!left.end(100, 300));
+        left.begin(0, 300); check(left.end(50, 312));
+        right.begin(1000, 300); check(right.end(950, 312));
+        left.begin(0, 300); check(!left.end(47, 300));
+        left.begin(0, 300); check(!left.end(50, 350));
+        right.begin(1000, 300); check(!right.end(950, 350));
     }
 }
 """

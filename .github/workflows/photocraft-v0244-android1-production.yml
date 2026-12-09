@@ -1,0 +1,1546 @@
+name: PhotoCraft v0.24.4 Android.1 owner-approved Build 2 production unsigned ARM64
+on:
+  push:
+    branches:
+      - release/photocraft-v0244-android1-20261209
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reconcile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    env:
+      BASELINE: "36cace94c2fb589cae68a614eef6d8e98a4230c4"
+      OLD_UPSTREAM: "45066c48292e92229ada3459a83453439514c83d"
+      NEW_UPSTREAM: "bdc42775ff6d07b65929c3e9bd56efa6c64fc5dc"
+      TARGET_UPSTREAM: "618d1b93812fb266ce4be52c345dc55b2d26bccd"
+      RELEASE_BASELINE: "197f0d72cbc166085197e01e6983b2a4f2268fc1"
+      PUBLISHED_ANDROID7: "e6fb645b4ba0594c3d3fa72f3462b2c332b3cd49"
+      NEXT_UPSTREAM: "62a9c809db93892fd8307ff9d35264e18452db34"
+      OLD_WORKFLOW: ".github/workflows/photocraft-v0231-android5-optimized-production-release.yml"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Protect exact published Android.7 and owner-tested Build 2
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/release/photocraft-v0244-android1-20261209"
+          test "$(git rev-list -n 1 photocraft-v0.24.2-android.5)" = "$RELEASE_BASELINE"
+          git merge-base --is-ancestor "$RELEASE_BASELINE" HEAD
+          test "$(git rev-list -n 1 photocraft-v0.24.3-android.7)" = "$PUBLISHED_ANDROID7"
+          git merge-base --is-ancestor "$PUBLISHED_ANDROID7" HEAD
+          test "$(git rev-parse HEAD^)" = "d789a8405e5e6418fed24bef2799083cd8a3fef2"
+          test "$(git diff --name-only HEAD^ HEAD)" = ".github/workflows/photocraft-v0244-android1-production.yml"
+      - name: Reconstruct exact published Android.5 overlays and reconcile against v0.24.2
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p preservation-report
+          REPORT="$PWD/preservation-report"
+          OLD="$RUNNER_TEMP/photocraft-published"
+          test "$(git rev-list -n 1 photocraft-v0.23.1-android.5)" = "$BASELINE"
+          git merge-base --is-ancestor "$BASELINE" HEAD
+          git worktree add --detach "$OLD" "$BASELINE"
+          # Replay only the three non-signing source preparation stages from the
+          # exact published recipe. Never execute its build, signing or release stages.
+          python3 - "$OLD/$OLD_WORKFLOW" "$REPORT" <<'PY'
+          import pathlib, sys, textwrap
+          source = pathlib.Path(sys.argv[1]).read_text().splitlines()
+          out = pathlib.Path(sys.argv[2])
+          names = [
+              "Retarget exact upstream pin and Android version in disposable CI checkout only",
+              "Check out exact latest official v0.23.1 source without changing project history",
+              "Adapt upstream v0.23.1 UI while preserving owner Android features (runner only)",
+          ]
+          for i, name in enumerate(names):
+              start = source.index("      - name: " + name)
+              end = next(j for j in range(start + 1, len(source)) if source[j].startswith("      - name: "))
+              body = source[start:end]
+              run = body.index("        run: |")
+              script = textwrap.dedent("\n".join(body[run+1:])).strip() + "\n"
+              (out / f"replay-{i}.sh").write_text(script)
+          PY
+          (
+            cd "$OLD"
+            export UPSTREAM_TAG=v0.23.1 UPSTREAM_SHA="$OLD_UPSTREAM" PHOTOCRAFT_OVERRIDE_VERSION=0.23.1-android.5
+            for stage in 0 1 2; do
+              bash "$REPORT/replay-$stage.sh"
+            done
+            test "$(git -C source/photocraft rev-parse HEAD)" = "$OLD_UPSTREAM"
+            # Collect every Android delta, including newly generated Rust and
+            # resource files; do not reduce the feature set to a selected subset.
+            git add -A -- adapters/photocraft vendor templates lib
+            git diff --cached --binary HEAD -- adapters/photocraft vendor templates lib > "$REPORT/published-android.patch"
+            git diff --cached --name-status HEAD -- adapters/photocraft vendor templates lib > "$REPORT/published-android-files.txt"
+            git -C source/photocraft add -A
+            git -C source/photocraft diff --cached --binary HEAD > "$REPORT/published-upstream-overlay.patch"
+            git -C source/photocraft diff --cached --name-status HEAD > "$REPORT/published-upstream-files.txt"
+            test -s "$REPORT/published-android.patch"
+            test -s "$REPORT/published-upstream-overlay.patch"
+          ) 2>&1 | tee "$REPORT/reconstruction.log"
+          # Recover owner-approved artwork before checking the upstream merge.
+          icon=source/photocraft/assets/app-icon/hicolor/256x256/apps/ai.storyteller.photocraft.png
+          brand=source/photocraft/assets/app-icon/hicolor/128x128/apps/ai.storyteller.photocraft.png
+          git clone --depth 1 --branch v0.24.2 https://github.com/storytold/photocraft.git source/photocraft
+          test "$(git -C source/photocraft rev-parse HEAD)" = "$NEW_UPSTREAM"
+          git -C source/photocraft fetch --no-tags --depth=1 origin "$OLD_UPSTREAM"
+          test "$(git -C source/photocraft rev-parse FETCH_HEAD)" = "$OLD_UPSTREAM"
+          # Reconcile the Android files, then migrate the conflicting
+          # upstream UI surfaces onto the pinned v0.24.2 framework.
+          set +e
+          git apply --3way --index "$REPORT/published-android.patch" > "$REPORT/android-merge.log" 2>&1
+          android_result=$?
+          set -e
+          cat "$REPORT/android-merge.log"
+          test "$android_result" -eq 1
+          python3 tools/photocraft_v0242_preserve.py "$OLD" 2>&1 | tee "$REPORT/migration.log"
+          # Change only the approved production identity and the requested Pc submenu.
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("source/photocraft/crates/ui-egui/src/panels/brand.rs")
+          s=p.read_text()
+          block='''            ui.menu_button("Diagnostics", |ui| {
+                          action(ui, "Keyboard / IME Input Diagnostics…", 18);
+                          ui.weak("Records shortcut key names only");
+                      });
+          '''
+          # Match actual indentation from the recovered menu; leave adjacent separators intact.
+          import re
+          pattern=r'(?m)^[ \t]*ui\.menu_button\("Diagnostics", \|ui\| \{\n[ \t]*action\(ui, "Keyboard / IME Input Diagnostics…", 18\);\n[ \t]*ui\.weak\("Records shortcut key names only"\);\n[ \t]*\}\);\n'
+          s,n=re.subn(pattern,"",s)
+          assert n==1 and 'ui.menu_button("Diagnostics"' not in s, "Unexpected Diagnostics menu layout"
+          assert "ARM64 stable build" not in s
+          p.write_text(s)
+          p=Path("adapters/photocraft/Cargo.toml")
+          s=p.read_text()
+          for a,b,n in [
+              ('package = "com.artcraft.photocraft.candidate_v0242a2"','package = "com.artcraft.photocraft.candidate_v0242a5"',1),
+              ('label = "PhotoCraft 0.24.2 Test"','label = "PhotoCraft 0.24.2 Android.5 Test"',2),
+              ('version = "0.24.2-android.2"','version = "0.24.2-android.5"',1),
+          ]:
+              assert s.count(a)==n,(a,s.count(a))
+              s=s.replace(a,b)
+          p.write_text(s)
+          # Five cold-path crate size optimizations, following upstream's own
+          # documented size-profile choices; preserve native rendering/filter hot paths.
+          p=Path("source/photocraft/Cargo.toml")
+          s=p.read_text()
+          import tomllib
+          profile=tomllib.loads(s)["profile"]["release"]
+          assert profile["lto"]=="thin" and profile["codegen-units"]==1
+          for crate in ("craft-psd","photocraft-format","craft-affinity","serde_json","usvg"):
+              assert crate not in profile.get("package",{}),crate
+              s+=f'\n[profile.release.package."{crate}"]\nopt-level = "z"\n'
+          tomllib.loads(s)
+          p.write_text(s)
+          print("PASS Pc Diagnostics hidden; production identity restored; five cold-path size settings")
+          PY
+          # Scope the fix to shared-menu ownership and UI touch/wheel routing.
+          python3 - <<'PY'
+          from pathlib import Path
+          a=Path("adapters/photocraft/src")
+          u=Path("source/photocraft/crates/ui-egui/src")
+          def edit(p, before, after):
+              s=p.read_text()
+              assert s.count(before)==1,(str(p),before,s.count(before))
+              p.write_text(s.replace(before,after,1))
+          edit(u/"menus.rs",
+              "    ctx.any_popup_open() || craft::ui::runtime::focus::keyboard_in_menu(ctx)",
+              "    craft::menu::bar::is_open(ctx) || ctx.any_popup_open() || craft::ui::runtime::focus::keyboard_in_menu(ctx)")
+          # Shared framework menus must receive native gesture samples even
+          # if the old menu-specific native queue missed the gesture.
+          p=a/"trackpad_wheel.rs"
+          edit(p, "    let native = android_activity::pc_pad_gesture_take();",
+              """    let native = android_activity::pc_pad_gesture_take();
+              let fallback_menu_dy = if menu && native_delta == 0.0 && !native_wheel_present {
+                  native.iter().map(|g| g[1]).filter(|y| y.is_finite()).sum::<f32>()
+              } else { 0.0 };
+              let menu_dy = if native_delta != 0.0 { native_delta } else { fallback_menu_dy };""")
+          edit(p, "    if menu && native_delta.is_finite() && native_delta != 0.0 {",
+              "    if menu && menu_dy.is_finite() && menu_dy != 0.0 {")
+          edit(p, "delta: Vec2::new(0.0, native_delta / ctx.pixels_per_point()),",
+              "delta: Vec2::new(0.0, menu_dy / ctx.pixels_per_point().max(0.1)),")
+          # Do not let UI-owned touches enter the independent canvas queue.
+          p=a/"canvas_gesture.rs"
+          edit(p, "        let area = Self::canvas_region(raw.screen_rect.unwrap_or_else(|| ctx.content_rect()));",
+              """        if photocraft_ui_egui::menus::pc_menu_active(ctx) {
+                  self.fingers.clear();
+                  self.previous = None;
+                  self.moves.clear();
+                  return;
+              }
+              let area = Self::canvas_region(raw.screen_rect.unwrap_or_else(|| ctx.content_rect()));""")
+          edit(p, "                        if area.contains(pos) && self.fingers.iter().all(|f| f.id != id)",
+              """                        let brush_hit = photocraft_ui_egui::menus::artcraft_brush_scroll_area(ctx, pos)
+                              || (photocraft_ui_egui::menus::pc_brush_visible(ctx)
+                                  && ctx.layer_id_at(pos).is_some_and(|layer| layer.order >= egui::Order::Middle));
+                          if area.contains(pos) && !brush_hit && self.fingers.iter().all(|f| f.id != id)""")
+          # Hold the scroll target at the originating menu/brush location
+          # even when a swipe drifts beyond the visible list.
+          p=a/"ui_touch_scroll.rs"
+          edit(p, "        ctx.layer_id_at(pos).is_some_and(|layer| layer.order >= egui::Order::Foreground)",
+              """        photocraft_ui_egui::menus::pc_menu_active(ctx)
+                  || (photocraft_ui_egui::menus::pc_brush_visible(ctx)
+                      && (photocraft_ui_egui::menus::artcraft_brush_scroll_area(ctx, pos)
+                          || ctx.layer_id_at(pos).is_some_and(|layer| layer.order >= egui::Order::Middle)))
+                  || ctx.layer_id_at(pos).is_some_and(|layer| layer.order >= egui::Order::Foreground)""")
+          edit(p, "    popup: bool,\n    scrolling: bool,", "    popup: bool,\n    ui_owned: bool,\n    scrolling: bool,")
+          edit(p, "                                id: *id, pos: *pos, start: *pos, popup,",
+              """                                id: *id, pos: *pos, start: *pos, popup,
+                                  ui_owned: Self::in_panels(ctx, screen, *pos),""")
+          edit(p, "                                    wheel.push((*pos, delta));",
+              "                                    wheel.push((f.start, delta));")
+          edit(p, "                                if delta.length_sq() > 0.1 && Self::in_panels(ctx, screen, mid) {\n                                    wheel.push((mid, delta));",
+              """                                if delta.length_sq() > 0.1 && self.fingers.iter().any(|f| f.ui_owned) {
+                                      let target = self.fingers.iter().find(|f| f.popup)
+                                          .or_else(|| self.fingers.iter().find(|f| f.ui_owned))
+                                          .map_or(mid, |f| f.start);
+                                      for finger in &mut self.fingers { finger.scrolling = true; }
+                                      wheel.push((target, delta));""")
+          # Preserve the existing 32 ms menu repaint gate from the migration.
+          p=a/"lib.rs"
+          text=p.read_text()
+          assert "photocraft_ui_egui::menus::pc_menu_active(ui.ctx())" in text
+          assert "Keyboard / IME Input Diagnostics…" not in (u/"panels/brand.rs").read_text()
+          assert "paint_android_compass" in (u/"canvas/document_display.rs").read_text()
+          assert "run_android_question" in (u/"dialogs/discard_ui.rs").read_text()
+          print("PASS: shared menu state, native scroll fallback, UI touch ownership and approved features")
+          PY
+          # Android system Back backgrounds this task, including OEM legacy key delivery.
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("adapters/photocraft/java/com/artcraft/photocraft/PhotoCraftActivity.java")
+          s=p.read_text()
+          def once(old,new):
+              global s
+              assert s.count(old)==1,(old,s.count(old))
+              s=s.replace(old,new,1)
+          once('    @Override public void onBackPressed() {\n        if (pcOwnsCancel) artcraftHardwareKeys.offer("111,0,1");\n        else super.onBackPressed();\n    }',
+               '    private android.window.OnBackInvokedCallback pcSystemBackCallback;\n'
+               '    private void pcMoveTaskToBackground() {\n'
+               '        if (isFinishing() || isDestroyed()) return;\n'
+               '        boolean moved = moveTaskToBack(true);\n'
+               '        Log.i(TAG, "PhotoCraft system Back: task backgrounded=" + moved);\n'
+               '    }\n'
+               '    @Override public void onBackPressed() {\n'
+               '        pcMoveTaskToBackground();\n'
+               '    }\n'
+               '    @Override protected void onDestroy() {\n'
+               '        if (Build.VERSION.SDK_INT >= 33 && pcSystemBackCallback != null) {\n'
+               '            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(pcSystemBackCallback);\n'
+               '            pcSystemBackCallback = null;\n'
+               '        }\n'
+               '        super.onDestroy();\n'
+               '    }')
+          once('        super.onCreate(savedInstanceState);',
+               '        super.onCreate(savedInstanceState);\n'
+               '        if (Build.VERSION.SDK_INT >= 33) {\n'
+               '            pcSystemBackCallback = this::pcMoveTaskToBackground;\n'
+               '            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(\n'
+               '                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, pcSystemBackCallback);\n'
+               '            Log.i(TAG, "PhotoCraft system Back callback registered");\n'
+               '        }')
+          # Some HONOR keyboards deliver physical Escape as KEYCODE_BACK.
+          # Route keyboard-originated Back through the existing Escape queue;
+          # only Android's non-keyboard system Back backgrounds the task.
+          once('    public boolean dispatchKeyEvent(KeyEvent event) {',
+               '    public boolean dispatchKeyEvent(KeyEvent event) {\n'
+               '        if (event.getKeyCode() == KeyEvent.KEYCODE_BACK) {\n'
+               '            boolean keyboardEscape = event.getDeviceId() > 0\n'
+               '                    || event.isFromSource(android.view.InputDevice.SOURCE_KEYBOARD)\n'
+               '                    || event.getScanCode() == 1;\n'
+               '            if (keyboardEscape) {\n'
+               '                if ((event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0)\n'
+               '                        || (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled())) {\n'
+               '                    int flags = (event.isAltPressed() ? 1 : 0)\n'
+               '                            | (event.isCtrlPressed() ? 2 : 0)\n'
+               '                            | (event.isShiftPressed() ? 4 : 0);\n'
+               '                    if (event.getAction() == KeyEvent.ACTION_DOWN) {\n'
+               '                        Log.i(TAG, "PhotoCraft keyboard Escape routed");\n'
+               '                    }\n'
+               '                    artcraftHardwareKeys.offer("111," + flags + ","\n'
+               '                            + (event.getAction() == KeyEvent.ACTION_DOWN ? "1" : "0"));\n'
+               '                }\n'
+               '                return true;\n'
+               '            }\n'
+               '            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {\n'
+               '                pcMoveTaskToBackground();\n'
+               '            }\n'
+               '            return true;\n'
+               '        }')
+          assert s.count("moveTaskToBack(true)")==1
+          assert "super.onBackPressed()" not in s
+          assert "pcSetCancel(boolean owned)" in s and "KeyEvent.KEYCODE_ESCAPE" in s
+          assert s.count("void onDestroy(")==1
+          p.write_text(s)
+          print("PASS: callback, legacy system Back key fallback, task backgrounding and physical Escape preserved")
+          PY
+          base64 --decode tools/photocraft_v019_pc_launcher.png.b64 > "$icon"
+          echo "addd5c0eec37a85984e53981b811288cbc06ea238ed453e4381cb828b4c4e5a7  $icon" | sha256sum --check
+          cp -f "$icon" "$brand"
+          sha256sum "$icon" "$brand" > "$REPORT/approved-branding.txt"
+          git diff --binary HEAD -- adapters/photocraft vendor templates lib > "$REPORT/candidate-android-review.patch"
+          git -C source/photocraft diff --binary HEAD > "$REPORT/candidate-upstream-review.patch"
+          git diff --name-only --diff-filter=U > "$REPORT/android-conflicts.txt"
+          git -C source/photocraft diff --name-only --diff-filter=U > "$REPORT/upstream-conflicts.txt"
+          test ! -s "$REPORT/android-conflicts.txt" && test ! -s "$REPORT/upstream-conflicts.txt"
+      - name: Rebase reconstructed Android.5 source overlay onto exact v0.24.3
+        shell: bash
+        run: |
+          set -euo pipefail
+          REPORT="$PWD/preservation-report"
+          UP="$PWD/source/photocraft"
+          test "$(git -C "$UP" rev-parse HEAD)" = "$NEW_UPSTREAM"
+          git -C "$UP" add -A
+          git -C "$UP" diff --cached --binary --full-index HEAD > "$REPORT/v0242-complete-overlay.patch"
+          git -C "$UP" diff --cached --name-status HEAD > "$REPORT/v0242-complete-overlay-files.txt"
+          test -s "$REPORT/v0242-complete-overlay.patch"
+          # Keep the reconstructed old checkout intact; never mutate its shallow boundary.
+          OLD_CHECKOUT="$RUNNER_TEMP/photocraft-v0242-overlay-source"
+          test ! -e "$OLD_CHECKOUT"
+          mv "$UP" "$OLD_CHECKOUT"
+          git clone --depth 1 --single-branch --branch v0.24.3 https://github.com/storytold/photocraft.git "$UP"
+          test "$(git -C "$UP" rev-parse HEAD)" = "$TARGET_UPSTREAM"
+          test -z "$(git -C "$UP" status --porcelain)"
+          # Supply the original blob objects for three-way application, without
+          # fetching into either shallow checkout or importing old working files.
+          OLD_OBJECTS="$(git -C "$OLD_CHECKOUT" rev-parse --absolute-git-dir)/objects"
+          NEW_OBJECTS="$(git -C "$UP" rev-parse --absolute-git-dir)/objects"
+          test -d "$OLD_OBJECTS" && test -d "$NEW_OBJECTS"
+          mkdir -p "$NEW_OBJECTS/info"
+          test ! -e "$NEW_OBJECTS/info/alternates"
+          printf '%s\n' "$OLD_OBJECTS" > "$NEW_OBJECTS/info/alternates"
+          printf 'old=%s\nnew=%s\nstrategy=fresh-pinned-clone-with-local-base-objects\n' "$NEW_UPSTREAM" "$TARGET_UPSTREAM" > "$REPORT/v0243-checkout.txt"
+          echo "PASS independent pinned v0.24.3 checkout; old overlay and base objects retained"
+          # Never discard an Android feature to resolve an upstream conflict.
+          if ! git -C "$UP" apply --3way --index "$REPORT/v0242-complete-overlay.patch" > "$REPORT/v0243-overlay-apply.log" 2>&1; then
+            cat "$REPORT/v0243-overlay-apply.log"
+            git -C "$UP" diff --name-only --diff-filter=U > "$REPORT/v0243-conflicts.txt"
+            git -C "$UP" status --short > "$REPORT/v0243-conflict-status.txt"
+            exit 1
+          fi
+          cat "$REPORT/v0243-overlay-apply.log"
+          git -C "$UP" diff --name-only --diff-filter=U > "$REPORT/v0243-conflicts.txt"
+          test ! -s "$REPORT/v0243-conflicts.txt"
+          python3 - <<'PY'
+          from pathlib import Path
+          import tomllib
+          p=Path("adapters/photocraft/Cargo.toml")
+          s=p.read_text()
+          for a,b,n in [
+              ('package = "com.artcraft.photocraft.candidate_v0242a5"','package = "com.artcraft.photocraft"',1),
+              ('label = "PhotoCraft 0.24.2 Android.5 Test"','label = "PhotoCraft"',2),
+              ('version = "0.24.2-android.5"','version = "0.24.3-android.7"',1),
+          ]:
+              assert s.count(a)==n,(a,s.count(a))
+              s=s.replace(a,b)
+          p.write_text(s)
+          tomllib.loads(s)
+          p=Path("source/photocraft/crates/ui-egui/src/panels/brand.rs")
+          s=p.read_text()
+          s=s.replace("Official upstream: v0.24.2","Official upstream: v0.24.3")
+          p.write_text(s)
+          # The new start-screen framework emits OpenUrl commands, but Android's
+          # egui-winit browser opener is a no-op. Route these four links through
+          # PhotoCraft's preserved native Android browser service.
+          p=Path("source/photocraft/crates/ui-egui/src/canvas/start_screen.rs")
+          s=p.read_text()
+          anchor = "    };\n    app.ui.chrome.home_recent_view = view;\n"
+          replacement = "    };\n    #[cfg(target_os = \"android\")]\n    {\n        let home_urls = ctx.output_mut(|output| {\n            let mut urls = Vec::new();\n            output.commands.retain(|command| {\n                if let egui::OutputCommand::OpenUrl(open) = command {\n                    urls.push(open.url.clone());\n                    false\n                } else {\n                    true\n                }\n            });\n            urls\n        });\n        for url in home_urls {\n            crate::links::open(app, &ctx, &url);\n        }\n    }\n    app.ui.chrome.home_recent_view = view;\n"
+          assert s.count(anchor)==1,("start screen insertion anchor",s.count(anchor))
+          s=s.replace(anchor,replacement,1)
+          assert "egui::OutputCommand::OpenUrl(open)" in s
+          assert "crate::links::open(app, &ctx, &url)" in s
+          p.write_text(s)
+          workspace=tomllib.loads(Path("source/photocraft/Cargo.toml").read_text())
+          assert workspace["workspace"]["package"]["version"]=="0.24.3",workspace["workspace"]["package"]["version"]
+          PY
+          for icon in 256 128; do
+            printf '%s  %s\n' addd5c0eec37a85984e53981b811288cbc06ea238ed453e4381cb828b4c4e5a7 "source/photocraft/assets/app-icon/hicolor/${icon}x${icon}/apps/ai.storyteller.photocraft.png" | sha256sum --check
+          done
+          git -C "$UP" add -A
+          git -C "$UP" diff --cached --binary HEAD > "$REPORT/v0243-candidate-overlay.patch"
+          git -C "$UP" diff --cached --name-status HEAD > "$REPORT/v0243-candidate-files.txt"
+          git -C "$UP" diff --cached --check > "$REPORT/v0243-code-review-diff-check.txt" 2>&1 || true
+          test "$(git -C "$UP" rev-parse HEAD)" = "$TARGET_UPSTREAM"
+      - name: Add EffectCraft-style editable filename to Save As
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("adapters/photocraft/java/com/artcraft/photocraft/PhotoCraftActivity.java")
+          s=p.read_text()
+          def edit(old,new):
+              global s
+              assert s.count(old)==1, (old[:120],s.count(old))
+              s=s.replace(old,new,1)
+          
+          # Apply after reconstruction, so the existing approved format dispatch and
+          # browser/keyboard bridges are not displaced by the older overlay.
+          a=s.index("    private void showSaveFormatPicker(long id, String suggestedName) {")
+          b=s.index("    private int pcDp(float value)",a)
+          dialog=s[a:b]
+          def de(old,new):
+              global dialog
+              assert dialog.count(old)==1,(old[:100],dialog.count(old))
+              dialog=dialog.replace(old,new,1)
+          de('''        TextView label = new TextView(this);''','''        TextView description = new TextView(this);
+                  description.setText("Name your file and select a format, then choose where to store it.");
+                  description.setTextColor(Color.rgb(176, 176, 176));
+                  description.setTextSize(14);
+                  content.addView(description);
+          
+                  TextView filenameLabel = new TextView(this);
+                  filenameLabel.setText("File name");
+                  filenameLabel.setTextColor(Color.rgb(220, 220, 220));
+                  filenameLabel.setTextSize(14);
+                  LinearLayout.LayoutParams nameLabelParams = new LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                  nameLabelParams.topMargin = pcDp(18);
+                  nameLabelParams.bottomMargin = pcDp(6);
+                  content.addView(filenameLabel, nameLabelParams);
+          
+                  EditText filename = new EditText(this);
+                  filename.setSingleLine(true);
+                  filename.setInputType(InputType.TYPE_CLASS_TEXT);
+                  filename.setImeOptions(EditorInfo.IME_ACTION_DONE);
+                  filename.setTextColor(Color.rgb(242, 242, 242));
+                  filename.setHintTextColor(Color.rgb(160, 160, 160));
+                  filename.setTextSize(16);
+                  filename.setHint("Untitled");
+                  filename.setContentDescription("File name");
+                  filename.setPadding(pcDp(12), pcDp(8), pcDp(12), pcDp(8));
+                  filename.setBackground(pcRounded(Color.rgb(48, 48, 48), Color.rgb(82, 82, 82), 7));
+                  filename.setText(pcSaveNameStem(suggestedName));
+                  filename.setSelectAllOnFocus(true);
+                  content.addView(filename, new LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.MATCH_PARENT, pcDp(46)));
+          
+                  TextView label = new TextView(this);''')
+          de('''        AlertDialog dialog = new AlertDialog.Builder(this)
+                          .setView(content)
+                          .setPositiveButton("Continue", (ignored, which) -> {
+                              int index = Math.max(0, format.getSelectedItemPosition());
+                              String ext = SAVE_EXTENSIONS[index];
+                              launchSaveDocument(id, withExtension(suggestedName, ext), ext);
+                          })''','''        TextView preview = new TextView(this);
+                  preview.setTextColor(Color.rgb(176, 176, 176));
+                  preview.setTextSize(13);
+                  LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                  previewParams.topMargin = pcDp(12);
+                  content.addView(preview, previewParams);
+                  android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+                  scroll.setFillViewport(false);
+                  scroll.addView(content);
+                  content.setFocusableInTouchMode(true);
+                  content.requestFocus();
+          
+                  AlertDialog dialog = new AlertDialog.Builder(this)
+                          .setView(scroll)
+                          .setPositiveButton("Choose location", null)''')
+          de('''        dialog.setOnShowListener(ignored -> {
+                      dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(Color.rgb(74, 151, 255));''','''        Runnable refreshName = () -> {
+                      String entered = filename.getText().toString().trim();
+                      int index = Math.max(0, format.getSelectedItemPosition());
+                      boolean valid = pcValidSaveName(entered);
+                      preview.setText(valid
+                              ? "File to save: " + withExtension(entered, SAVE_EXTENSIONS[index])
+                              : "Enter a file name without path separators.");
+                      if (dialog.isShowing()) dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(valid);
+                  };
+                  filename.addTextChangedListener(new android.text.TextWatcher() {
+                      @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
+                      @Override public void onTextChanged(CharSequence text, int start, int before, int count) { refreshName.run(); }
+                      @Override public void afterTextChanged(android.text.Editable text) {}
+                  });
+                  format.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+                      @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long rowId) { refreshName.run(); }
+                      @Override public void onNothingSelected(android.widget.AdapterView<?> parent) { refreshName.run(); }
+                  });
+                  dialog.setOnKeyListener((ignored, key, event) -> {
+                      if (key != KeyEvent.KEYCODE_ESCAPE) return false;
+                      if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) dialog.cancel();
+                      return true;
+                  });
+                  dialog.setOnShowListener(ignored -> {
+                      android.widget.Button choose = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+                      choose.setTextColor(Color.rgb(74, 151, 255));
+                      choose.setOnClickListener(view -> {
+                          String entered = filename.getText().toString().trim();
+                          if (!pcValidSaveName(entered)) { filename.setError("Enter a valid file name"); return; }
+                          int index = Math.max(0, format.getSelectedItemPosition());
+                          String ext = SAVE_EXTENSIONS[index];
+                          InputMethodManager keyboard = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                          if (keyboard != null) keyboard.hideSoftInputFromWindow(filename.getWindowToken(), 0);
+                          dialog.dismiss();
+                          launchSaveDocument(id, withExtension(entered, ext), ext);
+                      });
+                      filename.setOnEditorActionListener((view, action, event) -> {
+                          if (action == EditorInfo.IME_ACTION_DONE) {
+                              if (choose.isEnabled()) choose.performClick();
+                              return true;
+                          }
+                          return false;
+                      });
+                      refreshName.run();''')
+          de('''                window.setAttributes(params);''','''                window.setAttributes(params);
+                          window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+                                  | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);''')
+          s=s[:a]+dialog+s[b:]
+          
+          # Only remove a known image/document extension. Dotted names such as
+          # "Artwork.v2" survive format switches and the second native SAF normalization.
+          edit('''    private static String withExtension(String name, String extension) {
+                  String clean = safeName(name);
+                  int dot = clean.lastIndexOf('.');
+                  if (dot > 0) clean = clean.substring(0, dot);
+                  return clean + "." + extension;
+              }''','''    private static boolean pcValidSaveName(String name) {
+                  if (name == null || name.trim().isEmpty() || name.equals(".") || name.equals("..")
+                          || name.indexOf('/') >= 0 || name.indexOf('\\\\') >= 0) return false;
+                  for (int i = 0; i < name.length(); i++) {
+                      if (Character.isISOControl(name.charAt(i))) return false;
+                  }
+                  return !pcSaveNameStem(name).trim().isEmpty();
+              }
+          
+              private static String pcSaveNameStem(String name) {
+                  String clean = safeName(name);
+                  int dot = clean.lastIndexOf('.');
+                  if (dot > 0 && dot < clean.length() - 1) {
+                      String current = extensionOf(clean);
+                      for (String known : SAVE_EXTENSIONS) {
+                          if (known.equals(current)) return clean.substring(0, dot);
+                      }
+                  }
+                  return clean;
+              }
+          
+              private static String withExtension(String name, String extension) {
+                  return pcSaveNameStem(name) + "." + extension;
+              }''')
+          assert "filename.setText(pcSaveNameStem(suggestedName));" in s
+          assert "launchSaveDocument(id, withExtension(entered, ext), ext);" in s
+          assert "intent.putExtra(Intent.EXTRA_TITLE, finalName);" in s
+          assert "String finalName = withExtension(name, extension);" in s
+          assert "PhotoCraft keyboard Escape routed" in s
+          assert "pcOpenExternalUrl" in s
+          p.write_text(s)
+          print("PASS: editable filename, live extension preview, validated native picker handoff, preserved Save As formats and ESC cancellation")
+          PY
+      - name: Enhance desktop keyboard, trackpad and searchable shortcuts (PhotoCraft only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          a=Path("adapters/photocraft")
+          u=Path("source/photocraft/crates/ui-egui/src")
+          def change(s,old,new):
+              assert s.count(old)==1,(old[:140],s.count(old))
+              return s.replace(old,new,1)
+          # Expand the existing finite, de-duplicated physical-key bridge, not
+          # the text/IME path. Let the upstream scoped keymap own all commands.
+          p=a/"java/com/artcraft/photocraft/PhotoCraftActivity.java"
+          s=p.read_text()
+          keys={7+i:"Num"+str(i) for i in range(10)}
+          keys.update({19:"ArrowUp",20:"ArrowDown",21:"ArrowLeft",22:"ArrowRight",
+              55:"Comma",56:"Period",61:"Tab",62:"Space",67:"Backspace",
+              69:"Minus",70:"Equals",71:"OpenBracket",72:"CloseBracket",
+              76:"Slash",81:"Plus",92:"PageUp",93:"PageDown",112:"Delete",
+              122:"Home",123:"End"})
+          keys.update({131+i:"F"+str(i+1) for i in range(12)})
+          # Android KEYCODE values match the SDK. Maintain the same Java
+          # hardware gate, deduplication and Rust key map for both transitions.
+          anchor="        if ((code < KeyEvent.KEYCODE_A || code > KeyEvent.KEYCODE_Z)"
+          extra=" || ".join("code == "+str(k) for k in sorted(keys))
+          s=change(s,anchor,
+              "        boolean pcDesktopShortcutKey = "+extra+";\n"
+              "        if (!pcDesktopShortcutKey && (code < KeyEvent.KEYCODE_A || code > KeyEvent.KEYCODE_Z)")
+          assert 'pcHardwareKeyGate.accept(' in s
+          # Keep typing entirely in the original Android IME and application
+          # context gates. No second command dispatcher or typed-text recovery.
+          # Improve the compact native dropdown's affordance and panel spacing.
+          s=change(s,'        content.setPadding(pcDp(24), pcDp(18), pcDp(24), pcDp(8));',
+              '        content.setPadding(pcDp(20), pcDp(12), pcDp(20), pcDp(8));')
+          s=change(s,'        title.setTextSize(24);','        title.setTextSize(22);')
+          s=change(s,'                if (dropdown) {\n                    item.setBackgroundColor(position == format.getSelectedItemPosition()',
+              '                if (!dropdown) item.setText(SAVE_FORMATS[position] + "  \u25be");\n'
+              '                if (dropdown) {\n                    item.setBackgroundColor(position == format.getSelectedItemPosition()')
+          s=change(s,'                  nameLabelParams.topMargin = pcDp(18);',
+              '                  nameLabelParams.topMargin = pcDp(12);') if '                  nameLabelParams.topMargin = pcDp(18);' in s else change(s,'        nameLabelParams.topMargin = pcDp(18);','        nameLabelParams.topMargin = pcDp(12);')
+          assert 'filename.setText(pcSaveNameStem(suggestedName));' in s
+          assert 'launchSaveDocument(id, withExtension(entered, ext), ext);' in s
+          assert 'dialog.setOnKeyListener' in s and 'pcMoveTaskToBackground' in s
+          p.write_text(s)
+          p=a/"src/hardware_keys.rs"
+          s=p.read_text()
+          anchor="        66 => egui::Key::Enter,"
+          mappings="".join(f"        {k} => egui::Key::{v},\n" for k,v in sorted(keys.items()))
+          s=change(s,anchor,mappings+anchor)
+          assert 'fn merge(' in s and 'ModifiersChanged' in s
+          assert 'recover_text_keys' not in s
+          p.write_text(s)
+          # Respect modifier-wheel operations from the existing framework:
+          # don't consume them in the independent touchpad canvas-pan route.
+          p=a/"src/trackpad_wheel.rs"
+          s=p.read_text()
+          anchor="    let native = android_activity::pc_pad_gesture_take();"
+          s=change(s,anchor,'''    let pc_desktop_modifiers = raw.events.iter().rev().find_map(|event| match event {
+                  Event::ModifiersChanged(m) => Some(*m),
+                  Event::Key { modifiers, .. } => Some(*modifiers),
+                  _ => None,
+              }).unwrap_or_else(|| ctx.input(|i| i.modifiers));
+              let pc_modified_wheel = pc_desktop_modifiers.ctrl || pc_desktop_modifiers.alt || pc_desktop_modifiers.shift;
+          '''+anchor)
+          s=change(s,"    if !menu {\n        for [dx, dy, scale, x, y] in native {",
+              "    if !menu && !pc_modified_wheel {\n        for [dx, dy, scale, x, y] in native {")
+          s=change(s,"        if native_wheel_present || native_delta != 0.0 || native_scroll { continue; }",
+              "        if native_wheel_present || native_delta != 0.0 || (native_scroll && !pc_modified_wheel) { continue; }")
+          s=change(s,"            modifiers: egui::Modifiers::NONE, source: MouseWheelSource::Trackpad,\n        });",
+              "            modifiers: pc_desktop_modifiers, source: MouseWheelSource::Trackpad,\n        });") if s.count("            modifiers: egui::Modifiers::NONE, source: MouseWheelSource::Trackpad,\n        });")==1 else change(s,"            unit: MouseWheelUnit::Point, delta, phase: TouchPhase::Move,\n            modifiers: egui::Modifiers::NONE, source: MouseWheelSource::Trackpad,",
+              "            unit: MouseWheelUnit::Point, delta, phase: TouchPhase::Move,\n            modifiers: pc_desktop_modifiers, source: MouseWheelSource::Trackpad,")
+          p.write_text(s)
+          # Extend the existing Edit > Keyboard Shortcuts dialog, retaining
+          # the actual editor, conflict checks, custom bindings and menu hints.
+          # Search the saved effective catalog (not unsaved draft assignments).
+          p=u/"prefs/prefs_ui/shortcuts.rs"
+          s=p.read_text()
+          s=change(s,"    let mut legacy = was_legacy;\n    let output = dialog(keymap, profiles, &builtins, &options)",
+              '''    let mut legacy = was_legacy;
+              #[cfg(target_os = "android")]
+              let pc_search_rows: Vec<(String, String, String)> =
+                  crate::shortcut_dispatch::command_rows(app).into_iter()
+                      .chain(crate::shortcut_dispatch::bridged_rows())
+                      .map(|row| {
+                          let id = row.command.id.clone();
+                          let key = crate::shortcuts::shortcut_label(app, &id).unwrap_or_default();
+                          (row.label, id, key)
+                      }).collect();
+              let output = dialog(keymap, profiles, &builtins, &options)''')
+          s=change(s,"            legacy_channel_row(ui, legacy_channel);\n        })",
+              '''            legacy_channel_row(ui, legacy_channel);
+                      #[cfg(target_os = "android")]
+                      ui.collapsing("Search saved keyboard shortcuts", |ui| {
+                          let id = egui::Id::new("pc-desktop-shortcut-search");
+                          let mut query = ui.ctx().data(|d| d.get_temp::<String>(id)).unwrap_or_default();
+                          ui.add(egui::TextEdit::singleline(&mut query).hint_text("Search command or shortcut"));
+                          ui.ctx().data_mut(|d| d.insert_temp(id, query.clone()));
+                          let q = query.trim().to_lowercase();
+                          if q.is_empty() { ui.label("Type a command name or key, such as Save or Ctrl+S."); return; }
+                          egui::ScrollArea::vertical().max_height(140.0).show(ui, |ui| {
+                              let mut count = 0;
+                              for (label, command, key) in &pc_search_rows {
+                                  if label.to_lowercase().contains(&q) || command.to_lowercase().contains(&q) || key.to_lowercase().contains(&q) {
+                                      ui.horizontal_wrapped(|ui| {
+                                          ui.label(label.as_str());
+                                          ui.weak(if key.is_empty() { "Unassigned" } else { key.as_str() });
+                                      });
+                                      count += 1;
+                                      if count == 40 { ui.weak("Refine your search for more results."); break; }
+                                  }
+                              }
+                              if count == 0 { ui.weak("No matching shortcuts."); }
+                          });
+                      });
+                  })''')
+          p.write_text(s)
+          catalog=(u/"menu_catalog.rs").read_text()
+          for cmd in ("file.new","file.open","file.save","file.saveAs","edit.freeTransform","image.imageSize","image.canvasSize","layer.new.layerViaCopy","select.deselect","edit.keyboardShortcuts"):
+              assert '"'+cmd+'"' in catalog,cmd
+          report={"source_checks":"passed","hardware_keycodes":keys,"search":"saved effective catalog","mouse_trackpad":"modifier-aware wheel fallback; existing touch and pinch preserved","candidate_owner_approved":True,"production_device_tested":False}
+          Path("preservation-report/android5-desktop-source.json").write_text(json.dumps(report,indent=2)+"\n")
+          print("PASS PhotoCraft desktop physical key coverage, compact Save As, saved shortcut search and modifier-wheel routing staged")
+          PY
+          # Preserve and exercise the existing key de-duplication regression.
+          mkdir -p "$RUNNER_TEMP/pc-desktop-key-test"
+          javac -d "$RUNNER_TEMP/pc-desktop-key-test" \
+            tools/photocraft_keyboard_repair/PcHardwareKeyGate.java \
+            tools/photocraft_keyboard_repair/PcHardwareKeyGateTest.java
+          java -cp "$RUNNER_TEMP/pc-desktop-key-test" PcHardwareKeyGateTest | tee preservation-report/android5-key-gate.txt
+      - name: Separate physical Escape from confirmed edge Back; compact bordered Save As
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path("adapters/photocraft/java/com/artcraft/photocraft/PhotoCraftActivity.java")
+          s=p.read_text()
+          def change(old,new):
+              global s
+              assert s.count(old)==1,(old[:120],s.count(old))
+              s=s.replace(old,new,1)
+          # A bare Back invocation carries no proof of touch input. On OEM
+          # keyboards Escape can arrive through precisely this system route.
+          # Only a completed predictive edge gesture may background the task.
+          change('    @Override public void onBackPressed() {\n        pcMoveTaskToBackground();\n    }', '''    private void pcRouteUnconfirmedBack() {
+                  artcraftHardwareKeys.offer("111,0,1");
+                  artcraftHardwareKeys.offer("111,0,0");
+              }
+              @Override public void onBackPressed() {
+                  pcRouteUnconfirmedBack();
+              }
+              private android.window.OnBackInvokedCallback pcCreateBackCallback() {
+                  if (Build.VERSION.SDK_INT >= 34) return pcCreateGestureBackCallback();
+                  return this::pcRouteUnconfirmedBack;
+              }
+              @android.annotation.TargetApi(34)
+              private android.window.OnBackAnimationCallback pcCreateGestureBackCallback() {
+                  return new android.window.OnBackAnimationCallback() {
+                      private boolean edgeStarted;
+                      private boolean edgeMoved;
+                      private float startX;
+                      private int edge;
+                      @Override public void onBackStarted(android.window.BackEvent e) {
+                          edge = e.getSwipeEdge();
+                          startX = e.getTouchX();
+                          int width = getWindow().getDecorView().getWidth();
+                          edgeStarted = width > 0 && Float.isFinite(startX)
+                              && ((edge == android.window.BackEvent.EDGE_LEFT && startX >= 0 && startX <= pcDp(64))
+                                  || (edge == android.window.BackEvent.EDGE_RIGHT && startX <= width && startX >= width - pcDp(64)));
+                          edgeMoved = false;
+                      }
+                      @Override public void onBackProgressed(android.window.BackEvent e) {
+                          float dx = e.getTouchX() - startX;
+                          if (edgeStarted && e.getSwipeEdge() == edge && e.getProgress() > 0.05f
+                              && (edge == android.window.BackEvent.EDGE_LEFT ? dx : -dx) >= pcDp(12)) {
+                              edgeMoved = true;
+                          }
+                      }
+                      @Override public void onBackCancelled() {
+                          edgeStarted = false;
+                          edgeMoved = false;
+                      }
+                      @Override public void onBackInvoked() {
+                          boolean confirmed = edgeStarted && edgeMoved;
+                          onBackCancelled();
+                          if (confirmed) pcMoveTaskToBackground();
+                          else pcRouteUnconfirmedBack();
+                      }
+                  };
+              }''')
+          change('pcSystemBackCallback = this::pcMoveTaskToBackground;', 'pcSystemBackCallback = pcCreateBackCallback();')
+          # Consume explicit Escape and all hardware/ambiguous legacy Back
+          # transitions without forwarding to Android's default Back action.
+          start=s.index('        if (event.getKeyCode() == KeyEvent.KEYCODE_BACK) {',s.index('    public boolean dispatchKeyEvent(KeyEvent event) {'))
+          end=s.index('\n        }',start)+len('\n        }')
+          old=s[start:end]
+          assert 'pcMoveTaskToBackground();' in old
+          change(old,'''        if (event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE
+                          || event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+                      int action = event.getAction();
+                      if ((action == KeyEvent.ACTION_DOWN || action == KeyEvent.ACTION_UP)
+                              && !event.isCanceled()
+                              && pcHardwareKeyGate.accept(KeyEvent.KEYCODE_ESCAPE, action,
+                                  event.getRepeatCount(), event.getEventTime(), event.getDownTime(), event.getDeviceId())) {
+                          int flags = (event.isAltPressed() ? 1 : 0)
+                                  | (event.isCtrlPressed() ? 2 : 0)
+                                  | (event.isShiftPressed() ? 4 : 0);
+                          artcraftHardwareKeys.offer("111," + flags + "," + (action == KeyEvent.ACTION_DOWN ? "1" : "0"));
+                          if (action == KeyEvent.ACTION_DOWN) Log.i(TAG, "PhotoCraft keyboard Escape routed");
+                      }
+                      return true;
+                  }''')
+          # Apply the same safety policy to OEM keyboard shortcut delivery.
+          change('    public boolean dispatchKeyShortcutEvent(KeyEvent event) {',
+              '''    public boolean dispatchKeyShortcutEvent(KeyEvent event) {
+                      if (event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE || event.getKeyCode() == KeyEvent.KEYCODE_BACK)
+                          return dispatchKeyEvent(event);''')
+          assert s.count('pcMoveTaskToBackground();') == 1
+          assert 'if (confirmed) pcMoveTaskToBackground();' in s
+          # Scope dialog sizing and action styling to Save As only.
+          a=s.index('    private void showSaveFormatPicker(long id, String suggestedName) {')
+          b=s.index('    private int pcDp(float value)',a)
+          d=s[a:b]
+          def compact(old,new):
+              global d
+              assert d.count(old)==1,(old,d.count(old))
+              d=d.replace(old,new,1)
+          compact('pcDp(560)','pcDp(448)')
+          compact('content.setPadding(pcDp(20), pcDp(12), pcDp(20), pcDp(8));',
+                  'content.setPadding(pcDp(16), pcDp(10), pcDp(16), pcDp(6));')
+          compact('title.setTextSize(22);','title.setTextSize(20);')
+          compact('pcDp(38)));','pcDp(30)));')
+          compact('pcDp(46)));','pcDp(40)));')
+          compact('pcDp(44)));','pcDp(38)));')
+          compact('labelParams.topMargin = pcDp(18);','labelParams.topMargin = pcDp(12);')
+          compact('previewParams.topMargin = pcDp(12);','previewParams.topMargin = pcDp(8);')
+          compact('dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(Color.rgb(210, 210, 210));',
+                  '''android.widget.Button cancel = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
+                          pcStyleSaveAction(cancel, false);
+                          pcStyleSaveAction(dialog.getButton(AlertDialog.BUTTON_POSITIVE), true);''')
+          # Recognize ESC and ambiguous keyboard Back inside this native dialog.
+          compact('if (key != KeyEvent.KEYCODE_ESCAPE) return false;',
+                  'if (key != KeyEvent.KEYCODE_ESCAPE && key != KeyEvent.KEYCODE_BACK) return false;')
+          # Constrain long names and retain a scrollable form on smaller windows.
+          compact('preview.setTextSize(13);','preview.setTextSize(12);\n                  preview.setMaxLines(2);\n                  preview.setEllipsize(android.text.TextUtils.TruncateAt.END);')
+          helper='''    private void pcStyleSaveAction(android.widget.Button button, boolean primary) {
+                  int border = primary ? Color.rgb(80, 149, 244) : Color.rgb(101, 101, 101);
+                  int normal = primary ? Color.rgb(35, 62, 95) : Color.rgb(43, 43, 43);
+                  android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
+                  states.addState(new int[]{-android.R.attr.state_enabled},
+                          pcRounded(Color.rgb(39, 39, 39), Color.rgb(62, 62, 62), 6));
+                  states.addState(new int[]{android.R.attr.state_pressed},
+                          pcRounded(primary ? Color.rgb(54, 91, 137) : Color.rgb(69, 69, 69), border, 6));
+                  states.addState(new int[]{android.R.attr.state_focused},
+                          pcRounded(normal, Color.rgb(170, 202, 255), 6));
+                  states.addState(new int[]{}, pcRounded(normal, border, 6));
+                  button.setBackgroundTintList(null);
+                  button.setBackground(states);
+                  button.setTextColor(new android.content.res.ColorStateList(
+                          new int[][]{new int[]{-android.R.attr.state_enabled}, new int[]{}},
+                          new int[]{Color.rgb(125, 125, 125), Color.rgb(235, 235, 235)}));
+                  button.setAllCaps(false);
+                  button.setTextSize(13);
+                  button.setMinHeight(pcDp(44));
+                  button.setMinimumHeight(pcDp(44));
+                  button.setPadding(pcDp(12), pcDp(4), pcDp(12), pcDp(4));
+                  android.view.ViewGroup.LayoutParams lp = button.getLayoutParams();
+                  if (lp instanceof android.view.ViewGroup.MarginLayoutParams) {
+                      android.view.ViewGroup.MarginLayoutParams margins = (android.view.ViewGroup.MarginLayoutParams) lp;
+                      margins.setMarginStart(pcDp(6));
+                      margins.setMarginEnd(pcDp(2));
+                      button.setLayoutParams(margins);
+                  }
+              }
+          '''
+          s=s[:a]+d+helper+s[b:]
+          assert 'pcDp(448)' in d and 'pcStyleSaveAction(cancel, false)' in d
+          assert 'pcStyleSaveAction(dialog.getButton(AlertDialog.BUTTON_POSITIVE), true)' in d
+          assert 'filename.setText(pcSaveNameStem(suggestedName));' in d
+          assert 'launchSaveDocument(id, withExtension(entered, ext), ext);' in d
+          p.write_text(s)
+          Path("preservation-report/android6-escape-dialog.txt").write_text(
+              "Source checks: explicit and ambiguous Back consumed; only confirmed API34+ predictive edge gesture backgrounds; legacy Back safely stays in editor; Save As width 448dp vs 560dp; two bordered actions; filename and native picker retained. Device verification pending.\n")
+          print("PASS: gesture-confirmed Back, Escape containment and compact bordered Save As staged")
+          PY
+      - name: Restore both edge swipes without regressing physical Escape
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path("adapters/photocraft/java/com/artcraft/photocraft/PhotoCraftActivity.java")
+          s=p.read_text()
+          def change(old,new):
+              global s
+              assert s.count(old)==1,(old[:160],s.count(old))
+              s=s.replace(old,new,1)
+          # Android's onBackStarted reports a system-confirmed gesture and its
+          # edge. The first coordinates may already be inward or screen-relative,
+          # and OEMs may coalesce all onBackProgressed callbacks.
+          # Use the actual start + invocation, not arbitrary coordinate thresholds.
+          a=s.index("private android.window.OnBackInvokedCallback pcCreateBackCallback()")
+          b=s.index("    @Override protected void onDestroy()",a)
+          old=s[a:b]
+          assert "edgeStarted" in old and "edgeMoved" in old
+          # Keep a tiny pure Java state machine so both edges, cancelled gestures,
+          # bare callbacks, physical Escape and duplicate completion are testable.
+          classifier='''package com.artcraft.photocraft;
+
+          final class PcEdgeBackGate {
+              private boolean systemEdge;
+              private int touchSide;
+              private float x0, y0, maxInward;
+              private long touchStart, cancelledEvidenceUntil;
+              private long lastBackground = -10000;
+
+              void keyboard() {
+                  systemEdge = false;
+                  resetTouch();
+                  cancelledEvidenceUntil = 0;
+              }
+              void startSystem(int edge) {
+                  systemEdge = edge == 0 || edge == 1;
+              }
+              void cancelSystem() {
+                  systemEdge = false;
+                  cancelledEvidenceUntil = 0;
+                  resetTouch();
+              }
+              boolean startTouch(float x, float y, float width, float band, long now) {
+                  resetTouch();
+                  cancelledEvidenceUntil = 0;
+                  if (!Float.isFinite(x) || !Float.isFinite(y) || width <= 2 * band
+                          || x < 0 || x > width) return false;
+                  touchSide = x <= band ? 1 : x >= width-band ? -1 : 0;
+                  if (touchSide == 0) return false;
+                  x0 = x; y0 = y; touchStart = now;
+                  return true;
+              }
+              boolean trackingTouch() { return touchSide != 0; }
+              void moveTouch(float x, float y, float slop, long now) {
+                  if (touchSide == 0) return;
+                  if (!Float.isFinite(x) || !Float.isFinite(y) || now-touchStart > 1500
+                          || Math.abs(y-y0) > slop + Math.max(0, touchSide*(x-x0))*0.60f) {
+                      resetTouch(); return;
+                  }
+                  maxInward = Math.max(maxInward, touchSide*(x-x0));
+              }
+              void resetTouch() { touchSide=0; maxInward=0; }
+              boolean finishTouch(float x, float y, float slop, float distance, long now) {
+                  moveTouch(x,y,slop,now);
+                  boolean completed=touchSide!=0 && touchSide*(x-x0)>=distance
+                          && maxInward>=distance;
+                  resetTouch();
+                  if (!completed) return false;
+                  systemEdge=false;
+                  cancelledEvidenceUntil=0;
+                  return claim(now);
+              }
+              void cancelTouch(float distance,long now) {
+                  if (touchSide!=0 && maxInward>=distance && now-touchStart<=1500)
+                      cancelledEvidenceUntil=now+600;
+                  resetTouch();
+              }
+              // A bare callback never backgrounds unless a recent real edge
+              // motion was interrupted by the OS taking ownership of the stream.
+              boolean invoke(long now) {
+                  boolean confirmed=systemEdge || (cancelledEvidenceUntil>0 && now<=cancelledEvidenceUntil);
+                  systemEdge=false;
+                  cancelledEvidenceUntil=0;
+                  resetTouch();
+                  return confirmed && claim(now);
+              }
+              boolean recentlyBackgrounded(long now) { return now-lastBackground < 500; }
+              private boolean claim(long now) {
+                  if (recentlyBackgrounded(now)) return false;
+                  lastBackground=now;
+                  return true;
+              }
+          }
+          '''
+          gate=p.parent/"PcEdgeBackGate.java"
+          assert not gate.exists()
+          gate.write_text(classifier)
+          replacement='''private final PcEdgeBackGate pcEdgeBackGate = new PcEdgeBackGate();
+              private boolean pcEdgeTouchOwned;
+              private long pcBackNow() { return android.os.SystemClock.uptimeMillis(); }
+              private void pcFinishSystemBack() {
+                  long now=pcBackNow();
+                  if (pcEdgeBackGate.invoke(now)) {
+                      Log.i(TAG, "PhotoCraft confirmed edge Back");
+                      pcMoveTaskToBackground();
+                  } else if (!pcEdgeBackGate.recentlyBackgrounded(now)) {
+                      pcRouteUnconfirmedBack();
+                  }
+              }
+              private android.window.OnBackInvokedCallback pcCreateBackCallback() {
+                  if (Build.VERSION.SDK_INT >= 34) return pcCreateGestureBackCallback();
+                  return this::pcFinishSystemBack;
+              }
+              @android.annotation.TargetApi(34)
+              private android.window.OnBackAnimationCallback pcCreateGestureBackCallback() {
+                  return new android.window.OnBackAnimationCallback() {
+                      @Override public void onBackStarted(android.window.BackEvent e) {
+                          pcEdgeBackGate.startSystem(e.getSwipeEdge());
+                      }
+                      @Override public void onBackProgressed(android.window.BackEvent e) {
+                          // Completion comes from the OS; no progress threshold.
+                      }
+                      @Override public void onBackCancelled() { pcEdgeBackGate.cancelSystem(); }
+                      @Override public void onBackInvoked() { pcFinishSystemBack(); }
+                  };
+              }
+              // OEM fallback if the Activity receives touch instead of predictive
+              // Back animation callbacks. Reserve only a 12dp extreme edge strip;
+              // ordinary panel/canvas, stylus and trackpad input stays untouched.
+              private boolean pcHandleEdgeTouch(android.view.MotionEvent e) {
+                  final int action=e.getActionMasked();
+                  final long now=pcBackNow();
+                  if (action==android.view.MotionEvent.ACTION_DOWN) {
+                      pcEdgeTouchOwned=false;
+                      pcEdgeBackGate.resetTouch();
+                      if (e.getPointerCount()==1 && e.isFromSource(android.view.InputDevice.SOURCE_TOUCHSCREEN)
+                              && e.getToolType(0)==android.view.MotionEvent.TOOL_TYPE_FINGER) {
+                          pcEdgeTouchOwned=pcEdgeBackGate.startTouch(e.getX(),e.getY(),
+                              getWindow().getDecorView().getWidth(),pcDp(12),now);
+                      }
+                  }
+                  if (!pcEdgeTouchOwned) return false;
+                  if (action==android.view.MotionEvent.ACTION_POINTER_DOWN || e.getPointerCount()>1) {
+                      pcEdgeBackGate.keyboard(); // invalidate pending gesture evidence
+                  } else if (action==android.view.MotionEvent.ACTION_MOVE) {
+                      pcEdgeBackGate.moveTouch(e.getX(),e.getY(),pcDp(20),now);
+                  } else if (action==android.view.MotionEvent.ACTION_UP) {
+                      boolean confirmed=pcEdgeBackGate.finishTouch(e.getX(),e.getY(),pcDp(20),pcDp(56),now);
+                      pcEdgeTouchOwned=false;
+                      if (confirmed) {
+                          Log.i(TAG,"PhotoCraft confirmed touch edge Back");
+                          pcMoveTaskToBackground();
+                      }
+                  } else if (action==android.view.MotionEvent.ACTION_CANCEL) {
+                      pcEdgeBackGate.cancelTouch(pcDp(40),now);
+                      pcEdgeTouchOwned=false;
+                  }
+                  return true;
+              }
+              '''
+          # The reconstructed Android.6 already contains a trackpad/pinch
+          # dispatchTouchEvent override. Its parameter name differs from the
+          # edge helper's. Find the Java signature independent of whitespace.
+          touch_pattern=r'\bpublic\s+boolean\s+dispatchTouchEvent\s*\(\s*(?:android\.view\.)?MotionEvent\s+([A-Za-z_$][\w$]*)\s*\)\s*\{'
+          original=list(re.finditer(touch_pattern,s))
+          assert len(original)==1,("expected one reconstructed touch override",len(original))
+          s=s[:a]+replacement+s[b:]
+          hooks=list(re.finditer(touch_pattern,s))
+          assert len(hooks)==1,("duplicate touch override",len(hooks))
+          hook=hooks[0]
+          arg=hook.group(1)
+          assert "artcraftTrackpadMoving" in s[hook.end():hook.end()+5000]
+          # Consume only owned touchscreen edge streams. All remaining input
+          # follows the exact existing trackpad/mouse and superclass route.
+          s=s[:hook.end()]+"\n        if (pcHandleEdgeTouch("+arg+")) return true;"+s[hook.end():]
+          assert len(list(re.finditer(touch_pattern,s)))==1
+          assert s.count("private boolean pcHandleEdgeTouch(")==1
+          assert s.count("if (pcHandleEdgeTouch("+arg+")) return true;")==1
+          assert "return super.dispatchTouchEvent("+arg+");" in s
+          print("PASS: exactly one dispatchTouchEvent override; edge helper delegates ordinary input to existing trackpad route")
+          change('    @Override public void onBackPressed() {\n        pcRouteUnconfirmedBack();\n    }',
+                 '    @Override public void onBackPressed() {\n        pcFinishSystemBack();\n    }')
+          # Explicit key transitions invalidate any in-flight edge token.
+          anchor='if (event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE\n'
+          pos=s.index(anchor,s.index('    public boolean dispatchKeyEvent(KeyEvent event) {'))
+          brace=s.index('{',pos)
+          s=s[:brace+1]+'\n            pcEdgeBackGate.keyboard();'+s[brace+1:]
+          assert s.count("pcMoveTaskToBackground();")==2
+          assert 'pcEdgeBackGate.keyboard();' in s
+          assert 'return dispatchKeyEvent(event);' in s
+          assert 'pcDp(448)' in s and 'pcStyleSaveAction(cancel, false)' in s
+          p.write_text(s)
+          test=Path("preservation-report/PcEdgeBackGateTest.java")
+          test.write_text('''package com.artcraft.photocraft;
+          final class PcEdgeBackGateTest {
+              static void check(boolean b) { if(!b) throw new AssertionError(); }
+              public static void main(String[] args) {
+                  PcEdgeBackGate g=new PcEdgeBackGate();
+                  check(!g.invoke(1000)); // bare Back/ESC
+                  g.startSystem(0); check(g.invoke(2000)); // left, no progress
+                  check(!g.invoke(2001)); // duplicate
+                  g.startSystem(1); check(g.invoke(3000)); // right, no progress
+                  g.startSystem(0); g.keyboard(); check(!g.invoke(4000));
+                  g.startSystem(1); g.cancelSystem(); check(!g.invoke(5000));
+                  g.startSystem(8); check(!g.invoke(6000));
+                  check(!g.startTouch(100,100,1000,12,7000)); // center
+                  check(g.startTouch(4,100,1000,12,7100));
+                  check(g.finishTouch(80,104,20,56,7300));
+                  check(g.startTouch(996,100,1000,12,8000));
+                  check(g.finishTouch(920,105,20,56,8200));
+                  check(g.startTouch(4,100,1000,12,9000));
+                  check(!g.finishTouch(10,180,20,56,9200)); // vertical/tap
+                  check(g.startTouch(4,100,1000,12,10000));
+                  g.moveTouch(65,102,20,10100);
+                  g.cancelTouch(40,10150);
+                  check(g.invoke(10200)); // OS took over touch
+                  check(g.startTouch(4,100,1000,12,11000));
+                  g.moveTouch(65,102,20,11100); g.cancelTouch(40,11150);
+                  g.keyboard(); check(!g.invoke(11200));
+                  check(g.startTouch(4,100,1000,12,12000));
+                  g.moveTouch(65,102,20,12100); g.cancelTouch(40,12150);
+                  check(!g.invoke(13000)); // stale touch cannot background
+                  check(g.startTouch(4,100,1000,12,14000));
+                  g.keyboard(); check(!g.finishTouch(90,100,20,56,14200));
+                  System.out.println("PASS: left/right, start+invoke without progress, Escape, cancellation, touch-only fallback, expired evidence and deduplication");
+              }
+          }
+          ''')
+          print("PASS: restored edge gesture routes; Android.6 compact Save As and ESC containment retained")
+          PY
+          mkdir -p "$RUNNER_TEMP/pc-edge-tests"
+          javac -d "$RUNNER_TEMP/pc-edge-tests" \
+            adapters/photocraft/java/com/artcraft/photocraft/PcEdgeBackGate.java \
+            preservation-report/PcEdgeBackGateTest.java
+          java -cp "$RUNNER_TEMP/pc-edge-tests" com.artcraft.photocraft.PcEdgeBackGateTest | tee preservation-report/android7-edge-gesture-tests.txt
+      - name: Transplant complete published Android.7 overlay to pinned v0.24.4
+        shell: bash
+        run: |
+          set -euo pipefail
+          REPORT="$PWD/preservation-report"
+          UP="$PWD/source/photocraft"
+          test "$(git -C "$UP" rev-parse HEAD)" = "$TARGET_UPSTREAM"
+          git -C "$UP" add -A
+          git -C "$UP" diff --cached --binary --full-index HEAD > "$REPORT/android7-complete-upstream-overlay.patch"
+          git -C "$UP" diff --cached --name-status HEAD > "$REPORT/android7-complete-upstream-files.txt"
+          git diff --binary HEAD -- adapters/photocraft vendor templates lib > "$REPORT/android7-complete-host-overlay.patch"
+          test -s "$REPORT/android7-complete-upstream-overlay.patch"
+          OLD="$RUNNER_TEMP/photocraft-v0243-android7-reconstructed"
+          test ! -e "$OLD"
+          mv "$UP" "$OLD"
+          git clone --depth 1 --single-branch --branch v0.24.4 https://github.com/storytold/photocraft.git "$UP"
+          test "$(git -C "$UP" rev-parse HEAD)" = "$NEXT_UPSTREAM"
+          test -z "$(git -C "$UP" status --porcelain)"
+          OLD_OBJECTS="$(git -C "$OLD" rev-parse --absolute-git-dir)/objects"
+          NEW_OBJECTS="$(git -C "$UP" rev-parse --absolute-git-dir)/objects"
+          mkdir -p "$NEW_OBJECTS/info"
+          test ! -e "$NEW_OBJECTS/info/alternates"
+          printf '%s\n' "$OLD_OBJECTS" > "$NEW_OBJECTS/info/alternates"
+          if ! git -C "$UP" apply --3way --index "$REPORT/android7-complete-upstream-overlay.patch" > "$REPORT/v0244-overlay-apply.log" 2>&1; then
+            cat "$REPORT/v0244-overlay-apply.log"
+            git -C "$UP" diff --name-only --diff-filter=U > "$REPORT/v0244-conflicts.txt"
+            git -C "$UP" status --short > "$REPORT/v0244-conflict-status.txt"
+            # Build 1 found one overlapping dialog-host hunk. Keep all new
+            # upstream dialog processing and reapply only the exact Android DCS wrapper.
+            test "$(cat "$REPORT/v0244-conflicts.txt")" = "crates/ui-egui/src/dialogs.rs"
+            python3 - "$UP" <<'PY'
+          import subprocess,sys
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          f="crates/ui-egui/src/dialogs.rs"
+          def stage(n):
+              return subprocess.check_output(["git","-C",str(root),"show",f":{n}:{f}"]).decode()
+          base,new,ported=(stage(n) for n in (1,2,3))
+          old="    app.framework.dialogs.run(ui);"
+          wrapper='''    #[cfg(target_os = "android")]
+              if !crate::discard_ui::run_android_question(app, ui) {
+                  app.framework.dialogs.run(ui);
+              }
+              #[cfg(not(target_os = "android"))]
+              app.framework.dialogs.run(ui);'''
+          # Match exact known Android-only wrapper, never replace the whole old file.
+          assert base.count(old)==1 and new.count(old)==1
+          assert base.replace(old,wrapper,1)==ported,"Unexpected additional Android dialog changes; manual review needed"
+          assert "find_replace_ui::show(app, ui.ctx());" in new
+          (root/f).write_text(new.replace(old,wrapper,1))
+          print("PASS preserved new upstream Find and Replace plus Android DCS wrapper")
+          PY
+            git -C "$UP" add crates/ui-egui/src/dialogs.rs
+          fi
+          cat "$REPORT/v0244-overlay-apply.log"
+          git -C "$UP" diff --name-only --diff-filter=U > "$REPORT/v0244-conflicts.txt"
+          test ! -s "$REPORT/v0244-conflicts.txt"
+          python3 - <<'PY'
+          from pathlib import Path
+          import tomllib
+          p=Path("adapters/photocraft/Cargo.toml")
+          s=p.read_text()
+          for old,new,count in [
+              ('package = "com.artcraft.photocraft"','package = "com.artcraft.photocraft"',1),
+              ('label = "PhotoCraft"','label = "PhotoCraft"',2),
+              ('version = "0.24.3-android.7"','version = "0.24.4-android.1"',1),
+          ]:
+              assert s.count(old)==count,(old,s.count(old))
+              s=s.replace(old,new)
+          tomllib.loads(s)
+          p.write_text(s)
+          u=Path("source/photocraft")
+          brand=u/"crates/ui-egui/src/panels/brand.rs"
+          s=brand.read_text()
+          assert "Official upstream: v0.24.3" in s
+          brand.write_text(s.replace("Official upstream: v0.24.3","Official upstream: v0.24.4"))
+          assert tomllib.loads((u/"Cargo.toml").read_text())["workspace"]["package"]["version"]=="0.24.4"
+          checks={
+              "crates/ui-egui/src/canvas/document_display.rs":"paint_android_compass",
+              "crates/ui-egui/src/dialogs/discard_ui.rs":"run_android_question",
+              "crates/ui-egui/src/canvas/start_screen.rs":"crate::links::open(app, &ctx, &url)",
+              "crates/ui-egui/src/menus.rs":"pc_menu_active",
+          }
+          for f,marker in checks.items():
+              assert marker in (u/f).read_text(),(f,marker)
+          print("PASS source markers for compass, DCS, native browser and menu ownership")
+          PY
+          for icon in 256 128; do
+            printf '%s  %s\n' addd5c0eec37a85984e53981b811288cbc06ea238ed453e4381cb828b4c4e5a7 "source/photocraft/assets/app-icon/hicolor/ICONxICON/apps/ai.storyteller.photocraft.png" | sed "s/ICON/$icon/g" | sha256sum --check
+          done
+          git -C "$UP" add -A
+          git -C "$UP" diff --cached --binary --full-index HEAD > "$REPORT/v0244-candidate-overlay.patch"
+          git -C "$UP" diff --cached --name-status HEAD > "$REPORT/v0244-candidate-files.txt"
+          git -C "$UP" diff --cached --check > "$REPORT/v0244-code-review-diff-check.txt" 2>&1 || true
+          git diff --check HEAD -- adapters/photocraft vendor templates lib > "$REPORT/v0244-host-diff-check.txt" 2>&1 || true
+          printf 'published_android=%s\nprior_upstream=%s\ntarget_upstream=%s\n' "$PUBLISHED_ANDROID7" "$TARGET_UPSTREAM" "$NEXT_UPSTREAM" > "$REPORT/v0244-pins.txt"
+          test "$(git -C "$UP" rev-parse HEAD)" = "$NEXT_UPSTREAM"
+      - name: Repair production menu touch regression without replacing user settings
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("adapters/photocraft/src/ui_touch_scroll.rs")
+          s=p.read_text()
+          def edit(old,new):
+              global s
+              assert s.count(old)==1,(old,s.count(old))
+              s=s.replace(old,new,1)
+          # A stale popup finger must never swallow the next genuine tap.
+          # Reset on focus loss, pointer disappearance without a matching
+          # touch end, and on a new start that reuses a native touch ID.
+          edit('        let screen = raw.screen_rect.unwrap_or_else(|| ctx.content_rect());',
+               '''        let screen = raw.screen_rect.unwrap_or_else(|| ctx.content_rect());
+                  if !raw.focused || raw.events.iter().any(|e| matches!(e, Event::WindowFocused(false))) {
+                      self.fingers.clear();
+                      self.two_center = None;
+                      return;
+                  }
+                  let has_touch = raw.events.iter().any(|e| matches!(e, Event::Touch { .. }));
+                  if !has_touch && raw.events.iter().any(|e| matches!(e, Event::PointerGone)) {
+                      self.fingers.clear();
+                      self.two_center = None;
+                  }''')
+          # Real top-level menu buttons need their original Down/Up events.
+          # Delay taps only in the popup body, not the persistent top menu.
+          edit('                            let popup = Self::in_popup(ctx, *pos);',
+               '''                            let top_menu = pos.y < screen.top() + 32.0;
+                                      let popup = !top_menu && Self::in_popup(ctx, *pos);''')
+          edit('                        if self.fingers.len() < 4 && self.fingers.iter().all(|f| f.id != *id) {',
+               '''                        self.fingers.retain(|f| f.id != *id);
+                                  if self.fingers.len() < 4 {''')
+          # Recompute ownership after stale IDs are removed; if this batch
+          # begins on the menu bar, don't inherit a stale popup suppression.
+          edit('                            suppress_pointer |= popup;',
+               '''                            if top_menu && self.fingers.len() == 1 {
+                                          suppress_pointer = false;
+                                      } else {
+                                          suppress_pointer |= popup;
+                                      }''')
+          p.write_text(s)
+          # Reserve the upper menu strip for real controls. The existing
+          # OS predictive Back callback still supports both screen edges.
+          j=Path("adapters/photocraft/java/com/artcraft/photocraft/PhotoCraftActivity.java")
+          js=j.read_text()
+          old='if (e.getPointerCount()==1 && e.isFromSource(android.view.InputDevice.SOURCE_TOUCHSCREEN)'
+          new='if (e.getY() >= pcDp(48) && e.getPointerCount()==1 && e.isFromSource(android.view.InputDevice.SOURCE_TOUCHSCREEN)'
+          assert js.count(old)==1
+          j.write_text(js.replace(old,new,1))
+          # Record exact source changes; preserve other input routes.
+          assert 'delayed_taps.push(*pos)' in s and 'Event::MouseWheel' in s
+          assert 'fingers.clear()' in s and 'let popup = !top_menu' in s
+          print("PASS top menu native tap path, stale-touch recovery, popup wheel and edge gesture coexistence")
+          PY
+          git diff HEAD -- adapters/photocraft/src/ui_touch_scroll.rs adapters/photocraft/java/com/artcraft/photocraft/PhotoCraftActivity.java > preservation-report/v0244-menu-touch-host-review.patch
+          cat > preservation-report/menu-touch-device-regression.txt <<'EOF'
+          Owner reported published Android.7 touch regression not present in isolated test.
+          Candidate repair: top menu native pointer path, stale popup touch reset, edge fallback toolbar exclusion.
+          Root cause not established: test-vs-production package/preferences differ. Do not erase preferences.
+          Test on HONOR: fresh install AND existing production app upgrade with saved settings (separate approval).
+          Tap Pc, File, Edit, Image, Layer, Type, Select, Filter, View, Window, Help; select submenu and dismiss;
+          verify scrolling by touch and trackpad, mouse/stylus click, home links, canvas gestures, DCS/ESC,
+          left/right edge swipe below toolbar, resume from native picker and browser.
+          Before production, compare actual candidate/production DEX and native-library hashes, manifest differences,
+          and verify the exact permanent-signed package on device; do not silently treat candidate test as production parity.
+          EOF
+      - name: Compile all reconstructed Android Java sources before ARM64 Rust build
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
+          test -s "$SDK_JAR"
+          # Stage with the same adapter prepare script as build-common.sh,
+          # then javac the entire staged Java tree, not merely the helper.
+          bash adapters/photocraft/prepare.sh photocraft PhotoCraft source/photocraft release ""
+          JAVA_ROOT=source/photocraft/apps/photocraft-android/java
+          ACTIVITY="$JAVA_ROOT/com/artcraft/photocraft/PhotoCraftActivity.java"
+          cmp "$ACTIVITY" adapters/photocraft/java/com/artcraft/photocraft/PhotoCraftActivity.java
+          python3 - "$ACTIVITY" <<'PY'
+          import re,sys
+          from pathlib import Path
+          s=Path(sys.argv[1]).read_text()
+          pattern=r'\bpublic\s+boolean\s+dispatchTouchEvent\s*\(\s*(?:android\.view\.)?MotionEvent\s+([A-Za-z_$][\w$]*)\s*\)\s*\{'
+          matches=list(re.finditer(pattern,s))
+          assert len(matches)==1,len(matches)
+          arg=matches[0].group(1)
+          assert s.count("if (pcHandleEdgeTouch("+arg+")) return true;")==1
+          assert s.count("private boolean pcHandleEdgeTouch(")==1
+          assert 'return super.dispatchTouchEvent('+arg+');' in s
+          assert 'pcEdgeBackGate.keyboard();' in s
+          assert 'pcDp(448)' in s and 'pcStyleSaveAction(cancel, false)' in s
+          print("PASS single merged override, ordinary trackpad delegation, ESC gate, and compact Save As")
+          PY
+          mkdir -p "$RUNNER_TEMP/pc-java-full-preflight"
+          find "$JAVA_ROOT" -name '*.java' -type f | sort > preservation-report/android7-build2-java-files.txt
+          test -s preservation-report/android7-build2-java-files.txt
+          javac -d "$RUNNER_TEMP/pc-java-full-preflight" -classpath "$SDK_JAR" @preservation-report/android7-build2-java-files.txt 2>&1 | tee preservation-report/android7-build2-java-preflight.txt
+          echo "PASS: all staged Android Java sources compiled against API 35" | tee -a preservation-report/android7-build2-java-preflight.txt
+      - name: Install Android toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.100.0"
+          targets: aarch64-linux-android,wasm32-unknown-unknown
+      - name: Enable predictive Back in the actual cargo-apk2 generated manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Android.4 used these exact crate versions; cargo-apk2 has no
+          # Cargo.toml field for enableOnBackInvokedCallback in this version.
+          cargo install cargo-apk2 --version 1.5.0 --locked
+          ROOT="${CARGO_HOME:-$HOME/.cargo}/registry/src"
+          APK2="$(find "$ROOT" -mindepth 2 -maxdepth 2 -type d -name cargo-apk2-1.5.0 -print -quit)"
+          NDK2="$(find "$ROOT" -mindepth 2 -maxdepth 2 -type d -name ndk-build2-1.5.0 -print -quit)"
+          test -n "$APK2" && test -n "$NDK2"
+          mkdir -p "$RUNNER_TEMP/pc-apk2"
+          cp -a "$APK2" "$RUNNER_TEMP/pc-apk2/cargo-apk2"
+          cp -a "$NDK2" "$RUNNER_TEMP/pc-apk2/ndk-build2"
+          python3 - "$RUNNER_TEMP/pc-apk2" <<'PY'
+          import pathlib, sys, tomllib
+          root=pathlib.Path(sys.argv[1])
+          manifest=root/"ndk-build2/src/manifest.rs"
+          s=manifest.read_text()
+          old='        quick_xml::se::to_writer(&mut buf, &self).map_err(NdkError::Serialize)?;'
+          assert s.count(old)==1,"Unexpected ndk-build2 1.5.0 serializer"
+          new=old+'''
+                  // PhotoCraft test candidate only; preserve generated content.
+                  if self.package == "com.artcraft.photocraft" {
+                      assert!(buf.matches("<application").count() == 1);
+                      assert!(!buf.contains("android:enableOnBackInvokedCallback="));
+                      let filter = r#"<intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="content"/><data android:scheme="file"/><data android:mimeType="image/*"/><data android:mimeType="application/x-photocraft"/><data android:mimeType="application/vnd.adobe.photoshop"/><data android:mimeType="application/octet-stream"/><data android:mimeType="application/pdf"/></intent-filter>"#;
+                      assert_eq!(buf.matches("</activity>").count(), 1, "expected one PhotoCraft activity");
+                      buf = buf.replacen("</activity>", &format!("{}</activity>", filter), 1);
+                      buf = buf.replacen("<application",
+                          "<application android:enableOnBackInvokedCallback=\\"true\\"", 1);
+                  }'''
+          manifest.write_text(s.replace(old,new,1))
+          p=root/"cargo-apk2/Cargo.toml"
+          s=p.read_text()
+          assert "patch" not in tomllib.loads(s)
+          s+='\n[patch.crates-io]\nndk-build2 = { path = "../ndk-build2" }\n'
+          tomllib.loads(s)
+          p.write_text(s)
+          print("PASS: cargo-apk2 serializer patched for isolated package, predictive Back and file associations")
+          PY
+          cargo install --path "$RUNNER_TEMP/pc-apk2/cargo-apk2" --offline --force
+          cargo apk2 --version
+      - name: Confirm permanent V2 reference without using production signing keys
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p reference
+          APK=reference/PhotoCraft-v0.24.3-android.7-arm64-v8a.apk
+          curl --fail --location --retry 3 'https://github.com/KosmosSG/artcraft-android/releases/download/photocraft-v0.24.3-android.7/PhotoCraft-v0.24.3-android.7-arm64-v8a.apk' -o "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$APK" > preservation-report/stable-v2-certificate.txt
+          grep -Fiq 'edda8ab30390e383e10450193b8ae5864312a6ff80e9d6c7f3437816524e6936' preservation-report/stable-v2-certificate.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" > preservation-report/stable-v2-package.txt
+          grep -Fq "name='com.artcraft.photocraft'" preservation-report/stable-v2-package.txt
+          grep -Fq "versionCode='16790018'" preservation-report/stable-v2-package.txt
+          grep -Fq "versionName='0.24.3-android.7'" preservation-report/stable-v2-package.txt
+          rm -rf reference
+      - name: Compile approved Android.1 production identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ARTCRAFT_TARGET_SDK=35 ARTCRAFT_BUILD_TOOLS_VERSION=35.0.0
+          export CARGO_BUILD_JOBS=2 CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_STRIP=symbols
+          export PHOTOCRAFT_OVERRIDE_VERSION=0.24.4-android.1
+          mkdir -p keys
+          test ! -e keys/artcraft-builder.jks
+          python3 - <<'PY' > keys/.keystore-password
+          import secrets
+          print(secrets.token_urlsafe(32))
+          PY
+          chmod 600 keys/.keystore-password
+          TEST_KEY_PASSWORD="$(<keys/.keystore-password)"
+          keytool -genkeypair -noprompt -keystore keys/artcraft-builder.jks -storetype JKS -storepass "$TEST_KEY_PASSWORD" -keypass "$TEST_KEY_PASSWORD" -alias artcraftbuilder -keyalg RSA -keysize 2048 -validity 30 -dname "CN=PhotoCraft CI Disposable Test, OU=CI, O=ArtCraft, C=US"
+          chmod 600 keys/artcraft-builder.jks
+          EXPECTED_CERT="$(keytool -exportcert -keystore keys/artcraft-builder.jks -alias artcraftbuilder -storepass "$TEST_KEY_PASSWORD" | sha256sum | awk '{print tolower($1)}')"
+          echo "EXPECTED_CERT=$EXPECTED_CERT" >> "$GITHUB_ENV"
+          bash build.sh -photocraft
+          test -s output/photocraft-0.24.4.apk
+          mkdir -p verified
+          cp output/photocraft-0.24.4.apk verified/PhotoCraft-v0.24.4-android.1-ARM64-TEMP-SIGNED.apk
+      - name: Verify production APK package, version, ABI and disposable signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=verified/PhotoCraft-v0.24.4-android.1-ARM64-TEMP-SIGNED.apk
+          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$AAPT" dump badging "$APK" | tee verified/package.txt
+          "$AAPT" dump xmltree "$APK" AndroidManifest.xml > verified/manifest.txt
+          grep -E 'enableOnBackInvokedCallback.*(0xffffffff|0x1|true)[[:space:]]*$' verified/manifest.txt
+          # Verify the patched Java handler is present in the actual packaged DEX.
+          python3 - "$APK" <<'PY'
+          import sys,zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              dex=b"".join(z.read(n) for n in z.namelist() if n.startswith("classes") and n.endswith(".dex"))
+              for marker in (b"pcMoveTaskToBackground", b"pcCreateGestureBackCallback", b"pcFinishSystemBack", b"pcHandleEdgeTouch", b"PcEdgeBackGate", b"PhotoCraft confirmed touch edge Back", b"pcRouteUnconfirmedBack", b"pcStyleSaveAction", b"moveTaskToBack", b"registerOnBackInvokedCallback", b"PhotoCraft system Back: task backgrounded=", b"PhotoCraft keyboard Escape routed", b"artcraftHardwareKeys", b"Save As", b"File format", b"File name", b"Choose location", b"File to save: ", b"pcSaveNameStem", b"pcOpenExternalUrl", b"Photoshop Large Document PSB"):
+                  assert marker in dex,marker
+          print("PASS: packaged Back handling, Save As formats and native browser bridge verified")
+          PY
+          grep -Fq "name='com.artcraft.photocraft'" verified/package.txt
+          grep -Fq "versionName='0.24.4-android.1'" verified/package.txt
+          grep -Fq "versionCode='16783364'" verified/package.txt
+          grep -Fq 'android.intent.action.VIEW' verified/manifest.txt
+          grep -Fq 'application/x-photocraft' verified/manifest.txt
+          grep -Fq 'application/vnd.adobe.photoshop' verified/manifest.txt
+          "$APKSIGNER" verify --verbose --print-certs "$APK" > verified/signer.txt
+          ACTUAL_CERT="$(awk -F': ' '/Signer #1 certificate SHA-256 digest/ {print tolower($2)}' verified/signer.txt | tr -d ':')"
+          test "$ACTUAL_CERT" = "$EXPECTED_CERT"
+          test "$ACTUAL_CERT" != "edda8ab30390e383e10450193b8ae5864312a6ff80e9d6c7f3437816524e6936"
+          unzip -tq "$APK"
+          python3 - "$APK" <<'PY'
+          import sys,zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              libs=[n for n in z.namelist() if n.startswith("lib/") and n.endswith(".so")]
+              assert libs and all(n.startswith("lib/arm64-v8a/") for n in libs),libs
+              assert any("ic_launcher" in n for n in z.namelist())
+          PY
+          sha256sum "$APK" > verified/SHA256SUMS.txt
+          printf 'upstream=%s\nbaseline=%s\ncommit=%s\n' "$NEXT_UPSTREAM" "$PUBLISHED_ANDROID7" "$GITHUB_SHA" > verified/SOURCE.txt
+      - name: Best-effort Golden Rules review evidence
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          apk=Path("verified/PhotoCraft-v0.24.4-android.1-ARM64-TEMP-SIGNED.apk")
+          review=Path("preservation-report/v0244-code-review-diff-check.txt")
+          rules={
+            "Code review":{"status":"reviewed_with_limits","detail":"Overlay whitespace check; semantic review and runtime verification not complete","diff_check":review.read_text()[:8000]},
+            "APK size optimization":{"status":"measured","bytes":apk.stat().st_size,"detail":"Retained existing release strip and cold-path optimization settings; no size gate"},
+            "Performance optimization":{"status":"not_measured"},
+            "Memory optimization":{"status":"not_measured"},
+            "GPU optimization":{"status":"not_measured"},
+            "Input optimization":{"status":"partial","detail":"Merged single touch override, full staged Java preflight and edge classifier regression; HONOR runtime verification pending"},
+            "Battery and thermal optimization":{"status":"not_measured"},
+            "Security hardening":{"status":"partial","detail":"Production package and disposable signer verified; dependency audit not completed"},
+            "UI/UX optimization":{"status":"partial","detail":"Compact filename dropdown and saved shortcut search source checks; visual/device validation pending"},
+            "Regression and feature verification":{"status":"partial","detail":"Overlay applied and ARM64 compiled; behavioral/device checks pending"}
+          }
+          Path("verified/golden-pretest-evidence.json").write_text(json.dumps({"rules":rules,"device_tested":False},indent=2)+"\n")
+          Path("verified/android5-desktop-source.json").write_text(Path("preservation-report/android5-desktop-source.json").read_text())
+          PY
+      - name: Verify stripped ARM64 binary and prepare optimized unsigned signing input
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=verified/PhotoCraft-v0.24.4-android.1-ARM64-TEMP-SIGNED.apk
+          test -s "$APK"
+          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          SIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          ZIPALIGN="$ANDROID_HOME/build-tools/35.0.0/zipalign"
+          READELF="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          SO=build/photocraft/target/aarch64-linux-android/release/libphotocraft_android.so
+          test -f "$SO"
+          "$SIGNER" verify --verbose "$APK"
+          "$AAPT" dump badging "$APK" | grep -Fq "name='com.artcraft.photocraft'"
+          "$AAPT" dump badging "$APK" | grep -Fq "versionName='0.24.4-android.1'"
+          if "$READELF" -S "$SO" | grep -Eq '\.debug_line|\.debug_info'; then
+            echo "::warning::Debug symbols detected; recording best-effort size optimisation limitation"
+          fi
+          # The previously validated V2 unsigned converter is patched ONLY
+          # in the ephemeral CI checkout, using the exact approved test code.
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("tools/photocraft_v021_unsigned_release_input.py")
+          s=p.read_text()
+          replacements={
+            'VERSION = "0.21.0-android.5"':'VERSION = "0.24.4-android.1"',
+            'TEST_CODE = 16782592':'TEST_CODE = 16783364',
+            'STABLE_CODE = 16790012':'STABLE_CODE = 16790018',
+            'RELEASE_CODE = 16790013':'RELEASE_CODE = 16790019',
+          }
+          for a,b in replacements.items():
+              assert s.count(a)==1, "Unexpected original V2 converter contents"
+              s=s.replace(a,b)
+          a='dst.writestr(info, raw)'
+          assert s.count(a)==1
+          s=s.replace(a,'dst.writestr(info, raw, compresslevel=9 if info.compress_type == zipfile.ZIP_DEFLATED else None)')
+          p.write_text(s)
+          PY
+          python3 tools/photocraft_v021_unsigned_release_input.py --self-test
+          mkdir -p signing-input
+          python3 tools/photocraft_v021_unsigned_release_input.py \
+            --candidate "$APK" \
+            --output signing-input/PhotoCraft-v0.24.4-android.1-arm64-v8a-UNSIGNED.apk \
+            --aapt "$AAPT" --apksigner "$SIGNER" --zipalign "$ZIPALIGN" \
+            --report signing-input/RELEASE-SIGNING-INPUT-VERIFICATION.json
+          SIZE="$(stat -c %s signing-input/PhotoCraft-v0.24.4-android.1-arm64-v8a-UNSIGNED.apk)"
+          echo "Optimized unsigned production APK size: $SIZE bytes"
+          echo "APK size measured; best-effort optimisation, no size gate."
+          
+          # Check that conversion changes only the versionCode and removes signature records.
+          "$AAPT" dump xmltree signing-input/PhotoCraft-v0.24.4-android.1-arm64-v8a-UNSIGNED.apk AndroidManifest.xml > signing-input/manifest.txt
+          grep -E 'enableOnBackInvokedCallback.*(0xffffffff|0x1|true)[[:space:]]*$' signing-input/manifest.txt
+          python3 - "$APK" signing-input/PhotoCraft-v0.24.4-android.1-arm64-v8a-UNSIGNED.apk <<'PY'
+          import sys,zipfile,hashlib
+          from pathlib import Path
+          sys.path.insert(0,str(Path("tools").resolve()))
+          from photocraft_v021_unsigned_release_input import version_code_axml,TEST_CODE,RELEASE_CODE
+          def signatures(n):
+              n=n.upper()
+              return n.startswith("META-INF/") and (n.endswith((".SF",".RSA",".DSA",".EC")) or n=="META-INF/MANIFEST.MF")
+          with zipfile.ZipFile(sys.argv[1]) as a,zipfile.ZipFile(sys.argv[2]) as b:
+              expected={n:hashlib.sha256(a.read(n)).digest() for n in a.namelist() if not signatures(n) and n!="AndroidManifest.xml"}
+              actual={n:hashlib.sha256(b.read(n)).digest() for n in b.namelist() if n!="AndroidManifest.xml"}
+              assert expected==actual,"Unsigned payload changed"
+              assert version_code_axml(a.read("AndroidManifest.xml"),TEST_CODE,RELEASE_CODE)==b.read("AndroidManifest.xml")
+          print("PASS: all APK entries preserved except signatures and monotonic versionCode; Back opt-in retained")
+          PY
+          cp verified/golden-pretest-evidence.json signing-input/
+          (cd signing-input && sha256sum *.apk > SHA256SUMS.txt)
+          echo "Optimized production APK prepared, unsigned until original V2 signer is available." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Compare owner-tested APK and production input payloads
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/approved-candidate"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48295127590" | jq -e '.conclusion=="success" and .head_sha=="d789a8405e5e6418fed24bef2799083cd8a3fef2"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16283062776/zip" > "$RUNNER_TEMP/approved-candidate.zip"
+          echo "901ab3ef2e863e9412785c92c0b73e3cbdc6a7fb5544409dc6f78b3a0e6fb31c  $RUNNER_TEMP/approved-candidate.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/approved-candidate.zip" -d "$RUNNER_TEMP/approved-candidate"
+          CANDIDATE="$(find "$RUNNER_TEMP/approved-candidate" -type f -name '*.apk')"
+          test -f "$CANDIDATE"
+          PROD=signing-input/PhotoCraft-v0.24.4-android.1-arm64-v8a-UNSIGNED.apk
+          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          "$AAPT" dump xmltree "$CANDIDATE" AndroidManifest.xml > preservation-report/test-manifest.txt
+          "$AAPT" dump xmltree "$PROD" AndroidManifest.xml > preservation-report/production-manifest.txt
+          python3 - "$CANDIDATE" "$PROD" <<'PY'
+          import sys,zipfile,hashlib,json
+          from pathlib import Path
+          with zipfile.ZipFile(sys.argv[1]) as c,zipfile.ZipFile(sys.argv[2]) as p:
+              def code(z):
+                  return {n:hashlib.sha256(z.read(n)).hexdigest() for n in z.namelist() if (n.startswith("lib/") and n.endswith(".so")) or (n.startswith("classes") and n.endswith(".dex"))}
+              a,b=code(c),code(p)
+              assert a and a.keys()==b.keys(), "Candidate/production code entry mismatch"
+              report={"candidate_run":48295127590,"candidate_owner_approved":True,"production_device_tested":False,"code_entries":[{"path":n,"candidate_sha256":a[n],"production_sha256":b[n],"identical":a[n]==b[n]} for n in sorted(a)]}
+              out=Path("preservation-report/candidate-production-code-comparison.json")
+              out.write_text(json.dumps(report,indent=2)+"\n")
+              print(out.read_text())
+          c=Path("preservation-report/test-manifest.txt").read_text()
+          p=Path("preservation-report/production-manifest.txt").read_text()
+          for feature in ("enableOnBackInvokedCallback","android.intent.action.VIEW","application/x-photocraft","application/vnd.adobe.photoshop"):
+              assert feature in c and feature in p, feature
+          print("PASS: candidate archive digest, code-entry inventory and required manifest features. Hash differences recorded, not proof of runtime equivalence.")
+          PY
+          cp preservation-report/candidate-production-code-comparison.json signing-input/
+          rm -rf "$RUNNER_TEMP/approved-candidate" "$RUNNER_TEMP/approved-candidate.zip"
+      - name: Delete disposable signing keys and throwaway signed APK
+        if: always()
+        shell: bash
+        run: |
+          rm -f keys/artcraft-builder.jks keys/.keystore-password verified/PhotoCraft-v0.24.4-android.1-ARM64-TEMP-SIGNED.apk
+
+      - name: Upload optimized unsigned APK for original V2 signing
+        uses: actions/upload-artifact@v4
+        with:
+          name: PhotoCraft-v0.24.4-android.1-OPTIMIZED-UNSIGNED-V2-SIGNING-INPUT
+          path: signing-input/*
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Compiler diagnostic summary
+        if: failure()
+        shell: bash
+        run: |
+          if compgen -G 'logs/photocraft*.log' > /dev/null; then
+            grep -En -A 8 'error(\[E[0-9]+\])?:|failed to|could not compile' logs/photocraft*.log | tail -n 240 || true
+          fi
+      - name: Upload preservation evidence (source only, no APK or signing keys)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PhotoCraft-v0244-android1-production-evidence
+          path: |
+            preservation-report/
+            logs/photocraft*.log
+          if-no-files-found: warn
+          retention-days: 14

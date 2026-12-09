@@ -6,3 +6,5 @@
 2026-12-09: Build 19 retries after correcting escaped newlines in the method-scoped Java patch; continue source preflight before ARM64 compilation.
 2026-12-09: Build 20 uses the already-verified Save As declaration as its method boundary, independent of reconstructed whitespace; run complete preflight before compilation.
 2026-12-09: Build 21 scopes Save As cleanup to the reconstructed picker method's unique error callback; preserve variable catch/formatting differences and report source excerpt if ambiguous.
+
+2026-12-09 Build 22: final-job resource recovery; Cargo jobs 1, LTO off, four codegen units, opt-level 3, bounded Gradle and runner resource diagnostics. Preserve test-only identity, preflight gates and Android integrations.

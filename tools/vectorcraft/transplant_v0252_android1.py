@@ -627,9 +627,12 @@ fn vc_menu_touch(ctx: &egui::Context, raw: &mut egui::RawInput) {
     src = once(src, '    let mut owned = contact.is_some();', """    let home_key = Id::new("vc-android-home-rect").with(ctx.viewport_id());
     let home = ctx.data(|d| d.get_temp::<Option<egui::Rect>>(home_key).flatten());
     let menu_open = craft::menu::bar::is_open(ctx) || egui::Popup::is_any_open(ctx);
-    let modal = overlay::any_open(ctx, overlay::OpenFilter::Modal)
-        || overlay::modal_elsewhere(ctx, ctx.viewport_id());
-    let home = home.filter(|_| !menu_open && !modal && !ctx.text_edit_focused());
+    // Android installs NoWindows: there is no secondary native viewport.
+    // Use public Craft key-owner/modal state and egui's public modal layer.
+    // Conservatively leave overlays and text editing to their existing owners.
+    let overlay_blocked = overlay::any_open(ctx, overlay::OpenFilter::Keys)
+        || ctx.memory(|memory| memory.top_modal_layer().is_some());
+    let home = home.filter(|_| !menu_open && !overlay_blocked && !ctx.text_edit_focused());
     if contact.is_none() && let Some(rect) = home {
         if ctx.input(|i| i.pointer.hover_pos().is_none())
             && !raw.events.iter().any(|e| matches!(e, Event::PointerMoved(_) | Event::PointerButton { .. } | Event::Touch { .. }))
@@ -645,7 +648,13 @@ fn vc_menu_touch(ctx: &egui::Context, raw: &mut egui::RawInput) {
                 owned = true;
             }
             TouchPhase::Start if contact.is_none() && craft::menu::bar::is_open(ctx) => {""")
+    assert "overlay::modal_elsewhere(" not in src
+    assert "overlay::any_open(ctx, overlay::OpenFilter::Keys)" in src
+    assert "ctx.memory(|memory| memory.top_modal_layer().is_some())" in src
+    assert "use craft::window::system::NoWindows;" in src
+    assert "Arc::new(NoWindows)" in src
     host.write_text(src)
+    print("PASS: welcome routing uses public Craft overlay and egui modal state in single-window Android host")
     print("PASS: welcome-screen touch scroll and pointerless trackpad wheel routing staged")
 
 

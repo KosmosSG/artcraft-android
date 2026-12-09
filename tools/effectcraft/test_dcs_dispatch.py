@@ -25,7 +25,7 @@ class DispatchBehavior(unittest.TestCase):
             (root/'android/view/KeyEvent.java').write_text('''package android.view;
 public class KeyEvent {
  public static final int ACTION_DOWN=0,ACTION_UP=1,KEYCODE_D=32,KEYCODE_C=31,KEYCODE_S=47,KEYCODE_ESCAPE=111,KEYCODE_W=51,KEYCODE_Q=45,KEYCODE_O=43,KEYCODE_N=42,FLAG_SOFT_KEYBOARD=2;
- int key,action,repeat,flags; boolean modified; boolean ctrl,shift,alt;
+ int key,action,repeat,flags; boolean modified; boolean ctrl; public boolean shift,alt;
  public KeyEvent(int k,int a,int r,boolean m,int f){key=k;action=a;repeat=r;modified=m;flags=f;ctrl=m;}
  public int getKeyCode(){return key;} public int getAction(){return action;}
  public int getRepeatCount(){return repeat;} public int getFlags(){return flags;}
@@ -60,6 +60,7 @@ public class Harness extends Parent {
   h.dispatchKeyEvent(event(47,0,0,false,2)); check(h.forwarded==3); check(h.ecUnsavedDialog(true)==0);
   h.dispatchKeyEvent(event(31,0,0,false,0)); check(h.ecUnsavedDialog(true)==2);
   h.dispatchKeyEvent(event(31,1,0,false,0)); h.dispatchKeyEvent(event(47,0,0,false,0)); check(h.ecUnsavedDialog(true)==3);
+  check(h.dispatchKeyEvent(event(47,1,0,false,0)));
   check(!h.imeWanted && h.hides>=1);
   h.ecUnsavedDialog(false);
   check(h.dispatchKeyEvent(event(51,0,0,true,0)));

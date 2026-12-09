@@ -116,6 +116,7 @@ jobs:
           grep -Fq 'fn moved_pixels_in_place(' builder/source/vectorcraft/crates/ui-egui/src/canvas/raster.rs
           python3 candidate/tools/vectorcraft/test_v0253_word_pan.py builder 2>&1 | tee candidate-build-diagnostics/word-pan-validation.log
           grep -Fq 'PASS: pinned eframe geometry, visibility, checked surface and transparency APIs staged' candidate-build-diagnostics/upstream-transplant.log
+          grep -Fq 'PASS: desktop rfd excluded on Android; shared save flow and installed genuine SAF file service retained' candidate-build-diagnostics/upstream-transplant.log
           test -s candidate-build-diagnostics/eframe-api-port.json
           rustfmt --edition 2024 --config skip_children=true --emit stdout builder/vendor/egui-wgpu/src/lib.rs >/dev/null
           rustfmt --edition 2024 --config skip_children=true --emit stdout builder/vendor/egui-wgpu/src/winit.rs >/dev/null
@@ -435,6 +436,7 @@ jobs:
           grep -Fq 'fn moved_pixels_in_place(' builder/source/vectorcraft/crates/ui-egui/src/canvas/raster.rs
           python3 candidate/tools/vectorcraft/test_v0253_word_pan.py builder 2>&1 | tee candidate-build-diagnostics/word-pan-validation.log
           grep -Fq 'PASS: pinned eframe geometry, visibility, checked surface and transparency APIs staged' candidate-build-diagnostics/upstream-transplant.log
+          grep -Fq 'PASS: desktop rfd excluded on Android; shared save flow and installed genuine SAF file service retained' candidate-build-diagnostics/upstream-transplant.log
           test -s candidate-build-diagnostics/eframe-api-port.json
           rustfmt --edition 2024 --config skip_children=true --emit stdout builder/vendor/egui-wgpu/src/lib.rs >/dev/null
           rustfmt --edition 2024 --config skip_children=true --emit stdout builder/vendor/egui-wgpu/src/winit.rs >/dev/null
@@ -629,6 +631,7 @@ jobs:
           test ! -e builder/keys/artcraft-builder.jks
           # Verify final dependency resolution inside the builder after all vendor copies.
           cp candidate/tools/vectorcraft/bind_v0252_android1_craft_libs.py builder/tools/
+          cp candidate/tools/vectorcraft/audit_v0253_android_graph.py builder/tools/
           python3 - <<'PY'
           from pathlib import Path
           p=Path("builder/lib/build-common.sh")
@@ -638,6 +641,7 @@ jobs:
           gate='''if [[ "$APP" == "vectorcraft" ]]; then
               cargo metadata --manifest-path "$SRC/Cargo.toml" --format-version 1 --filter-platform aarch64-linux-android > "$RUNNER_TEMP/vc-final-metadata.json"
               python3 "$ROOT/tools/bind_v0252_android1_craft_libs.py" "$ROOT" --metadata "$RUNNER_TEMP/vc-final-metadata.json"
+              python3 "$ROOT/tools/audit_v0253_android_graph.py" "$ANDROID_DIR/Cargo.toml" "$ROOT/../candidate-build-diagnostics/android-graph"
           fi
           '''
           s=s.replace(anchor,gate+anchor,1)
@@ -816,6 +820,7 @@ jobs:
           grep -Fq 'fn moved_pixels_in_place(' builder/source/vectorcraft/crates/ui-egui/src/canvas/raster.rs
           python3 candidate/tools/vectorcraft/test_v0253_word_pan.py builder 2>&1 | tee candidate-build-diagnostics/word-pan-validation.log
           grep -Fq 'PASS: pinned eframe geometry, visibility, checked surface and transparency APIs staged' candidate-build-diagnostics/upstream-transplant.log
+          grep -Fq 'PASS: desktop rfd excluded on Android; shared save flow and installed genuine SAF file service retained' candidate-build-diagnostics/upstream-transplant.log
           test -s candidate-build-diagnostics/eframe-api-port.json
           rustfmt --edition 2024 --config skip_children=true --emit stdout builder/vendor/egui-wgpu/src/lib.rs >/dev/null
           rustfmt --edition 2024 --config skip_children=true --emit stdout builder/vendor/egui-wgpu/src/winit.rs >/dev/null
@@ -1054,6 +1059,7 @@ jobs:
           test ! -e builder/keys/artcraft-builder.jks
           # Verify final dependency resolution inside the builder after all vendor copies.
           cp candidate/tools/vectorcraft/bind_v0252_android1_craft_libs.py builder/tools/
+          cp candidate/tools/vectorcraft/audit_v0253_android_graph.py builder/tools/
           python3 - <<'PY'
           from pathlib import Path
           p=Path("builder/lib/build-common.sh")
@@ -1063,6 +1069,7 @@ jobs:
           gate='''if [[ "$APP" == "vectorcraft" ]]; then
               cargo metadata --manifest-path "$SRC/Cargo.toml" --format-version 1 --filter-platform aarch64-linux-android > "$RUNNER_TEMP/vc-final-metadata.json"
               python3 "$ROOT/tools/bind_v0252_android1_craft_libs.py" "$ROOT" --metadata "$RUNNER_TEMP/vc-final-metadata.json"
+              python3 "$ROOT/tools/audit_v0253_android_graph.py" "$ANDROID_DIR/Cargo.toml" "$ROOT/../candidate-build-diagnostics/android-graph"
           fi
           '''
           s=s.replace(anchor,gate+anchor,1)

@@ -40,3 +40,7 @@ Build 6 run 48207776053 failed before Rust compilation because two dialogs conta
 ## Build 9: dropdown visual correction
 
 Owner reports Build 8 otherwise good. Replace only the Save As floating format popup with a full-width inline expanding menu to prevent it covering hints or footer. Single accent highlight, no boxed inactive row, keyboard Up/Down/Enter selection and Escape closes list before closing Save As. Filename, extension validation, SAF, keyboard routing, gesture protection and all other overlays unchanged. Build 8 remains tested fallback. VersionCode 16800028; isolated ARM64 test only. Actual appearance and input require device testing.
+
+## Build 10: targeted tool icon polish
+
+Owner confirms Build 9 overall good; Selection and Hand toolbar glyphs look unusual. Replace concave filled Selection path with two convex pieces and use matching hollow Direct Selection silhouette. Draw Hand as a connected palm/finger/thumb outline. Align optional custom arrow glyph, preserve hotspot and native system Grab/Grabbing cursor, leave tool actions, hit targets and branding untouched. Save As and all Build 9 overlays unchanged. Source checks and ARM64 compilation; physical visual check remains pending. VersionCode 16800029; isolated test only, no permanent signing or publication.

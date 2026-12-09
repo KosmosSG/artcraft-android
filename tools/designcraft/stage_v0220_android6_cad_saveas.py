@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build 12: CADCraft-inspired Save As styling, no save or input backend changes."""
+"""Build 13: CADCraft-inspired Save As styling, no save or input backend changes."""
 from pathlib import Path
 import sys
 
@@ -51,7 +51,8 @@ def main(android):
     for line in ['                    crate::rtl::label(ui, egui::RichText::new(title).font(semibold(title_size)));',
                  '            crate::rtl::label(ui, egui::RichText::new(title).font(semibold(title_size)));']:
         once(d, '\n'+line+'\n', '\n'+line.replace('semibold(title_size)', 'title_font.clone()')+'\n')
-    once(d, '        let margin = egui::Frame::popup(ui.style()).inner_margin;\n        let title_row', '        let margin = dc_frame.unwrap_or_else(|| egui::Frame::popup(ui.style())).inner_margin;\n        let title_row')
+    once(d, '            crate::rtl::label(ui, egui::RichText::new(title).font(title_font.clone()));\n        }\n        let margin = egui::Frame::popup(ui.style()).inner_margin;\n        let title_row',
+            '            crate::rtl::label(ui, egui::RichText::new(title).font(title_font.clone()));\n        }\n        let margin = dc_frame.unwrap_or_else(|| egui::Frame::popup(ui.style())).inner_margin;\n        let title_row')
     once(d, '''                            ui.spacing_mut().interact_size.y = 30.0;
                             ui.spacing_mut().item_spacing.y = 6.0;
                             ui.add(egui::Label::new(egui::RichText::new(

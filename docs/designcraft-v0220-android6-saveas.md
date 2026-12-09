@@ -36,3 +36,7 @@ Adds editable filename prefilled from current document path/title, full-width fi
 ## Build 8: source-staging correction
 
 Build 6 run 48207776053 failed before Rust compilation because two dialogs contain `let title_top = ui.cursor().top();`. Narrow the staging anchor to the unique preceding `ui.set_max_width(width);` in the general modal. The pinned upstream was inspected and both title text anchors were individually unique. Build 7's filename feature is unchanged. VersionCode 16800027. Build 5 remains the device-tested baseline. No permanent signing or publication.
+
+## Build 9: dropdown visual correction
+
+Owner reports Build 8 otherwise good. Replace only the Save As floating format popup with a full-width inline expanding menu to prevent it covering hints or footer. Single accent highlight, no boxed inactive row, keyboard Up/Down/Enter selection and Escape closes list before closing Save As. Filename, extension validation, SAF, keyboard routing, gesture protection and all other overlays unchanged. Build 8 remains tested fallback. VersionCode 16800028; isolated ARM64 test only. Actual appearance and input require device testing.

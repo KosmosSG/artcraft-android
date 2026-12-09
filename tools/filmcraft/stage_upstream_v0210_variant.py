@@ -15,13 +15,13 @@ INSERT = """    code = version_code(version)
         import os
         if version != "0.21.1":
             raise SystemExit("STOP: FilmCraft upstream checkout is not v0.21.1")
-        if os.environ.get("FILMCRAFT_ANDROID_VERSION_NAME") != "0.21.1-android.8-test":
+        if os.environ.get("FILMCRAFT_ANDROID_VERSION_NAME") != "0.21.1-android.9-test":
             raise SystemExit("STOP: incorrect FilmCraft temporary version name")
-        if os.environ.get("FILMCRAFT_EPHEMERAL_VERSION_CODE") != "2101008":
+        if os.environ.get("FILMCRAFT_EPHEMERAL_VERSION_CODE") != "2101009":
             raise SystemExit("STOP: incorrect FilmCraft temporary version code")
-        if os.environ.get("FILMCRAFT_TEST_PACKAGE") != "com.artcraft.filmcraft.candidate_v0211a8":
+        if os.environ.get("FILMCRAFT_TEST_PACKAGE") != "com.artcraft.filmcraft.candidate_v0211a9":
             raise SystemExit("STOP: this variant requires a separate install package")
-        code = 2101008
+        code = 2101009
 """
 
 def patch_text(source: str) -> str:

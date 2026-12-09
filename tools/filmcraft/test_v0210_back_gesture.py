@@ -20,35 +20,32 @@ assert "PRIORITY_DEFAULT" in methods
 assert "OnBackAnimationCallback" in methods and "SDK_INT >= 34" in methods
 assert "if (!confirmedSwipe)" in methods and "fcCancelEditorFromBack();" in methods
 assert methods.index("if (!confirmedSwipe)") < methods.index("moveTaskToBack(true);")
-assert "boolean confirmed = started && progressed;" in methods
-assert "validEdge && event.getProgress() > 0f" in methods
-assert "setSystemGestureExclusionRects" in methods
-assert "TOOL_TYPE_FINGER" in methods and "SOURCE_TOUCHSCREEN" in methods
-assert "if (confirmed) fcCommitNavigation(true);" in methods
-assert "fcInstallEdgeHandles();" in patches["Install touch-only edge handles"]
-# Execute the same pure Java gesture classifier used by the Activity.
+assert "boolean confirmed = gesture.commit();" in methods
+assert "gesture.start(edge == android.window.BackEvent.EDGE_LEFT" in methods
+assert "|| edge == android.window.BackEvent.EDGE_RIGHT" in methods
+assert "onBackCancelled() { gesture.cancel(); }" in methods
+assert "getProgress()" not in methods
+assert "setSystemGestureExclusionRects" not in methods
+assert "fcInstallEdgeHandles" not in source
+assert "controller.show(WindowInsets.Type.navigationBars())" in patches["Keep Java system navigation gestures available"]
+assert "controller.hide(WindowInsets.Type.statusBars())" in patches["Keep Java system navigation gestures available"]
+assert "0x0000_0002" not in patches["Keep Rust fullscreen refresh from hiding navigation"]
+assert 'java = java.replace(legacy_hide, "", 1)' in source
+# Execute the actual Java confirmation state machine; no Android framework required.
 import subprocess
 import tempfile
-classifier = methods[methods.index("    static final class FcEdgeSwipe {"):methods.index("    private void fcInstallEdgeHandles()")]
+classifier = methods[methods.index("    static final class FcEdgeConfirmation {"):methods.index("    private static final class FcBackApi34 {")]
 fixture_java = "public class FcGestureTest {\n" + classifier + """
     static void check(boolean value) { if (!value) throw new AssertionError(); }
     public static void main(String[] args) {
-        FcEdgeSwipe left = new FcEdgeSwipe(true, 2f);
-        FcEdgeSwipe right = new FcEdgeSwipe(false, 2f);
-        left.begin(0, 300); check(left.end(100, 310));
-        right.begin(1000, 300); check(right.end(900, 300));
-        left.begin(0, 300); check(!left.end(20, 300));
-        right.begin(1000, 300); check(!right.end(1100, 300));
-        left.begin(0, 300); left.move(30, 450); check(!left.end(120, 300));
-        left.begin(0, 300); left.cancel(); check(!left.end(120, 300));
-        check(!left.end(120, 300));
-        right.begin(1000, 300); check(!right.end(950, 380));
-        left.begin(0, 300); check(left.end(100, 300)); check(!left.end(100, 300));
-        left.begin(0, 300); check(left.end(50, 312));
-        right.begin(1000, 300); check(right.end(950, 312));
-        left.begin(0, 300); check(!left.end(47, 300));
-        left.begin(0, 300); check(!left.end(50, 350));
-        right.begin(1000, 300); check(!right.end(950, 350));
+        FcEdgeConfirmation g = new FcEdgeConfirmation();
+        check(!g.commit());  // ambiguous keyboard callback, no edge start
+        g.start(true); check(g.commit());  // committed edge, no progress
+        check(!g.commit());  // no stale authorization
+        g.start(false); check(!g.commit());  // unsupported edge
+        g.start(true); g.cancel(); check(!g.commit());
+        g.start(true); check(g.commit());  // next gesture still works
+        g.start(true); g.start(false); check(!g.commit());
     }
 }
 """
@@ -57,8 +54,7 @@ with tempfile.TemporaryDirectory() as tmp:
     source_java.write_text(fixture_java)
     subprocess.run(["javac", str(source_java)], check=True)
     subprocess.run(["java", "-cp", tmp, "FcGestureTest"], check=True)
-print("PASS: actual Java left/right gesture classifier, short/wrong-direction/vertical/cancelled swipe rejection")
-assert "onBackCancelled() { started = false; progressed = false; }" in methods
+print("PASS: actual Java edge start/commit without progress, cancelled and unconfirmed callback rejection")
 assert "activity.fcCommitNavigation(false)" in methods
 assert "fcCommitNavigation(false);" in methods
 assert "@Override public void onBackPressed()" in methods

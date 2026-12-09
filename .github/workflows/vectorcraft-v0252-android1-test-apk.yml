@@ -86,7 +86,16 @@ jobs:
           bash candidate/tools/vectorcraft/reconstruct_v0241_android16.sh
           mv builder/source/vectorcraft builder/source/vectorcraft-v0241-reference
           mv latest builder/source/vectorcraft
-          python3 candidate/tools/vectorcraft/transplant_v0252_android1.py builder builder/source/vectorcraft-v0241-reference
+          mkdir -p candidate-build-diagnostics
+          python3 -m py_compile candidate/tools/vectorcraft/transplant_v0252_android1.py
+          python3 candidate/tools/vectorcraft/transplant_v0252_android1.py builder builder/source/vectorcraft-v0241-reference 2>&1 | tee candidate-build-diagnostics/upstream-transplant.log
+          grep -Fq 'PASS: v0.25.3 tooling trace explicitly ported' candidate-build-diagnostics/upstream-transplant.log
+          grep -Fq 'PASS: welcome-screen touch scroll and pointerless trackpad wheel routing staged' candidate-build-diagnostics/upstream-transplant.log
+          grep -Fq 'final int accent = Color.rgb(255, 159, 0);' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
+          grep -Fq 'final int accentText = Color.rgb(45, 0, 0);' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
+          grep -Fq 'vcAllowSystemEdgeBack();' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
+          grep -Fq 'vcSaveButton("Choose location", accent, accent, accentText)' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
+          grep -Fq 'nameInput.getText().toString().trim()' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
           # Fail cheaply if the actual candidate sources lack the device fixes.
           grep -Fq 'controller.show(WindowInsets.Type.navigationBars());' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
           grep -Fq 'vc_menu_touch(ctx, raw);' builder/adapters/vectorcraft/src/lib.rs
@@ -390,7 +399,16 @@ jobs:
           bash candidate/tools/vectorcraft/reconstruct_v0241_android16.sh
           mv builder/source/vectorcraft builder/source/vectorcraft-v0241-reference
           mv latest builder/source/vectorcraft
-          python3 candidate/tools/vectorcraft/transplant_v0252_android1.py builder builder/source/vectorcraft-v0241-reference
+          mkdir -p candidate-build-diagnostics
+          python3 -m py_compile candidate/tools/vectorcraft/transplant_v0252_android1.py
+          python3 candidate/tools/vectorcraft/transplant_v0252_android1.py builder builder/source/vectorcraft-v0241-reference 2>&1 | tee candidate-build-diagnostics/upstream-transplant.log
+          grep -Fq 'PASS: v0.25.3 tooling trace explicitly ported' candidate-build-diagnostics/upstream-transplant.log
+          grep -Fq 'PASS: welcome-screen touch scroll and pointerless trackpad wheel routing staged' candidate-build-diagnostics/upstream-transplant.log
+          grep -Fq 'final int accent = Color.rgb(255, 159, 0);' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
+          grep -Fq 'final int accentText = Color.rgb(45, 0, 0);' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
+          grep -Fq 'vcAllowSystemEdgeBack();' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
+          grep -Fq 'vcSaveButton("Choose location", accent, accent, accentText)' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
+          grep -Fq 'nameInput.getText().toString().trim()' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
           # Fail cheaply if the actual candidate sources lack the device fixes.
           grep -Fq 'controller.show(WindowInsets.Type.navigationBars());' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
           grep -Fq 'vc_menu_touch(ctx, raw);' builder/adapters/vectorcraft/src/lib.rs
@@ -756,7 +774,16 @@ jobs:
           bash candidate/tools/vectorcraft/reconstruct_v0241_android16.sh
           mv builder/source/vectorcraft builder/source/vectorcraft-v0241-reference
           mv latest builder/source/vectorcraft
-          python3 candidate/tools/vectorcraft/transplant_v0252_android1.py builder builder/source/vectorcraft-v0241-reference
+          mkdir -p candidate-build-diagnostics
+          python3 -m py_compile candidate/tools/vectorcraft/transplant_v0252_android1.py
+          python3 candidate/tools/vectorcraft/transplant_v0252_android1.py builder builder/source/vectorcraft-v0241-reference 2>&1 | tee candidate-build-diagnostics/upstream-transplant.log
+          grep -Fq 'PASS: v0.25.3 tooling trace explicitly ported' candidate-build-diagnostics/upstream-transplant.log
+          grep -Fq 'PASS: welcome-screen touch scroll and pointerless trackpad wheel routing staged' candidate-build-diagnostics/upstream-transplant.log
+          grep -Fq 'final int accent = Color.rgb(255, 159, 0);' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
+          grep -Fq 'final int accentText = Color.rgb(45, 0, 0);' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
+          grep -Fq 'vcAllowSystemEdgeBack();' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
+          grep -Fq 'vcSaveButton("Choose location", accent, accent, accentText)' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
+          grep -Fq 'nameInput.getText().toString().trim()' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
           # Fail cheaply if the actual candidate sources lack the device fixes.
           grep -Fq 'controller.show(WindowInsets.Type.navigationBars());' builder/adapters/vectorcraft/java/com/artcraft/vectorcraft/VectorCraftActivity.java
           grep -Fq 'vc_menu_touch(ctx, raw);' builder/adapters/vectorcraft/src/lib.rs
@@ -1221,7 +1248,7 @@ jobs:
           ## Owner-tested Build 22 follow-up (v0.25.3)
           - Welcome/Home: one-finger drag and two-finger trackpad scroll down/up; preset taps still activate once; side panels and canvas gestures unchanged.
           - Swipe from each screen edge with an unsaved document; task stays in Recents and the same document/undo history returns. ESC must not minimise.
-          - Save As follows CADCraft layout: editable filename, format dropdown, Cancel, terracotta Vc Choose location button; verify cancellation and extension handling.
+          - Save As follows CADCraft layout: editable filename, format dropdown, Cancel, approved Vc orange (#FF9F00) Choose location with deep-maroon (#2D0000) text button; verify cancellation and extension handling.
           - Check dark dialog on portrait/landscape tablet and physical keyboard.
           - Verify upstream v0.25.3 changes against protected Android features and original branding.
 

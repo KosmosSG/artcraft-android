@@ -115,6 +115,11 @@ jobs:
           grep -Fq 'pub fn take_android_menu_bits()' builder/source/vectorcraft/crates/ui-egui/src/menus.rs
           grep -Fq 'fn moved_pixels_in_place(' builder/source/vectorcraft/crates/ui-egui/src/canvas/raster.rs
           python3 candidate/tools/vectorcraft/test_v0253_word_pan.py builder 2>&1 | tee candidate-build-diagnostics/word-pan-validation.log
+          grep -Fq 'PASS: pinned eframe geometry, visibility, checked surface and transparency APIs staged' candidate-build-diagnostics/upstream-transplant.log
+          test -s candidate-build-diagnostics/eframe-api-port.json
+          rustfmt --edition 2024 --config skip_children=true --emit stdout builder/vendor/egui-wgpu/src/lib.rs >/dev/null
+          rustfmt --edition 2024 --config skip_children=true --emit stdout builder/vendor/egui-wgpu/src/winit.rs >/dev/null
+          rustfmt --edition 2024 --config skip_children=true --emit stdout builder/vendor/egui-wgpu/src/renderer.rs >/dev/null
           grep -Fq 'vc_publish_pan_route' builder/source/craft-libs/crates/ui-contract/src/runtime/wheel.rs
           # Re-run the actual native scope and SAF queue tests, never substitute source-only success.
           rustc --edition=2024 --test candidate/tools/vectorcraft/native_pan_origin_v0252.rs -o "$RUNNER_TEMP/vc-pan-tests"
@@ -429,6 +434,11 @@ jobs:
           grep -Fq 'pub fn take_android_menu_bits()' builder/source/vectorcraft/crates/ui-egui/src/menus.rs
           grep -Fq 'fn moved_pixels_in_place(' builder/source/vectorcraft/crates/ui-egui/src/canvas/raster.rs
           python3 candidate/tools/vectorcraft/test_v0253_word_pan.py builder 2>&1 | tee candidate-build-diagnostics/word-pan-validation.log
+          grep -Fq 'PASS: pinned eframe geometry, visibility, checked surface and transparency APIs staged' candidate-build-diagnostics/upstream-transplant.log
+          test -s candidate-build-diagnostics/eframe-api-port.json
+          rustfmt --edition 2024 --config skip_children=true --emit stdout builder/vendor/egui-wgpu/src/lib.rs >/dev/null
+          rustfmt --edition 2024 --config skip_children=true --emit stdout builder/vendor/egui-wgpu/src/winit.rs >/dev/null
+          rustfmt --edition 2024 --config skip_children=true --emit stdout builder/vendor/egui-wgpu/src/renderer.rs >/dev/null
           grep -Fq 'vc_publish_pan_route' builder/source/craft-libs/crates/ui-contract/src/runtime/wheel.rs
           # Re-run the actual native scope and SAF queue tests, never substitute source-only success.
           rustc --edition=2024 --test candidate/tools/vectorcraft/native_pan_origin_v0252.rs -o "$RUNNER_TEMP/vc-pan-tests"
@@ -805,6 +815,11 @@ jobs:
           grep -Fq 'pub fn take_android_menu_bits()' builder/source/vectorcraft/crates/ui-egui/src/menus.rs
           grep -Fq 'fn moved_pixels_in_place(' builder/source/vectorcraft/crates/ui-egui/src/canvas/raster.rs
           python3 candidate/tools/vectorcraft/test_v0253_word_pan.py builder 2>&1 | tee candidate-build-diagnostics/word-pan-validation.log
+          grep -Fq 'PASS: pinned eframe geometry, visibility, checked surface and transparency APIs staged' candidate-build-diagnostics/upstream-transplant.log
+          test -s candidate-build-diagnostics/eframe-api-port.json
+          rustfmt --edition 2024 --config skip_children=true --emit stdout builder/vendor/egui-wgpu/src/lib.rs >/dev/null
+          rustfmt --edition 2024 --config skip_children=true --emit stdout builder/vendor/egui-wgpu/src/winit.rs >/dev/null
+          rustfmt --edition 2024 --config skip_children=true --emit stdout builder/vendor/egui-wgpu/src/renderer.rs >/dev/null
           grep -Fq 'vc_publish_pan_route' builder/source/craft-libs/crates/ui-contract/src/runtime/wheel.rs
           # Re-run the actual native scope and SAF queue tests, never substitute source-only success.
           rustc --edition=2024 --test candidate/tools/vectorcraft/native_pan_origin_v0252.rs -o "$RUNNER_TEMP/vc-pan-tests"

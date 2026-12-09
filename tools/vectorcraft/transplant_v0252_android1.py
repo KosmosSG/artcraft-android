@@ -6,6 +6,7 @@ from patch_v0252_android1_ime_lifecycle import patch as ime_lifecycle
 from patch_v0252_android1_pointer_repaint import patch as pointer_repaint
 from patch_v0253_eframe_apis import patch as eframe_apis
 from patch_v0253_android_dialogs import patch as android_dialogs
+from patch_v0253_save_preview_escape import patch as save_preview_escape
 import argparse
 import shutil
 import subprocess
@@ -996,6 +997,7 @@ def main(root, baseline):
     stylus_wheel(root, baseline)
     device_regressions(root)
     save_format_selector(root)
+    save_preview_escape(root)
     file_manager_associations(root)
     print("PASS: combined protected-baseline transplant source stage")
 

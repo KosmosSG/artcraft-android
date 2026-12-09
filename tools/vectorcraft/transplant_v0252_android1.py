@@ -251,6 +251,15 @@ def back_to_background(root):
         }
     }
 
+    private void vcAllowSystemEdgeBack() {
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            View decor = getWindow().getDecorView();
+            decor.setSystemGestureExclusionRects(java.util.Collections.emptyList());
+            View content = decor.findViewById(android.R.id.content);
+            if (content != null) content.setSystemGestureExclusionRects(java.util.Collections.emptyList());
+        }
+    }
+
     private void vcUnregisterBackCallback() {
         if (android.os.Build.VERSION.SDK_INT >= 33 && vcBackCallback != null) {
             getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(vcBackCallback);
@@ -259,7 +268,7 @@ def back_to_background(root):
     }
 """)
     java = once(java, "        super.onCreate(savedInstanceState);",
-                "        super.onCreate(savedInstanceState);\n        vcRegisterBackCallback();")
+                "        super.onCreate(savedInstanceState);\n        vcRegisterBackCallback();\n        getWindow().getDecorView().post(this::vcAllowSystemEdgeBack);")
     java = once(java, "    protected void onDestroy() {",
                 "    protected void onDestroy() {\n        vcUnregisterBackCallback();")
     # Android 13+ requires the opt-in on the generated Activity manifest.
@@ -267,7 +276,7 @@ def back_to_background(root):
     generator = root / "lib/android_project.py"
     source = generator.read_text()
     manifest_anchor = '        for key, attr in ACTIVITY_ATTRS:'
-    source = once(source, manifest_anchor, '''        if activity.get("name") == "com.artcraft.vectorcraft.VectorCraftActivity":
+    source = once(source, manifest_anchor, '''        if android_meta.get("package") == "com.artcraft.vectorcraft" and activity.get("name") in (".VectorCraftActivity", "com.artcraft.vectorcraft.VectorCraftActivity"):
             attrs.append('android:enableOnBackInvokedCallback="true"')
 ''' + manifest_anchor)
     assert java.count("moveTaskToBack(true);") == 1
@@ -350,6 +359,7 @@ def device_regressions(root):
         "controller.hide(WindowInsets.Type.statusBars());\n                controller.show(WindowInsets.Type.navigationBars());")
     java = once(java, "WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE",
         "WindowInsetsController.BEHAVIOR_DEFAULT")
+    java = once(java, "            applyImmersiveFullscreen();\n            // Some Android keyboards", "            applyImmersiveFullscreen();\n            vcAllowSystemEdgeBack();\n            // Some Android keyboards")
     java = once(java, "View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY\n                            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE\n                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION\n                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN\n                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION\n                            | View.SYSTEM_UI_FLAG_FULLSCREEN",
         "View.SYSTEM_UI_FLAG_LAYOUT_STABLE\n                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN\n                            | View.SYSTEM_UI_FLAG_FULLSCREEN")
     # Activity dispatch is a second passive observer when MagicOS delivers
@@ -509,6 +519,46 @@ fn vc_menu_touch(ctx: &egui::Context, raw: &mut egui::RawInput) {
 """
     host.write_text(src)
     print("PASS: Vc icon inset, navigation gestures, native pen route, touch menu and DCS hints staged")
+
+    canvas = root / "source/vectorcraft/crates/ui-egui/src/canvas.rs"
+    source = canvas.read_text()
+    anchor = "    let full = ui.available_rect_before_wrap();\n    if crate::menus::home_showing(app) {"
+    replacement = """    let full = ui.available_rect_before_wrap();
+    #[cfg(target_os = "android")]
+    ui.ctx().data_mut(|d| {
+        let key = egui::Id::new("vc-android-home-rect").with(ui.ctx().viewport_id());
+        if crate::menus::home_showing(app) {
+            d.insert_temp(key, full);
+        } else {
+            d.remove::<egui::Rect>(key);
+        }
+    });
+    if crate::menus::home_showing(app) {"""
+    canvas.write_text(once(source, anchor, replacement))
+
+    src = host.read_text()
+    src = once(src, '    let mut owned = contact.is_some();', """    let home = ctx.data(|d| d.get_temp::<egui::Rect>(Id::new("vc-android-home-rect").with(ctx.viewport_id())));
+    let menu_open = craft::menu::bar::is_open(ctx) || egui::Popup::is_any_open(ctx);
+    let modal = overlay::any_open(ctx, overlay::OpenFilter::Modal)
+        || overlay::modal_elsewhere(ctx, ctx.viewport_id());
+    let home = home.filter(|_| !menu_open && !modal && !ctx.text_edit_focused());
+    if contact.is_none() && let Some(rect) = home {
+        if ctx.input(|i| i.pointer.hover_pos().is_none())
+            && !raw.events.iter().any(|e| matches!(e, Event::PointerMoved(_) | Event::PointerButton { .. } | Event::Touch { .. }))
+            && raw.events.iter().any(|e| matches!(e, Event::MouseWheel { modifiers, .. } if !modifiers.any()))
+        {
+            raw.events.insert(0, Event::PointerMoved(rect.center()));
+        }
+    }
+    let mut owned = contact.is_some();""")
+    src = once(src, 'TouchPhase::Start if contact.is_none() && craft::menu::bar::is_open(ctx) => {',
+        """TouchPhase::Start if contact.is_none() && home.is_some_and(|r| r.contains(*pos)) => {
+                contact = Some((*device_id, *id, *pos, *pos, false));
+                owned = true;
+            }
+            TouchPhase::Start if contact.is_none() && craft::menu::bar::is_open(ctx) => {""")
+    host.write_text(src)
+    print("PASS: welcome-screen touch scroll and pointerless trackpad wheel routing staged")
 
 
 

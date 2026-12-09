@@ -186,10 +186,15 @@ jobs:
               exit 1
             fi
           done
+          echo "All required native DEX markers verified."
           aapt dump xmltree "$apk" AndroidManifest.xml > dist/manifest.txt
+          echo "Checking packaged local DWG worker asset..."
           unzip -Z1 "$apk" | grep -Fxq 'assets/cadcraft-dwg-worker'
+          echo "Checking DWG File Manager MIME association..."
           grep -Fq 'image/vnd.dwg' dist/manifest.txt
+          echo "Checking DXF File Manager MIME association..."
           grep -Fq 'image/vnd.dxf' dist/manifest.txt
+          echo "Checking Android VIEW file opening route..."
           grep -Fq 'android.intent.action.VIEW' dist/manifest.txt
           (cd dist && sha256sum CADCraft-v0.21.0-android.5-ARM64-TEST.apk > SHA256SUMS.txt)
 

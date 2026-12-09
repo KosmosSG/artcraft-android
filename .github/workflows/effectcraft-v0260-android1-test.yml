@@ -19,6 +19,7 @@ on:
       - tools/effectcraft/patch_v0260_rustsec.py
       - tools/effectcraft/test_v0260_rustsec.py
       - tools/effectcraft/test_back_minimize.py
+      - tools/effectcraft/test_dcs_dispatch.py
       - tools/effectcraft/test_file_associations.py
       - tools/effectcraft/integrate_updater.py
       - tools/effectcraft/android_updater.rs
@@ -77,6 +78,7 @@ jobs:
             tools/effectcraft/patch_v0260_rustsec.py \
             tools/effectcraft/test_v0260_rustsec.py \
             tools/effectcraft/test_back_minimize.py \
+            tools/effectcraft/test_dcs_dispatch.py \
             tools/effectcraft/test_file_associations.py \
             tools/effectcraft/integrate_updater.py \
             tools/effectcraft/android_updater.rs \

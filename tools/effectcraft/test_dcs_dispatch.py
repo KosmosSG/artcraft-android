@@ -24,14 +24,14 @@ class DispatchBehavior(unittest.TestCase):
             (root/'android/view').mkdir(parents=True)
             (root/'android/view/KeyEvent.java').write_text('''package android.view;
 public class KeyEvent {
- public static final int ACTION_DOWN=0,ACTION_UP=1,KEYCODE_D=32,KEYCODE_C=31,KEYCODE_S=47,KEYCODE_ESCAPE=111,KEYCODE_W=51,KEYCODE_Q=45,FLAG_SOFT_KEYBOARD=2;
- int key,action,repeat,flags; boolean modified; boolean ctrl;
+ public static final int ACTION_DOWN=0,ACTION_UP=1,KEYCODE_D=32,KEYCODE_C=31,KEYCODE_S=47,KEYCODE_ESCAPE=111,KEYCODE_W=51,KEYCODE_Q=45,KEYCODE_O=43,KEYCODE_N=42,FLAG_SOFT_KEYBOARD=2;
+ int key,action,repeat,flags; boolean modified; boolean ctrl,shift,alt;
  public KeyEvent(int k,int a,int r,boolean m,int f){key=k;action=a;repeat=r;modified=m;flags=f;ctrl=m;}
  public int getKeyCode(){return key;} public int getAction(){return action;}
  public int getRepeatCount(){return repeat;} public int getFlags(){return flags;}
  public boolean hasNoModifiers(){return !modified;} public boolean isSystem(){return false;}
- public boolean isCtrlPressed(){return ctrl;} public boolean isShiftPressed(){return false;}
- public boolean isAltPressed(){return false;} public boolean isMetaPressed(){return false;}
+ public boolean isCtrlPressed(){return ctrl;} public boolean isShiftPressed(){return shift;}
+ public boolean isAltPressed(){return alt;} public boolean isMetaPressed(){return false;}
 }''')
             (root/'Harness.java').write_text('''import android.view.KeyEvent;
 class Parent { int forwarded=0; public boolean dispatchKeyEvent(KeyEvent e){forwarded++;return false;}
@@ -41,6 +41,15 @@ public class Harness extends Parent {
 ''' + body + '''
  static KeyEvent event(int k,int a,int r,boolean m,int f){return new KeyEvent(k,a,r,m,f);}
  static void check(boolean b){if(!b) throw new AssertionError();}
+ static void shortcut(Harness h,int code,boolean shift,boolean alt,int expected){
+  KeyEvent down=event(code,0,0,true,0); down.shift=shift; down.alt=alt;
+  check(h.dispatchKeyEvent(down)); check(h.ecPollPhysicalShortcut()==expected);
+  KeyEvent repeat=event(code,0,1,true,0); repeat.shift=shift; repeat.alt=alt;
+  check(h.dispatchKeyEvent(repeat)); check(h.ecPollPhysicalShortcut()==0);
+  // Modifier released before the letter: the matching key-up is still owned.
+  check(h.dispatchKeyEvent(event(code,1,0,false,0)));
+  check(h.ecPollPhysicalShortcut()==0);
+ }
  public static void main(String[] args){
   Harness h=new Harness();
   h.dispatchKeyEvent(event(32,0,0,false,0)); check(h.forwarded==1); check(h.ecUnsavedDialog(true)==0);
@@ -64,8 +73,14 @@ public class Harness extends Parent {
   check(h.ecPollPhysicalShortcut()==0);
   check(h.dispatchKeyEvent(event(51,0,0,false,0)));
   check(h.ecPollPhysicalShortcut()==0);
+  shortcut(h,47,false,false,5);
+  shortcut(h,47,true,false,3);
+  shortcut(h,43,false,false,6);
+  shortcut(h,42,false,true,7);
+  shortcut(h,47,true,false,3);
  }
 }''')
-            subprocess.run(['javac','android/view/KeyEvent.java','Harness.java'],cwd=root,check=True,capture_output=True)
+            compile_result = subprocess.run(['javac','android/view/KeyEvent.java','Harness.java'],cwd=root,capture_output=True,text=True)
+            self.assertEqual(compile_result.returncode, 0, compile_result.stdout + compile_result.stderr)
             execution = subprocess.run(['java','-ea','Harness'],cwd=root,capture_output=True,text=True)
             self.assertEqual(execution.returncode, 0, execution.stdout + execution.stderr)

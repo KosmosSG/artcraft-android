@@ -61,19 +61,74 @@ def host(root):
     shutil.copyfile(HERE / "android_host_v0252.rs", path.with_name("android_host_v0252.rs"))
     print("PASS: protected adapter migrated, existing Java/JNI/IME/stylus and secure updater retained")
 
+def port_tooling_trace(root, baseline):
+    """Port diagnostic counters to v0.25.3's split preview pipeline.
+    Keep upstream sampled previews, panic handling and commit/cancel semantics.
+    """
+    p = root / "source/vectorcraft/crates/engine/src/tooling.rs"
+    s = p.read_text()
+    old = (baseline / "crates/engine/src/tooling.rs").read_text()
+    for name in ("TOOL_TEXT_CALLS", "EDIT_GENERATED", "EDIT_DEFERRED", "EDIT_ACCEPTED", "EDIT_REJECTED"):
+        assert "android_typing_trace::" + name in old, "Missing baseline trace " + name
+    s = once(s, "        let acts = self.with_tool_cx(view, |t, cx| t.text_input(cx, text));", """        let acts = self.with_tool_cx(view, |t, cx| {
+            crate::android_typing_trace::bump(&crate::android_typing_trace::TOOL_TEXT_CALLS);
+            t.text_input(cx, text)
+        });""")
+    s = once(s, "                Action::Preview(cmd, p) => {", """                Action::Preview(cmd, p) => {
+                    if cmd == "text.editRange" { crate::android_typing_trace::bump(&crate::android_typing_trace::EDIT_GENERATED); }""")
+    s = once(s, "                            it.preview = Some((cmd, p));", """                            if cmd == "text.editRange" { crate::android_typing_trace::bump(&crate::android_typing_trace::EDIT_DEFERRED); }
+                            it.preview = Some((cmd, p));""")
+    # The actual preview is now in run_preview rather than inline.
+    start = s.index("    fn run_preview(")
+    stop = s.index("\n    /// With Real-time Drawing off", start)
+    part = s[start:stop]
+    part = once(part, "            Ok(v) => {", """            Ok(v) => {
+                if cmd == "text.editRange" { crate::android_typing_trace::bump(&crate::android_typing_trace::EDIT_ACCEPTED); }""")
+    part = once(part, '            Err(e) => log::warn!("preview {cmd}: {e}"),', """            Err(e) => {
+                if cmd == "text.editRange" {
+                    crate::android_typing_trace::bump(&crate::android_typing_trace::EDIT_REJECTED);
+                    ui.push(UiRequest::Status("Text edit rejected; copy Keyboard Diagnostics.".into()));
+                }
+                log::warn!("preview {cmd}: {e}");
+            },""")
+    s = s[:start] + part + s[stop:]
+    # Real-time drawing disabled takes the deferred preview branch on Commit.
+    start = s.index("                Action::Commit => {", s.index("    fn run_tool_actions("))
+    stop = s.index("                Action::Cancel => {", start)
+    part = s[start:stop]
+    part = once(part, "                            Ok(v) => {", """                            Ok(v) => {
+                                if cmd == "text.editRange" { crate::android_typing_trace::bump(&crate::android_typing_trace::EDIT_ACCEPTED); }""")
+    part = once(part, "                            Err(e) => {", """                            Err(e) => {
+                                if cmd == "text.editRange" {
+                                    crate::android_typing_trace::bump(&crate::android_typing_trace::EDIT_REJECTED);
+                                    ui.push(UiRequest::Status("Text edit rejected; copy Keyboard Diagnostics.".into()));
+                                }""")
+    s = s[:start] + part + s[stop:]
+    assert "self.take_tool_panic()?;" in s and "self.sampled_preview" in s
+    p.write_text(s)
+    print("PASS: v0.25.3 tooling trace explicitly ported; new sampled preview pipeline retained")
+
+
 def ui(root, baseline):
     src = root / "source/vectorcraft/crates/ui-egui/src"
     old = baseline / "crates/ui-egui/src"
     # Copy only clean three-way patches for trace and action IDs.
-    for rel in ("crates/engine/src/lib.rs", "crates/engine/src/tooling.rs",
+    for rel in ("crates/engine/src/lib.rs",
                 "crates/ui-egui/src/menus/run.rs", "crates/ui-egui/src/menus/state.rs"):
         before = subprocess.check_output(["git","-C",str(baseline),"show","HEAD:"+rel])
         target = root / "source/vectorcraft" / rel
         import tempfile
         with tempfile.NamedTemporaryFile() as temp:
             temp.write(before); temp.flush()
-            result = subprocess.run(["git","merge-file","-p",str(target),temp.name,str(baseline/rel)],capture_output=True,check=True)
+            result = subprocess.run(["git","merge-file","-p",str(target),temp.name,str(baseline/rel)],capture_output=True)
+        if result.returncode != 0:
+            # Keep conflicts visible rather than silently choosing an entire side.
+            print(f"MERGE CONFLICT: {rel}", flush=True)
+            for match in re.finditer(rb"(?ms)^<<<<<<< .*?^>>>>>>> [^\n]*", result.stdout):
+                print(match.group().decode("utf-8", errors="replace"), flush=True)
+            result.check_returncode()
         target.write_bytes(result.stdout)
+    port_tooling_trace(root, baseline)
     shutil.copyfile(baseline / "crates/engine/src/android_typing_trace.rs", root / "source/vectorcraft/crates/engine/src/android_typing_trace.rs")
     menus = (old/"menus.rs").read_text()
     bridge = menus[menus.index("// Android-only one-shot requests"):menus.index("#[derive(Clone, Debug)]")]

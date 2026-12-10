@@ -1,4 +1,4 @@
-name: PhotoCraft v0.24.5 Android.1 isolated ARM64 integration TEST
+name: PhotoCraft v0.24.5 Android.1 Build 2 ARM64 trash compatibility TEST
 on:
   push:
     branches:
@@ -1459,6 +1459,52 @@ jobs:
           git -C "$UP" diff --cached --name-status HEAD > "$REPORT/v0245-candidate-files.txt"
           git -C "$UP" diff --cached --check > "$REPORT/v0245-code-review-diff-check.txt" 2>&1 || true
           printf 'baseline=%s\nupstream=%s\n' "$ANDROID2_BASELINE" "$LATEST_UPSTREAM" > "$REPORT/v0245-pins.txt"
+      - name: Fix Android-only RAW Develop trash dependency and retain originals
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import tomllib
+          u=Path("source/photocraft")
+          p=u/"crates/ui-egui/Cargo.toml"
+          s=p.read_text()
+          old='craft = { workspace = true, features = ["dialogs", "update", "automation-agents", "platform-trash"] }'
+          new='craft = { workspace = true, features = ["dialogs", "update", "automation-agents"] }'
+          assert s.count(old)==1,"Unexpected upstream native feature declaration"
+          s=s.replace(old,new,1)
+          anchor="[dev-dependencies]"
+          assert s.count(anchor)==1
+          desktop='''# Android does not provide the desktop trash crate backend. RAW Develop
+          # uses the optional Services.trash callback; without one, originals stay intact.
+          [target.'cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))'.dependencies]
+          craft = { workspace = true, features = ["platform-trash"] }
+
+          '''
+          s=s.replace(anchor,desktop+anchor,1)
+          data=tomllib.loads(s)
+          assert "platform-trash" not in data["target"]['cfg(not(target_arch = "wasm32"))']["dependencies"]["craft"]["features"]
+          assert data["target"]['cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))']["dependencies"]["craft"]["features"]==["platform-trash"]
+          p.write_text(s)
+          # The Android SAF service has no system trash contract. Explicitly
+          # leave the optional service absent: upstream reports the failure,
+          # retains the original and writes settings back where supported.
+          a=Path("adapters/photocraft/src/lib.rs")
+          src=a.read_text()
+          marker="..Services::default()"
+          assert src.count(marker)==1
+          assert "trash:" not in src, "Review existing Android trash service before changing it"
+          a.write_text(src.replace(marker,"trash: None,\n        "+marker,1))
+          film=(u/"crates/ui-egui/src/dialogs/camera_raw_ui/filmstrip.rs").read_text()
+          for token in ["app.services.trash.as_mut()", "this system has no trash", "notTrashed", "kept.push(raw.clone())", "super::sidecar::store_sidecar"]:
+              assert token in film, token
+          desktop_src=(u/"apps/photocraft/src/services.rs").read_text()
+          assert "craft::platform::trash::move_to_trash" in desktop_src
+          print("PASS: Android excludes unsupported desktop trash; originals remain intact; desktop recycle-bin behavior retained")
+          PY
+          git -C source/photocraft diff HEAD -- crates/ui-egui/Cargo.toml > preservation-report/v0245-android-trash.patch
+          git diff HEAD -- adapters/photocraft/src/lib.rs > preservation-report/v0245-android-trash-service.patch
+          git -C source/photocraft diff --check HEAD > preservation-report/v0245-code-review-diff-check.txt 2>&1 || true
       - name: Compile all reconstructed Android Java sources before ARM64 Rust build
         shell: bash
         run: |
@@ -1655,7 +1701,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: PhotoCraft-v0245-android1-build1-evidence
+          name: PhotoCraft-v0245-android1-build2-evidence
           path: |
             preservation-report/
             logs/photocraft*.log

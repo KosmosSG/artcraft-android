@@ -59,6 +59,46 @@ jobs:
           python3 -m py_compile tools/gridcraft/port_v0200_glass_gesture_pilot.py tools/gridcraft/port_v0200_glass_appearance.py
           python3 tools/gridcraft/install_overlay.py builder
           python3 tools/gridcraft/port_v0200_glass_appearance.py builder
+          # Candidate-only Gradle retry: retain the compiled native library and
+          # retry only a confirmed Maven rate limit, never arbitrary compile errors.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("builder/lib/build-common.sh")
+          s = p.read_text()
+          start = s.index('echo "  -> packaging and signing with Gradle ($GRADLE_TASK)"')
+          end = s.index('# A single-module root project', start)
+          original = s[start:end]
+          assert original.count('./gradlew --console=plain "$GRADLE_TASK"') == 1
+          new = r'''echo "  -> packaging and signing with Gradle ($GRADLE_TASK)"
+          gradle_attempt_log="$(mktemp)"
+          for gradle_attempt in 1 2 3 4; do
+              if (
+                  cd "$ANDROID_DIR/android" &&
+                  JAVA_HOME="$GRADLE_JDK" \
+                  ARTCRAFT_KEYSTORE="$ROOT/$KEY" \
+                  ARTCRAFT_KEYSTORE_PASSWORD="$KEY_PASSWORD" \
+                  ARTCRAFT_KEY_ALIAS="artcraftbuilder" \
+                  ARTCRAFT_KEY_PASSWORD="$KEY_PASSWORD" \
+                  ./gradlew --console=plain "$GRADLE_TASK"
+              ) 2>&1 | tee "$gradle_attempt_log" | tee -a "$ROOT/$LOG"; then
+                  rm -f "$gradle_attempt_log"
+                  break
+              else
+                  status=$?
+                  if [[ "$gradle_attempt" -lt 4 ]] && grep -Eqi 'status code 429|HTTP[^[:alnum:]]*429|Too Many Requests' "$gradle_attempt_log"; then
+                      delay=$((45 * (1 << (gradle_attempt - 1))))
+                      echo "  -> Maven rate limited; retry Gradle only after $delay seconds (attempt $gradle_attempt/4)"
+                      sleep "$delay"
+                  else
+                      rm -f "$gradle_attempt_log"
+                      fail "Gradle $GRADLE_TASK failed (exit $status). Log: $ROOT/$LOG"
+                  fi
+              fi
+          done
+
+          '''
+          p.write_text(s[:start] + new + s[end:])
+          PY
           bash -n builder/lib/build-common.sh
           python3 - <<'PY'
           from pathlib import Path
@@ -136,6 +176,14 @@ jobs:
             "$SDKMANAGER" --install 'ndk;27.2.12479018'
           fi
           echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+
+      - name: Cache public Gradle dependency downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: gridcraft-gradle-${{ runner.os }}-agp873-gradle8111-v1
 
       - name: Build size-optimized ARM64 candidate with a fresh disposable key
         shell: bash

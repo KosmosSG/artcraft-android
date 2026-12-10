@@ -14,7 +14,7 @@ permissions:
 
 concurrency:
   group: gridcraft-v0200-android11-glass-gesture-test
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   candidate:
@@ -76,6 +76,11 @@ jobs:
           assert "GC_ANDROID_SAVE_FILENAME_PREVIEW_V1" in dialog
           assert "GC_ANDROID_GLASS_STYLE_V1" in (root / "lib.rs").read_text()
           assert "GC_ANDROID_GLASS_PREFERENCE_V1" in title
+          assert "GC_ANDROID_GLASS_POPUPS_V2" in (root / "lib.rs").read_text()
+          assert "Follow MagicOS" in title
+          assert "gcShowNativeGlassPreview" in native
+          assert "GC_ANDROID_HONOR_GLASS_PREVIEW_V2" in Path("builder/tools/gridcraft_android/GridCraftJavaMethods.java.inc").read_text()
+          assert "GC_ANDROID_GLASS_WHEEL_V2" in Path("builder/tools/gridcraft_android/gridcraft_stylus_wheel.rs").read_text()
           assert "GC_ANDROID_POINT_WHEEL_LOW_LATENCY_V1" in (root / "app/input.rs").read_text()
           assert "android_handle_editor_escape" in (root / "lib.rs").read_text()
           assert "gridcraft_android_take_dcs" in dialog
@@ -156,7 +161,7 @@ jobs:
           fi
           "$BUILD_TOOLS/aapt" dump badging "$APK" > apk-badging.txt
           grep -F "name='com.artcraft.gridcraft.glass11.candidate'" apk-badging.txt
-          grep -F "versionCode='16782346'" apk-badging.txt
+          grep -F "versionCode='16782347'" apk-badging.txt
           grep -F "versionName='0.20.0-android.11-test'" apk-badging.txt
           "$BUILD_TOOLS/aapt" dump xmltree "$APK" AndroidManifest.xml > apk-manifest.txt
           grep -F "enableOnBackInvokedCallback" apk-manifest.txt
@@ -191,7 +196,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p candidate
-          printf "%s\n" "APK size: best effort; see APK-SIZE-REPORT.txt when available" "Code review: targeted source review; full review not performed" "Other checks: see workflow step results; device tests pending; no unverified passes claimed" > candidate/GOLDEN-RULES-REVIEW.txt
+          printf "%s\n" "APK size: best effort; see APK-SIZE-REPORT.txt when available" "Code review: targeted source review; full review not performed" "Other checks: see workflow step results; actual HONOR native glass preview, egui refraction, input latency and device tests not verified; no unverified passes claimed" > candidate/GOLDEN-RULES-REVIEW.txt
 
       - name: Upload test APK only (no release, no production signing)
         uses: actions/upload-artifact@v4

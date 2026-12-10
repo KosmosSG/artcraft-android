@@ -1,0 +1,326 @@
+name: ArtCraft Core v1 CADCraft isolated ARM64 pilot
+on:
+  push:
+    branches:
+      - feature/artcraft-core-cadcraft-pilot
+    paths:
+      - '.github/workflows/artcraft-core-cadcraft-pilot.yml'
+      - 'artcraft-core/navigation/v1/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: artcraft-core-cadcraft-pilot
+  cancel-in-progress: true
+jobs:
+  build-arm64-test:
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref_name == 'feature/artcraft-core-cadcraft-pilot'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 125
+    env:
+      ANDROID_NDK_HOME: /usr/local/lib/android/sdk/ndk/27.2.12479018
+      ANDROID_NDK_ROOT: /usr/local/lib/android/sdk/ndk/27.2.12479018
+      ARTCRAFT_TARGET_SDK: '35'
+      CARGO_PROFILE_RELEASE_STRIP: 'debuginfo'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Checkout exact owner-tested CADCraft overlay
+        uses: actions/checkout@v4
+        with:
+          ref: 586d391aa6e1fcffd3a357a92d8b96299fc6776f
+          path: cadcraft-baseline
+          persist-credentials: false
+
+      - name: Checkout read-only pinned MostafaXS1 Android builder
+        uses: actions/checkout@v4
+        with:
+          repository: MostafaXS1/artcraft-android
+          ref: 52308fbcb26d8d8625f35fc1f048813f8e1e12a8
+          path: reference
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Restore Gradle dependency cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-cadcraft-core-gradle-52308fb-8c0f765-v1
+
+      - name: Prepare Android SDK, NDK and icon tools
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          test -n "$SDKMANAGER"
+          if [[ ! -f "$SDK_ROOT/platforms/android-35/android.jar" ||
+                ! -d "$SDK_ROOT/build-tools/35.0.0" ||
+                ! -d "$SDK_ROOT/ndk/27.2.12479018" ]]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null || true
+            "$SDKMANAGER" --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+          fi
+          echo "$SDK_ROOT/build-tools/35.0.0" >> "$GITHUB_PATH"
+          python3 -m pip install --user --disable-pip-version-check "Pillow>=10,<13"
+
+      - name: Stage pinned official upstream and published Android overlay
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          git clone --depth 1 --branch v0.21.0 https://github.com/storytold/cadcraft.git reference/source/cadcraft
+          test "$(git -C reference/source/cadcraft rev-parse HEAD)" = "8c0f7658a3cadea9c9b303bd1cc80b5108328bc6"
+          # Stage the tested overlay tools AND the exact approved CADCraft artwork.
+          rm -rf tools
+          cp -a cadcraft-baseline/tools tools
+          mkdir -p assets
+          rm -rf assets/cadcraft
+          cp -a cadcraft-baseline/assets/cadcraft assets/cadcraft
+          test -s assets/cadcraft/Cc-launcher-icon.svg
+          cmp cadcraft-baseline/assets/cadcraft/Cc-launcher-icon.svg assets/cadcraft/Cc-launcher-icon.svg
+          sha256sum assets/cadcraft/Cc-launcher-icon.svg
+          echo "Pinned CADCraft artwork and overlay staged"
+          # Keep the new test separate from production and the previous test signer.
+          python3 - <<'PY'
+          from pathlib import Path
+          def exact(path, old, new, count):
+              p = Path(path)
+              s = p.read_text()
+              assert s.count(old) == count, (path, old, s.count(old))
+              p.write_text(s.replace(old, new))
+          exact("tools/cadcraft_android_patch.py", "com.artcraft.cadcraft.candidatev0210a1", "com.artcraft.cadcraft.candidatecorev1", 1)
+          exact("tools/cadcraft_android_patch.py", "0.21.0-android.1", "0.21.0-android.7", 2)
+          exact("tools/cadcraft_android_updater_bridge.rs", "Java_com_artcraft_cadcraft_candidatev0210a1_CadCraftActivity_", "Java_com_artcraft_cadcraft_candidatecorev1_CadCraftActivity_", 2)
+          PY
+          python3 -m py_compile tools/cadcraft_android_patch.py tools/cadcraft_icon_fix.py
+          python3 tools/cadcraft_android_patch.py --source reference/source/cadcraft --reference reference
+          python3 -m py_compile tools/cadcraft_android4_files.py
+          python3 tools/cadcraft_android4_files.py --reference reference
+          python3 -m py_compile tools/cadcraft_android5_dwg.py
+          # The tested DWG overlay itself has two hard-coded JNI names for the previous candidate.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("tools/cadcraft_android5_dwg.py")
+          s = p.read_text()
+          old = "Java_com_artcraft_cadcraft_candidatev0210a8_CadCraftActivity_"
+          assert s.count(old) == 2
+          p.write_text(s.replace(old, "Java_com_artcraft_cadcraft_candidatecorev1_CadCraftActivity_"))
+          PY
+          python3 tools/cadcraft_android5_dwg.py --source reference/source/cadcraft --reference reference
+          grep -Fq CADCRAFT_FORMAT_SELECTOR reference/templates/android/SafActivity.java
+          grep -Fq 'cadDwgWorkerPath' reference/templates/android/SafActivity.java
+          grep -Fq 'OnBackAnimationCallback' reference/templates/android/SafActivity.java
+          grep -Fq 'controller.show(WindowInsets.Type.navigationBars())' reference/templates/android/SafActivity.java
+          grep -Fq 'BackEvent.EDGE_LEFT' reference/templates/android/SafActivity.java
+          grep -Fq 'BackEvent.EDGE_RIGHT' reference/templates/android/SafActivity.java
+          grep -Fq 'onBackCancelled() { edgeStarted = false; }' reference/templates/android/SafActivity.java
+          grep -Fq 'CADCraft: keyboard back mapped to Escape only' reference/lib/build-common.sh
+          ! grep -Fq '0x0000_0100 | 0x0000_0002 | 0x0000_0004' reference/lib/build-common.sh
+          grep -Fq 'cad_configure_dwg_worker(&android_app)' reference/lib/build-common.sh
+          grep -Fq 'Refusing to save non-DWG content' reference/templates/android/SafActivity.java
+          grep -Fq 'Choose location' reference/templates/android/SafActivity.java
+          grep -Fq CADCRAFT_ESCAPE_HANDLED reference/vendor/android-activity/src/native_activity/mod.rs
+          grep -Fq 'image/vnd.dwg' reference/lib/file_associations.py
+          grep -Fq 'CADCRAFT_SHELL_UPDATER_V2' reference/lib/build-common.sh
+          grep -Fq 'cadcraft-dwg-worker' reference/lib/build-common.sh
+          grep -Fq 'cadCheckUpdates' reference/templates/android/SafActivity.java
+          grep -Fq 'Checking for CADCraft updates' reference/templates/android/UpdateCheck.java
+          grep -Fq 'moveTaskToBack(true)' reference/templates/android/SafActivity.java
+          grep -Fq 'registerOnBackInvokedCallback' reference/templates/android/SafActivity.java
+          grep -Fq 'enableOnBackInvokedCallback' reference/lib/android_project.py
+          grep -Fq 'APP_VERSION="0.21.0-android.7"' reference/lib/build-common.sh
+          grep -Fq 'Java_com_artcraft_cadcraft_candidatecorev1_CadCraftActivity_cadWheelButtonNative' reference/source/cadcraft/crates/cadcraft-android-updater-bridge/src/lib.rs
+          grep -Fq 'Java_com_artcraft_cadcraft_candidatecorev1_CadCraftActivity_cadStylusHoverNative' reference/source/cadcraft/crates/cadcraft-android-updater-bridge/src/lib.rs
+          grep -Fq 'cad_stylus_metadata_authorize' reference/vendor/android-activity/src/lib.rs
+          grep -Fq 'Pair Stylus Button' reference/source/cadcraft/crates/ui-egui/src/cadcraft_android_wheel.rs
+          grep -Fq 'crate::framework::escape_pressed(ui.ctx())' reference/source/cadcraft/crates/ui-egui/src/closing.rs
+          ! grep -Fq 'Pen Input Status (TEST)' reference/source/cadcraft/crates/ui-egui/src/cadcraft_android_wheel.rs
+          ! grep -Fq 'Open Wheel Manually (TEST)' reference/source/cadcraft/crates/ui-egui/src/cadcraft_android_wheel.rs
+          test -s reference/assets/cadcraft/cc-icon-1024.png
+
+          # CADCraft v0.21.0 pins an egui PlatformOutput with reset retirement.
+          # Keep the published Android input bridge; no synthetic reset completion.
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("reference/vendor/egui-winit/src/lib.rs")
+          src = path.read_text()
+          old = (
+              '            request_discard_reasons: _, // `egui::Context::run` handles this\n'
+              '        } = platform_output;'
+          )
+          new = (
+              '            request_discard_reasons: _, // `egui::Context::run` handles this\n'
+              '            retired_ime_resets,\n'
+              '        } = platform_output;\n'
+              '\n'
+              '        // CADCRAFT_V0210_IME_RETIREMENT: report requests dropped by egui.\n'
+              '        self.egui_input.events.extend(retired_ime_resets.into_iter().map(|request_id| {\n'
+              '            egui::Event::ImeResetRetired { request_id }\n'
+              '        }));\n'
+              '        // The pinned Android backend cannot acknowledge request-bound native\n'
+              '        // resets. Retire rather than fake completion or flash the keyboard.\n'
+              '        #[cfg(target_os = "android")]\n'
+              '        if let Some(request_id) = ime.as_ref().and_then(|output| output.reset_request) {\n'
+              '            self.egui_input.events.push(egui::Event::ImeResetRetired { request_id });\n'
+              '        }'
+          )
+          assert src.count(old) == 1, "Pinned egui-winit PlatformOutput anchor changed"
+          path.write_text(src.replace(old, new, 1))
+          PY
+          grep -Fq 'CADCRAFT_V0210_IME_RETIREMENT' reference/vendor/egui-winit/src/lib.rs
+
+      - name: Host-test and integrate shared navigation into fully staged Activity
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          module=artcraft-core/navigation/v1
+          mkdir -p "$RUNNER_TEMP/ac-nav"
+          javac -d "$RUNNER_TEMP/ac-nav" "$module/ArtCraftNavigationPolicy.java" "$module/NavigationPolicyTest.java"
+          java -cp "$RUNNER_TEMP/ac-nav" NavigationPolicyTest
+          python3 -m py_compile "$module/integrate_cadcraft.py"
+          python3 "$module/integrate_cadcraft.py" reference/templates/android/SafActivity.java
+          grep -Fq 'artcraftNavigation.consumeEdgeCommit()' reference/templates/android/SafActivity.java
+          grep -Fq 'artcraftNavigation.onEdgeCancelled()' reference/templates/android/SafActivity.java
+          grep -Fq 'artcraftNavigation.allowLegacyBack(' reference/templates/android/SafActivity.java
+
+      - name: Validate upstream DWG worker round-trip on runner (host backend)
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cargo test --manifest-path reference/source/cadcraft/Cargo.toml -p cadcraft-cli --test dwg_worker -- --nocapture
+
+      - name: Install packaging-only retry for Maven rate limits
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cat > "$RUNNER_TEMP/artcraft-gradle-retry.sh" <<'SH'
+          #!/usr/bin/env bash
+          set -uo pipefail
+          log="$(mktemp)"
+          trap 'rm -f "$log"' EXIT
+          for attempt in 1 2 3 4; do
+            if "$@" --max-workers=2 --no-parallel 2>&1 | tee "$log"; then
+              exit 0
+            else
+              status=$?
+            fi
+            if [[ "$attempt" == 4 ]] || ! grep -Ei 'status code 429|HTTP[^[:alnum:]]*429|Too Many Requests' "$log" | grep -qiE '429|Too Many Requests'; then
+              exit "$status"
+            fi
+            delay=$((60 * (2 ** (attempt - 1))))
+            echo "Maven rate limit; retry Gradle packaging only after ${delay}s (attempt ${attempt}/4)"
+            sleep "$delay"
+          done
+          SH
+          chmod +x "$RUNNER_TEMP/artcraft-gradle-retry.sh"
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("reference/lib/build-common.sh")
+          s = p.read_text()
+          old = './gradlew --console=plain "$GRADLE_TASK"'
+          new = 'bash "$RUNNER_TEMP/artcraft-gradle-retry.sh" ./gradlew --console=plain "$GRADLE_TASK"'
+          assert s.count(old) == 1, "Pinned Gradle invocation changed"
+          p.write_text(s.replace(old, new, 1))
+          PY
+          bash -n "$RUNNER_TEMP/artcraft-gradle-retry.sh"
+          bash -n reference/lib/build-common.sh
+
+      - name: Compile optimized isolated ARM64 candidate (no production signer)
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test ! -e reference/keys/artcraft-builder.jks
+          bash reference/build.sh -cadcraft -tag=v0.21.0 --noupdate \
+            -appname=CADCraft -packagename=com.artcraft.cadcraft.candidatecorev1 \
+            -appicon="$GITHUB_WORKSPACE/reference/assets/cadcraft/cc-icon-1024.png"
+          mkdir -p dist
+          src="$(find reference/output -maxdepth 1 -name 'cadcraft-*.apk' -type f -print -quit)"
+          test -s "$src"
+          cp "$src" dist/CADCraft-ArtCraft-Core-v1-ARM64-TEST.apk
+
+      - name: Verify candidate package, version, ABI, JNI and signature
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          apk="dist/CADCraft-ArtCraft-Core-v1-ARM64-TEST.apk"
+          unzip -t "$apk" | tail -1
+          aapt dump badging "$apk" | tee dist/apk-badging.txt
+          grep -Fq "package: name='com.artcraft.cadcraft.candidatecorev1'" dist/apk-badging.txt
+          grep -Fq "versionName='0.21.0-android.7'" dist/apk-badging.txt
+          grep -Fxq "native-code: 'arm64-v8a'" dist/apk-badging.txt
+          apksigner verify --verbose --print-certs "$apk" | tee dist/apk-signing.txt
+          grep -Fq 'Verified using v2 scheme (APK Signature Scheme v2): true' dist/apk-signing.txt
+          mkdir -p "$RUNNER_TEMP/cadcraft-native"
+          unzip -p "$apk" lib/arm64-v8a/libcadcraft_android.so > "$RUNNER_TEMP/cadcraft-native/libcadcraft_android.so"
+          readelf -Ws "$RUNNER_TEMP/cadcraft-native/libcadcraft_android.so" > "$RUNNER_TEMP/cadcraft-native/symbols"
+          grep -F 'Java_com_artcraft_cadcraft_candidatecorev1_CadCraftActivity_cadWheelButtonNative' "$RUNNER_TEMP/cadcraft-native/symbols"
+          grep -F 'Java_com_artcraft_cadcraft_candidatecorev1_CadCraftActivity_cadStylusHoverNative' "$RUNNER_TEMP/cadcraft-native/symbols"
+          grep -F 'Java_com_artcraft_cadcraft_candidatecorev1_CadCraftActivity_cadSetDwgWorkerPath' "$RUNNER_TEMP/cadcraft-native/symbols"
+          : > "$RUNNER_TEMP/cadcraft-native/dex-strings"
+          while read -r dex; do
+            unzip -p "$apk" "$dex" > "$RUNNER_TEMP/cadcraft-native/current.dex"
+            strings "$RUNNER_TEMP/cadcraft-native/current.dex" >> "$RUNNER_TEMP/cadcraft-native/dex-strings"
+          done < <(unzip -Z1 "$apk" | grep -E '^classes[0-9]*[.]dex$')
+          for symbol in ArtCraftNavigationPolicy CADCRAFT_EDGE_BACK_CONFIRMED cadDwgWorkerPath cadSetDwgWorkerPath libcadcraft_dwg_worker.so cadWheelButtonNative cadStylusHoverNative cadStylusIntercept cadMoveTaskToBackground moveTaskToBack registerOnBackInvokedCallback cadCheckUpdates "Checking for CADCraft updates"; do
+            if ! grep -Fq "$symbol" "$RUNNER_TEMP/cadcraft-native/dex-strings"; then
+              echo "Missing expected Android DEX marker: $symbol"
+              exit 1
+            fi
+          done
+          echo "All required native DEX markers verified."
+          aapt dump xmltree "$apk" AndroidManifest.xml > dist/manifest.txt
+          echo "Checking packaged local DWG native executable..."
+          unzip -p "$apk" lib/arm64-v8a/libcadcraft_dwg_worker.so > "$RUNNER_TEMP/cadcraft-native/dwg-worker"
+          test -s "$RUNNER_TEMP/cadcraft-native/dwg-worker"
+          readelf -h "$RUNNER_TEMP/cadcraft-native/dwg-worker" | tee dist/dwg-worker-elf.txt
+          grep -Fq AArch64 dist/dwg-worker-elf.txt
+          readelf -lW "$RUNNER_TEMP/cadcraft-native/dwg-worker" | tee -a dist/dwg-worker-elf.txt
+          grep -Fq '/system/bin/linker64' dist/dwg-worker-elf.txt
+          grep -E 'extractNativeLibs.*(0xffffffff|true)' dist/manifest.txt
+          echo "Checking DWG File Manager MIME association..."
+          grep -Fq 'image/vnd.dwg' dist/manifest.txt
+          echo "Checking DXF File Manager MIME association..."
+          grep -Fq 'image/vnd.dxf' dist/manifest.txt
+          echo "Checking Android VIEW file opening route..."
+          grep -Fq 'android.intent.action.VIEW' dist/manifest.txt
+          (cd dist && sha256sum CADCraft-ArtCraft-Core-v1-ARM64-TEST.apk > SHA256SUMS.txt)
+
+      - name: Record lightweight Golden Rules evidence (review only)
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          apk="dist/CADCraft-ArtCraft-Core-v1-ARM64-TEST.apk"
+          {
+            echo "APK size: $(stat -c %s "$apk") bytes; best effort"
+            echo "Code review: scoped source anchors and compile; best effort; no independent full review"
+            echo "Shared navigation host tests and staged integration: passed"
+            echo "Host DWG round-trip: passed"
+            echo "ARM64 build: passed"
+            echo "APK integrity, package and version: passed"
+            echo "Disposable signature: passed"
+            echo "JNI and native worker ELF packaging: passed"
+            echo "Manifest file associations: passed"
+            echo "Device DWG execution, Save As and input regressions: not measured; owner test required"
+            echo "Production signing and publication: not performed"
+          } > dist/golden-review.txt
+
+      - name: Upload test APK only
+        uses: actions/upload-artifact@v4
+        with:
+          name: CADCraft-ArtCraft-Core-v1-ARM64-TEST
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14

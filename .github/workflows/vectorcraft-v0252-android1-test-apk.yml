@@ -1,4 +1,4 @@
-name: VectorCraft v0.25.3-android.1 Upstream Integration ARM64 TEST ONLY
+name: VectorCraft v0.25.3-android.2 Gesture Pilot ARM64 TEST ONLY
 
 # Reconstruct the immutable Android.16 production source, then port it to pinned v0.25.3.
 # Separate app ID, mandatory compiled gates, disposable signing only.
@@ -6,8 +6,10 @@ name: VectorCraft v0.25.3-android.1 Upstream Integration ARM64 TEST ONLY
 on:
   push:
     branches:
-      - integration/vectorcraft-v0252-android1-20261206
+      - feature/vectorcraft-low-latency-gesture-pilot
     paths:
+      - .github/workflows/vectorcraft-v0252-android1-test-apk.yml
+      - tools/vectorcraft/native_pad_math.rs
       - .github/vectorcraft-v0252-android1.trigger
   workflow_dispatch:
 
@@ -15,21 +17,21 @@ permissions:
   contents: read
 
 concurrency:
-  group: vectorcraft-v0252-android1-upstream-test
+  group: vectorcraft-low-latency-gesture-pilot
   cancel-in-progress: false
 
 jobs:
   behaviour-gates:
     name: Protected compiled behavioural gates
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/vectorcraft-v0252-android1-20261206'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/feature/vectorcraft-low-latency-gesture-pilot'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
       UPSTREAM_SHA: c390b247d77ec5ee50ac5e2bde6acb41c7fa8b9d
       BUILDER_SHA: 52308fbcb26d8d8625f35fc1f048813f8e1e12a8
-      VERSION_NAME: 0.25.3-android.1
-      VERSION_CODE: '16784924'
-      LAST_PUBLISHED_CODE: '16784908'
+      VERSION_NAME: 0.25.3-android.2
+      VERSION_CODE: '16784925'
+      LAST_PUBLISHED_CODE: '16784924'
       ORIGINAL_CERT: 7fc384231187a50f7ac3d6fe45e1f0c5b728e195ef24e783b087dce0d3af93f5
       ARTCRAFT_TARGET_SDK: '35'
       ARTCRAFT_BUILD_TOOLS_VERSION: 35.0.0
@@ -84,6 +86,12 @@ jobs:
           test ! -e builder/keys/artcraft-builder.jks
           test ! -e android-port/keys/artcraft-builder.jks
           bash candidate/tools/vectorcraft/reconstruct_v0241_android16.sh
+          # Replace only the verified pinned trackpad helper; final vendor hook installs this exact file.
+          test -f builder/tools/vectorcraft_pad_math.rs
+          cp candidate/tools/vectorcraft/native_pad_math.rs builder/tools/vectorcraft_pad_math.rs
+          cmp candidate/tools/vectorcraft/native_pad_math.rs builder/tools/vectorcraft_pad_math.rs
+          rustc --edition=2024 --test builder/tools/vectorcraft_pad_math.rs -o "$RUNNER_TEMP/vc-low-latency-pan-tests"
+          "$RUNNER_TEMP/vc-low-latency-pan-tests"
           mv builder/source/vectorcraft builder/source/vectorcraft-v0241-reference
           mv latest builder/source/vectorcraft
           mkdir -p candidate-build-diagnostics
@@ -282,7 +290,7 @@ jobs:
           s=p.read_text()
           old="applicationId '{_groovy(namespace)}.test'"
           assert s.count(old)==1
-          p.write_text(s.replace(old,"applicationId '{_groovy(namespace)}.candidate_v0253a1'",1))
+          p.write_text(s.replace(old,"applicationId '{_groovy(namespace)}.candidate_v0253a2'",1))
           PY
           python3 -m pip install --disable-pip-version-check 'Pillow==11.3.0'
           # Owner supplied a NEW flat Vc artwork; the previous glossy approved
@@ -359,15 +367,15 @@ jobs:
 
   android-preflight:
     name: Android ARM64 source preflight
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/vectorcraft-v0252-android1-20261206'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/feature/vectorcraft-low-latency-gesture-pilot'
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     env:
       UPSTREAM_SHA: c390b247d77ec5ee50ac5e2bde6acb41c7fa8b9d
       BUILDER_SHA: 52308fbcb26d8d8625f35fc1f048813f8e1e12a8
-      VERSION_NAME: 0.25.3-android.1
-      VERSION_CODE: '16784924'
-      LAST_PUBLISHED_CODE: '16784908'
+      VERSION_NAME: 0.25.3-android.2
+      VERSION_CODE: '16784925'
+      LAST_PUBLISHED_CODE: '16784924'
       ORIGINAL_CERT: 7fc384231187a50f7ac3d6fe45e1f0c5b728e195ef24e783b087dce0d3af93f5
       ARTCRAFT_TARGET_SDK: '35'
       ARTCRAFT_BUILD_TOOLS_VERSION: 35.0.0
@@ -422,6 +430,12 @@ jobs:
           test ! -e builder/keys/artcraft-builder.jks
           test ! -e android-port/keys/artcraft-builder.jks
           bash candidate/tools/vectorcraft/reconstruct_v0241_android16.sh
+          # Replace only the verified pinned trackpad helper; final vendor hook installs this exact file.
+          test -f builder/tools/vectorcraft_pad_math.rs
+          cp candidate/tools/vectorcraft/native_pad_math.rs builder/tools/vectorcraft_pad_math.rs
+          cmp candidate/tools/vectorcraft/native_pad_math.rs builder/tools/vectorcraft_pad_math.rs
+          rustc --edition=2024 --test builder/tools/vectorcraft_pad_math.rs -o "$RUNNER_TEMP/vc-low-latency-pan-tests"
+          "$RUNNER_TEMP/vc-low-latency-pan-tests"
           mv builder/source/vectorcraft builder/source/vectorcraft-v0241-reference
           mv latest builder/source/vectorcraft
           mkdir -p candidate-build-diagnostics
@@ -620,7 +634,7 @@ jobs:
           s=p.read_text()
           old="applicationId '{_groovy(namespace)}.test'"
           assert s.count(old)==1
-          p.write_text(s.replace(old,"applicationId '{_groovy(namespace)}.candidate_v0253a1'",1))
+          p.write_text(s.replace(old,"applicationId '{_groovy(namespace)}.candidate_v0253a2'",1))
           PY
           python3 -m pip install --disable-pip-version-check 'Pillow==11.3.0'
           # Owner supplied a NEW flat Vc artwork; the previous glossy approved
@@ -757,15 +771,15 @@ jobs:
   disposable-test-apk:
     name: Optimized ARM64 test APK
     needs: [behaviour-gates, android-preflight]
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/vectorcraft-v0252-android1-20261206'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/feature/vectorcraft-low-latency-gesture-pilot'
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     env:
       UPSTREAM_SHA: c390b247d77ec5ee50ac5e2bde6acb41c7fa8b9d
       BUILDER_SHA: 52308fbcb26d8d8625f35fc1f048813f8e1e12a8
-      VERSION_NAME: 0.25.3-android.1
-      VERSION_CODE: '16784924'
-      LAST_PUBLISHED_CODE: '16784908'
+      VERSION_NAME: 0.25.3-android.2
+      VERSION_CODE: '16784925'
+      LAST_PUBLISHED_CODE: '16784924'
       ORIGINAL_CERT: 7fc384231187a50f7ac3d6fe45e1f0c5b728e195ef24e783b087dce0d3af93f5
       ARTCRAFT_TARGET_SDK: '35'
       ARTCRAFT_BUILD_TOOLS_VERSION: 35.0.0
@@ -824,6 +838,12 @@ jobs:
           test ! -e builder/keys/artcraft-builder.jks
           test ! -e android-port/keys/artcraft-builder.jks
           bash candidate/tools/vectorcraft/reconstruct_v0241_android16.sh
+          # Replace only the verified pinned trackpad helper; final vendor hook installs this exact file.
+          test -f builder/tools/vectorcraft_pad_math.rs
+          cp candidate/tools/vectorcraft/native_pad_math.rs builder/tools/vectorcraft_pad_math.rs
+          cmp candidate/tools/vectorcraft/native_pad_math.rs builder/tools/vectorcraft_pad_math.rs
+          rustc --edition=2024 --test builder/tools/vectorcraft_pad_math.rs -o "$RUNNER_TEMP/vc-low-latency-pan-tests"
+          "$RUNNER_TEMP/vc-low-latency-pan-tests"
           mv builder/source/vectorcraft builder/source/vectorcraft-v0241-reference
           mv latest builder/source/vectorcraft
           mkdir -p candidate-build-diagnostics
@@ -1022,7 +1042,7 @@ jobs:
           s=p.read_text()
           old="applicationId '{_groovy(namespace)}.test'"
           assert s.count(old)==1
-          p.write_text(s.replace(old,"applicationId '{_groovy(namespace)}.candidate_v0253a1'",1))
+          p.write_text(s.replace(old,"applicationId '{_groovy(namespace)}.candidate_v0253a2'",1))
           PY
           python3 -m pip install --disable-pip-version-check 'Pillow==11.3.0'
           # Owner supplied a NEW flat Vc artwork; the previous glossy approved
@@ -1206,7 +1226,7 @@ jobs:
           badging=Path("private-test/badging.txt").read_text()
           resources=Path("private-test/resources.txt").read_text()
           match=re.search(r"^package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'",badging,re.M)
-          assert match and match.groups()==("com.artcraft.vectorcraft.candidate_v0253a1",os.environ["VERSION_CODE"],os.environ["VERSION_NAME"]),match
+          assert match and match.groups()==("com.artcraft.vectorcraft.candidate_v0253a2",os.environ["VERSION_CODE"],os.environ["VERSION_NAME"]),match
           assert re.search(r"^launchable-activity: name='com\.artcraft\.vectorcraft\.VectorCraftActivity'",badging,re.M)
           sig=Path("private-test/signature.txt").read_text()
           fingerprints=re.findall(r"Signer #\d+ certificate SHA-256 digest: ([a-fA-F0-9]{64})",sig)
@@ -1324,6 +1344,11 @@ jobs:
           PY
           cat >> private-test/TEST-NOTES.md <<'EOF'
 
+          ## Android.2 gesture pilot (physical device validation pending)
+          - Compare first movement latency against Android.1 for slow and rapid two-finger trackpad pan, diagonal/reverse movement and pinch transitions.
+          - Test two-finger glass pan separately; this pilot changes trackpad fallback only. Record blank vs complex canvas onset latency; do not claim the 50 ms target until measured.
+          - Verify menus, text focus, stylus, left/right edge Back and Escape remain unaffected.
+
           ## Owner-tested Build 22 follow-up (v0.25.3)
           - Welcome/Home: one-finger drag and two-finger trackpad scroll down/up; preset taps still activate once; side panels and canvas gestures unchanged.
           - Swipe from each screen edge with an unsaved document; task stays in Recents and the same document/undo history returns. ESC must not minimise.
@@ -1342,7 +1367,7 @@ jobs:
       - name: Upload test artifact only — never publish a GitHub Release
         uses: actions/upload-artifact@v4
         with:
-          name: VectorCraft-v0.25.3-android.1-UPSTREAM-INTEGRATION-ARM64-TEST-ONLY
+          name: VectorCraft-v0.25.3-android.2-UPSTREAM-INTEGRATION-ARM64-TEST-ONLY
           path: private-test/
           if-no-files-found: error
           retention-days: 7

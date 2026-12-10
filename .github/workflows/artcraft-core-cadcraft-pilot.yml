@@ -51,6 +51,14 @@ jobs:
         with:
           targets: aarch64-linux-android
 
+      - name: Restore Gradle dependency cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-cadcraft-core-gradle-52308fb-8c0f765-v1
+
       - name: Prepare Android SDK, NDK and icon tools
         shell: bash
         run: |
@@ -193,6 +201,42 @@ jobs:
         run: |
           set -Eeuo pipefail
           cargo test --manifest-path reference/source/cadcraft/Cargo.toml -p cadcraft-cli --test dwg_worker -- --nocapture
+
+      - name: Install packaging-only retry for Maven rate limits
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cat > "$RUNNER_TEMP/artcraft-gradle-retry.sh" <<'SH'
+          #!/usr/bin/env bash
+          set -uo pipefail
+          log="$(mktemp)"
+          trap 'rm -f "$log"' EXIT
+          for attempt in 1 2 3 4; do
+            if "$@" --max-workers=2 --no-parallel 2>&1 | tee "$log"; then
+              exit 0
+            else
+              status=$?
+            fi
+            if [[ "$attempt" == 4 ]] || ! grep -Ei 'status code 429|HTTP[^[:alnum:]]*429|Too Many Requests' "$log" | grep -qiE '429|Too Many Requests'; then
+              exit "$status"
+            fi
+            delay=$((60 * (2 ** (attempt - 1))))
+            echo "Maven rate limit; retry Gradle packaging only after ${delay}s (attempt ${attempt}/4)"
+            sleep "$delay"
+          done
+          SH
+          chmod +x "$RUNNER_TEMP/artcraft-gradle-retry.sh"
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("reference/lib/build-common.sh")
+          s = p.read_text()
+          old = './gradlew --console=plain "$GRADLE_TASK"'
+          new = 'bash "$RUNNER_TEMP/artcraft-gradle-retry.sh" ./gradlew --console=plain "$GRADLE_TASK"'
+          assert s.count(old) == 1, "Pinned Gradle invocation changed"
+          p.write_text(s.replace(old, new, 1))
+          PY
+          bash -n "$RUNNER_TEMP/artcraft-gradle-retry.sh"
+          bash -n reference/lib/build-common.sh
 
       - name: Compile optimized isolated ARM64 candidate (no production signer)
         shell: bash

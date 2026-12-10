@@ -75,9 +75,16 @@ jobs:
           set -Eeuo pipefail
           git clone --depth 1 --branch v0.21.0 https://github.com/storytold/cadcraft.git reference/source/cadcraft
           test "$(git -C reference/source/cadcraft rev-parse HEAD)" = "8c0f7658a3cadea9c9b303bd1cc80b5108328bc6"
-          # Stage the complete overlay tools from the tested commit, not ecosystem main.
+          # Stage the tested overlay tools AND the exact approved CADCraft artwork.
           rm -rf tools
           cp -a cadcraft-baseline/tools tools
+          mkdir -p assets
+          rm -rf assets/cadcraft
+          cp -a cadcraft-baseline/assets/cadcraft assets/cadcraft
+          test -s assets/cadcraft/Cc-launcher-icon.svg
+          cmp cadcraft-baseline/assets/cadcraft/Cc-launcher-icon.svg assets/cadcraft/Cc-launcher-icon.svg
+          sha256sum assets/cadcraft/Cc-launcher-icon.svg
+          echo "Pinned CADCraft artwork and overlay staged"
           # Keep the new test separate from production and the previous test signer.
           python3 - <<'PY'
           from pathlib import Path

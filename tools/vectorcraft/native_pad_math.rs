@@ -71,7 +71,16 @@ impl Detector {
             } else {
                 return Step::None;
             }
-            // Discard the recognition packet to avoid a first-frame jump.
+            // Emit only the current incremental pan delta on recognition.
+            // Never replay the accumulated slop or a stale/outlier jump.
+            if self.mode == Mode::Pan {
+                let dx = current.x - previous.x;
+                let dy = current.y - previous.y;
+                if dx.abs() <= 256.0 && dy.abs() <= 256.0 && (dx != 0.0 || dy != 0.0) {
+                    return Step::Pan(dx, dy);
+                }
+            }
+            // Preserve the existing pinch recognition transition.
             return Step::None;
         }
         // A MagicOS pinch may start as a TwoFingerSwipe. The previous
@@ -128,9 +137,20 @@ mod tests {
     #[test] fn early_decisive_two_finger_pan_has_no_long_hold() {
         let mut d=Detector::default();
         assert_eq!(d.step(s(0.,0.,90.)),Step::None);
-        assert_eq!(d.step(s(4.,0.,90.)),Step::None);
+        assert_eq!(d.step(s(4.,0.,90.)),Step::Pan(4.,0.));
         assert_eq!(d.mode(), Mode::Pan);
         assert_eq!(d.step(s(6.,0.,90.)),Step::Pan(2.,0.));
+    }
+    #[test] fn recognition_emits_only_incremental_delta_and_rejects_outlier() {
+        let mut d=Detector::default();
+        assert_eq!(d.step(s(0.,0.,100.)),Step::None);
+        assert_eq!(d.step(s(2.,1.,100.)),Step::None);
+        assert_eq!(d.step(s(4.,2.,100.)),Step::Pan(2.,1.));
+        assert_eq!(d.step(s(3.,1.,100.)),Step::Pan(-1.,-1.));
+        d.reset();
+        assert_eq!(d.step(s(0.,0.,100.)),Step::None);
+        assert_eq!(d.step(s(500.,0.,100.)),Step::None);
+        assert_eq!(d.step(s(501.,0.,100.)),Step::Pan(1.,0.));
     }
     #[test] fn batched_native_pinch_applies_all_historical_samples() {
         let mut totals=AxisTotals::default();
@@ -159,7 +179,7 @@ mod tests {
     #[test] fn two_finger_pan_stays_pan_even_if_fingers_drift() {
         let mut d=Detector::default();
         assert_eq!(d.step(s(10.,10.,80.)), Step::None);
-        assert_eq!(d.step(s(17.,11.,80.)), Step::None);
+        assert_eq!(d.step(s(17.,11.,80.)), Step::Pan(7.,1.));
         assert_eq!(d.step(s(21.,13.,81.)), Step::Pan(4.,2.));
         assert_eq!(d.step(s(25.,14.,92.)), Step::Pan(4.,1.));
     }
@@ -181,7 +201,7 @@ mod tests {
     #[test] fn clear_pinch_can_take_over_an_early_swipe_classification() {
         let mut d=Detector::default();
         assert_eq!(d.step(s(0.,0.,100.)),Step::None);
-        assert_eq!(d.step(s(10.,0.,100.)),Step::None);
+        assert_eq!(d.step(s(10.,0.,100.)),Step::Pan(10.,0.));
         assert_eq!(d.step(s(12.,0.,101.)),Step::Pan(2.,0.));
         assert_eq!(d.step(s(13.,0.,135.)),Step::None);
         assert_eq!(d.mode(),Mode::Pinch);

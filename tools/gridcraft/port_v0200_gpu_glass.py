@@ -31,17 +31,38 @@ fn tap(q: vec2f) -> vec3f {
     let q = abs(local)-halfsize+vec2f(radius);
     let sd = length(max(q,vec2f(0.)))+min(max(q.x,q.y),0.)-radius;
     if sd > 0.0 { discard; }
-    let edge = exp(-max(-sd,0.)/5.);
-    let normal = normalize(local/max(halfsize,vec2f(1.))+vec2f(0.0001));
+    let edge = exp(-max(-sd,0.)/9.);
+    // Rounded rectangle SDF normal, not a radial distortion of the whole slab.
+    let corner = max(q,vec2f(0.));
+    let axis = select(vec2f(0.,1.),vec2f(1.,0.),q.x>q.y);
+    let outward = select(axis,normalize(corner+vec2f(0.00001)),length(corner)>0.001);
+    let normal = outward*select(vec2f(-1.),vec2f(1.),local>=vec2f(0.));
     let liquid = p.optics.w;
-    let at = pos.xy-normal*edge*9.*liquid;
-    let b = p.optics.y;
-    var rgb = tap(at)*0.20;
-    rgb += (tap(at+vec2f(b,0.))+tap(at-vec2f(b,0.))+tap(at+vec2f(0.,b))+tap(at-vec2f(0.,b)))*0.12;
-    rgb += (tap(at+vec2f(b,b)*0.7)+tap(at+vec2f(b,-b)*0.7)+tap(at+vec2f(-b,b)*0.7)+tap(at-vec2f(b,b)*0.7))*0.08;
-    rgb = select(mix(rgb,vec3f(0.92),0.25),rgb*0.53,p.optics.z>0.5);
-    let shine = edge*clamp(0.55-normal.y*0.42-normal.x*0.18,0.,1.)*(0.10+0.13*liquid);
-    rgb = mix(rgb,vec3f(1.),shine);
+    let at = pos.xy - normal * edge * (23. * liquid);
+    let spacing = p.optics.y * 0.42;
+    var rgb = vec3f(0.);
+    var total = 0.;
+    for (var iy:i32=-2;iy<=2;iy=iy+1) {
+        for (var ix:i32=-2;ix<=2;ix=ix+1) {
+            let v=vec2f(f32(ix),f32(iy));
+            let weight=exp(-dot(v,v)*0.40);
+            rgb += tap(at+v*spacing)*weight;
+            total += weight;
+        }
+    }
+    rgb /= total;
+    let dark = p.optics.z > 0.5;
+    let lum = dot(rgb,vec3f(0.2126,0.7152,0.0722));
+    // Retain hue and backdrop variation without allowing white text to
+    // disappear over a bright sheet. Tint is handled here once, not twice.
+    let dark_glass = rgb * min(0.72,0.36/max(lum,0.01)) + vec3f(0.035);
+    let light_glass = mix(rgb,vec3f(0.96),0.55);
+    rgb = select(light_glass,dark_glass,dark);
+    let directional = clamp(0.55 - normal.y*0.40 - normal.x*0.20,0.,1.);
+    let specular = edge*directional*(0.12+0.29*liquid);
+    let rim = exp(-abs(sd+1.8)/1.5)*directional*(0.08+0.22*liquid);
+    let sheen = exp(-max(pos.y-p.rect.y,0.)/24.)*(0.025+0.055*liquid);
+    rgb = mix(rgb,vec3f(0.98),clamp(specular+rim+sheen,0.,0.60));
     return vec4f(mix(tap(pos.xy),rgb,clamp(-sd,0.,1.)),1.);
 }
 '''
@@ -81,13 +102,13 @@ impl GlassState {
         let x2=(clip.max.x*scale).ceil().clamp(0.,w as f32) as u32;
         let y2=(clip.max.y*scale).ceil().clamp(0.,h as f32) as u32;
         if x2<=x || y2<=y {return;}
-        let sx=x.saturating_sub(40); let sy=y.saturating_sub(40);
-        let ex=x2.saturating_add(40).min(w); let ey=y2.saturating_add(40).min(h);
+        let sx=x.saturating_sub(64); let sy=y.saturating_sub(64);
+        let ex=x2.saturating_add(64).min(w); let ey=y2.saturating_add(64).min(h);
         let mut src=target.as_image_copy(); src.origin=wgpu::Origin3d{x:sx,y:sy,z:0};
         let mut dst=self.snapshot.as_image_copy(); dst.origin=src.origin;
         encoder.copy_texture_to_texture(src,dst,wgpu::Extent3d{width:ex-sx,height:ey-sy,depth_or_array_layers:1});
         let data:[f32;12]=[rect.min.x*scale,rect.min.y*scale,rect.max.x*scale,rect.max.y*scale,
-            sx as f32,sy as f32,ex as f32,ey as f32,m.1*scale,((if m.3{9.}else{17.})*scale).clamp(4.,28.),
+            sx as f32,sy as f32,ex as f32,ey as f32,m.1*scale,((if m.3{16.}else{25.})*scale).clamp(8.,44.),
             if m.2{1.}else{0.},if m.3{1.}else{0.}];
         let params=device.create_buffer_init(&wgpu::util::BufferInitDescriptor{label:Some("glass_params"),contents:bytemuck::cast_slice(&data),usage:wgpu::BufferUsages::UNIFORM});
         let snapshot_view=self.snapshot.create_view(&Default::default());
@@ -190,9 +211,23 @@ def stage(builder):
     p=wgpu/"winit.rs";s=p.read_text()
     s=once(s,"    screen_capture_state: Option<CaptureState>,","    screen_capture_state: Option<CaptureState>,\n    gc_glass_state: Option<crate::artcraft_glass::GlassState>,")
     s=once(s,"            screen_capture_state: None,","            screen_capture_state: None,\n            gc_glass_state: None,")
-    s=once(s,"        let mut capture_buffer = None;",'''        let glass_active=self.options.msaa_samples<=1 && self.options.depth_stencil_format.is_none()
-            && surface_state.width<=4096 && surface_state.height<=4096
-            && clipped_primitives.iter().any(|p|crate::artcraft_glass::marker(p).is_some());
+    s=once(s,"        let mut capture_buffer = None;",'''        // GC_ANDROID_GLASS_DIAGNOSTICS_V4
+        let marks=clipped_primitives.iter().filter(|p|crate::artcraft_glass::marker(p).is_some()).count();
+        let capable=self.options.msaa_samples<=1 && self.options.depth_stencil_format.is_none()
+            && surface_state.width<=4096 && surface_state.height<=4096;
+        let glass_active=capable && marks>0;
+        let status=if !capable {
+            format!("GPU fallback: MSAA {}, depth {}, {}x{}", self.options.msaa_samples,self.options.depth_stencil_format.is_some(),surface_state.width,surface_state.height)
+        } else if marks==0 { "GPU ready; no glass frames submitted".to_owned() }
+        else { format!("GPU optical pass: {} frame(s) queued",marks.min(6)) };
+        let changed=self.context.data_mut(|d| {
+            let k=egui::Id::new("gc.glass.gpu.capable");
+            let sk=egui::Id::new("gc.glass.gpu.status");
+            let changed=d.get_temp::<bool>(k)!=Some(capable) || d.get_temp::<String>(sk).as_ref()!=Some(&status);
+            if changed { d.insert_temp(k,capable);d.insert_temp(sk,status); }
+            changed
+        });
+        if changed { self.context.request_repaint_of(viewport_id); }
         if !glass_active { self.gc_glass_state=None; }
         let mut capture_buffer = None;''')
     s=once(s,"let target_texture = if capture {","let target_texture = if capture || glass_active {")

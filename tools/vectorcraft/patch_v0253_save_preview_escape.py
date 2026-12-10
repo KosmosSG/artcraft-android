@@ -136,10 +136,11 @@ def patch(root: Path):
             // deliver the key to the editor through the existing input queue.
             if (imeWanted && !event.isCtrlPressed() && !event.isAltPressed()
                     && !event.isMetaPressed()) {
-                if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0)
+                if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                    // Pair the press/release before exiting changes IME focus.
                     imeEvents.offer("xD");
-                else if (event.getAction() == KeyEvent.ACTION_UP)
                     imeEvents.offer("xU");
+                }
             }
             return true;
         }

@@ -129,8 +129,21 @@ def patch(root: Path):
     # NativeActivity handles the physical key in its NDK queue first. Prevent
     # the Java fallback from dispatching an unhandled Escape as system Back.
     java = once(java, "    public boolean dispatchKeyEvent(KeyEvent event) {", """    public boolean dispatchKeyEvent(KeyEvent event) {
-        if (event != null && (event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE ||
-                (event.getKeyCode() == KeyEvent.KEYCODE_BACK && event.getDeviceId() > 0))) {
+        if (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE) {
+            vcLastPhysicalBack = android.os.SystemClock.uptimeMillis();
+            // NativeActivity consumes NDK-delivered ESC separately. When the
+            // focused IME host sends a Java-dispatched physical ESC instead,
+            // deliver the key to the editor through the existing input queue.
+            if (imeWanted && !event.isCtrlPressed() && !event.isAltPressed()
+                    && !event.isMetaPressed()) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0)
+                    imeEvents.offer("xD");
+                else if (event.getAction() == KeyEvent.ACTION_UP)
+                    imeEvents.offer("xU");
+            }
+            return true;
+        }
+        if (event != null && event.getKeyCode() == KeyEvent.KEYCODE_BACK && event.getDeviceId() > 0) {
             vcLastPhysicalBack = android.os.SystemClock.uptimeMillis();
             return true;
         }""")
@@ -152,6 +165,23 @@ def patch(root: Path):
                 };""")
     code = once(code, "queue.finish_event(ndk_event, handled == InputStatus::Handled);",
                 "queue.finish_event(ndk_event, vc_escape || handled == InputStatus::Handled);")
+    bridge = root / "adapters/vectorcraft/src/ime_bridge.rs"
+    rust = bridge.read_text()
+    rust = once(rust, "        match tag {", """        match tag {
+            // An unmodified Java-dispatched physical ESC is a key, not an IME commit.
+            'x' if payload == "D" || payload == "U" => Some(egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: Some(egui::Key::Escape),
+                pressed: payload == "D",
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }),""")
+    rust = once(rust, "                            if matches!(&event, egui::Event::Text(_)) {",
+        """                            if matches!(&event, egui::Event::Text(_) | egui::Event::Key {
+                                key: egui::Key::Escape, physical_key: Some(egui::Key::Escape), ..
+                            }) {""")
+    assert 'imeEvents.offer("xD");' in java and 'imeEvents.offer("xU");' in java
     activity.write_text(java)
     native.write_text(code)
+    bridge.write_text(rust)
     print("PASS: PhotoCraft-style live Save As filename preview shares exact SAF filename calculation; Escape delivered to editor without Android Back fallback; confirmed left/right gesture preserved")

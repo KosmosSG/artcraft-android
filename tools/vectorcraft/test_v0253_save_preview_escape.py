@@ -26,6 +26,16 @@ assert "onBackCancelled() { edgeStarted = false; }" in activity
 assert "if (confirmed) {" in activity
 assert activity.count("moveTaskToBack(true);") == 1
 assert "vcLastPhysicalBack = android.os.SystemClock.uptimeMillis();" in activity
+bridge = (root / "adapters/vectorcraft/src/ime_bridge.rs").read_text()
+escape = activity[activity.index("public boolean dispatchKeyEvent(KeyEvent event)"): ]
+escape = escape[:escape.index("if (event != null && event.getKeyCode() == KeyEvent.KEYCODE_BACK")]
+assert "imeWanted" in escape and "event.getRepeatCount() == 0" in escape
+assert escape.count('imeEvents.offer("xD");') == 1
+assert escape.count('imeEvents.offer("xU");') == 1
+assert escape.index('imeEvents.offer("xD");') < escape.index('imeEvents.offer("xU");') < escape.index("return true;")
+assert "'x' if payload == \"D\" || payload == \"U\"" in bridge
+assert "physical_key: Some(egui::Key::Escape)" in bridge
+assert 'pressed: payload == "D"' in bridge
 assert "VECTORCRAFT_ESCAPE_HANDLED" in native
 assert "ndk_sys::AKeyEvent_getKeyCode(key.ptr().as_ptr()) == 111" in native
 assert native.index("let vc_escape = match &ndk_event") < native.index("callback(&event)", native.index("let vc_escape = match &ndk_event")) < native.index("queue.finish_event(ndk_event, vc_escape || handled == InputStatus::Handled);")

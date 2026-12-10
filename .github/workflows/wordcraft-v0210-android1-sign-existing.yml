@@ -1,0 +1,197 @@
+name: WordCraft v0.21.0 Android.1 sign existing production payload and publish
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - release/wordcraft-v0210-android1-production-20261210
+    paths:
+      - '.github/workflows/wordcraft-v0210-android1-sign-existing.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: wordcraft-v0210-android1-production-release
+  cancel-in-progress: false
+jobs:
+  sign-original:
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/release/wordcraft-v0210-android1-production-20261210'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      EXPECTED_CERT: C05372EA57ECF5571A7AC27716179606A2A1A8E57F213D1E3E8BEB41F4360B65
+    steps:
+      - name: Verify authenticated build, artifact, and runtime scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p inputs signed
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48569490445" | jq -e '.status == "completed" and .run_attempt == 2 and .head_sha == "31db4137a340053598d9731546922b2683434296"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48569490445/attempts/2/jobs" | jq -e 'any(.jobs[]; .name == "production-build" and .conclusion == "success" and .id == 149313587383)'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16429219677" | jq -e '.id == 16429219677 and .expired == false and .name == "wordcraft-v0210-android1-production-payload" and .digest == "sha256:7064138c88dc8fa5bffe0fea5c27dc31743b492eb4bb7f099c9b539df0aca99f" and .workflow_run.id == 48569490445 and .workflow_run.head_sha == "31db4137a340053598d9731546922b2683434296"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16429219677/zip" > production-payload.zip
+          echo "7064138c88dc8fa5bffe0fea5c27dc31743b492eb4bb7f099c9b539df0aca99f  production-payload.zip" | sha256sum -c -
+          unzip -q production-payload.zip -d inputs
+          rm production-payload.zip
+          python3 - <<'PY'
+          import hashlib, json, os, re, shutil, zipfile
+          from pathlib import Path
+          root = Path("inputs")
+          apk, = root.rglob("*.apk")
+          graph, = root.rglob("android-tree.txt")
+          cfg, = root.rglob("android-cfg.txt")
+          audit, = root.rglob("audit.json")
+          with apk.open("rb") as f:
+              digest=hashlib.file_digest(f,"sha256").hexdigest()
+          sums, = root.rglob("SHA256SUMS.txt")
+          assert digest == sums.read_text().split()[0], "Payload digest mismatch"
+          assert 'target_arch="aarch64"' in cfg.read_text() and 'target_os="android"' in cfg.read_text()
+          tree=graph.read_text()
+          assert "wordcraft-docx v" in tree and "wordcraft-formats v" in tree
+          assert not re.search(r"\bwordcraft-validate\s+v", tree), "Failing validator crate is in the Android runtime; do not sign"
+          findings=json.loads(audit.read_text())["vulnerabilities"]
+          assert findings["count"] == len(findings["list"])
+          for f in findings["list"]:
+              assert f["advisory"]["id"] == "RUSTSEC-2026-0620" and f["affected"]["arch"] == ["x86_64"] and f["package"]["name"] == "curve25519-dalek" and f["package"]["version"] == "4.1.3"
+          with zipfile.ZipFile(apk) as z:
+              assert z.testzip() is None
+              libs=[n for n in z.namelist() if n.startswith("lib/") and n.endswith(".so")]
+              assert libs and all(n.startswith("lib/arm64-v8a/") for n in libs)
+          shutil.copyfile(apk,"inputs/production.apk")
+          shutil.copyfile(graph,"signed/android-tree.txt")
+          shutil.copyfile(audit,"signed/audit.json")
+          Path("signed/scope.json").write_text(json.dumps({"apk_sha256":digest,"runtime_validator_present":False,"failed_host_validator_tests":4,"docx_format_tests_run":48020258365,"docx_workload_run":48020258347,"approved_candidate_run":48556534552,"approved_candidate_source":"5b178c5145bf56fed693e559571d11b6f525fa77","approved_candidate_artifact":16414810335,"owner_device_test_approved":True,"publication_authorized_by_owner":True},indent=2)+"\n")
+          print("PASS: exact production APK; host validator absent from Android runtime graph. Signing-only job; separate publication follows.")
+          PY
+      - name: Verify production identity and existing baseline certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          if [[ ! -x "$tools/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"
+          fi
+          "$tools/aapt2" dump badging inputs/production.apk > signed/badging.txt
+          grep -F "name='com.artcraft.wordcraft'" signed/badging.txt
+          grep -F "versionCode='100021001'" signed/badging.txt
+          grep -F "versionName='0.21.0-android.1'" signed/badging.txt
+          "$tools/apksigner" verify --verbose --print-certs inputs/production.apk > signed/temporary-certificate.txt
+          curl -fL --retry 3 https://github.com/KosmosSG/artcraft-android/releases/download/wordcraft-v0.20.2-android.9/wordcraft-0.20.2-android.9-arm64-v8a.apk -o inputs/baseline.apk
+          "$tools/apksigner" verify --verbose --print-certs inputs/baseline.apk > signed/baseline-certificate.txt
+          actual="$(awk -F': ' '/certificate SHA-256 digest:/{print toupper($2); exit}' signed/baseline-certificate.txt | tr -d ':')"
+          test "$actual" = "$EXPECTED_CERT"
+          "$tools/aapt2" dump badging inputs/baseline.apk > signed/baseline-badging.txt
+          grep -F "name='com.artcraft.wordcraft'" signed/baseline-badging.txt
+          prior="$(python3 -c 'import re; print(re.search(r"versionCode=.([0-9]+).", open("signed/baseline-badging.txt").read()).group(1))')"
+          test "$prior" -lt 100021001
+          test -z "$(git ls-remote --tags "https://github.com/$GITHUB_REPOSITORY.git" refs/tags/wordcraft-v0.21.0-android.1)"
+      - name: Sign existing APK using original WordCraft certificate
+        shell: bash
+        env:
+          KEY_B64: ${{ secrets.WORDCRAFT_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.WORDCRAFT_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.WORDCRAFT_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.WORDCRAFT_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$KEY_B64" && test -n "$STORE_PASS" && test -n "$KEY_ALIAS" && test -n "$KEY_PASS"
+          key="$RUNNER_TEMP/wordcraft-production-keystore"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEY_B64" | base64 --decode > "$key"
+          keytool -exportcert -keystore "$key" -storepass:env STORE_PASS -alias "$KEY_ALIAS" > "$RUNNER_TEMP/wordcraft-public-cert.der"
+          actual="$(sha256sum "$RUNNER_TEMP/wordcraft-public-cert.der" | awk '{print toupper($1)}')"
+          test "$actual" = "$EXPECTED_CERT" || { echo "::error::Restored keystore certificate does not match original WordCraft certificate"; exit 1; }
+          echo "PASS: restored keystore matches permanent certificate"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          echo "Aligning verified production payload"
+          "$tools/zipalign" -P 16 -f 4 inputs/production.apk "$RUNNER_TEMP/wordcraft-aligned.apk"
+          echo "Signing with original certificate; V2 enabled, V3 disabled to make V2 verification explicit"
+          "$tools/apksigner" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASS --key-pass env:KEY_PASS --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled false --v4-signing-enabled false --out signed/wordcraft-0.21.0-android.1-arm64-v8a.apk "$RUNNER_TEMP/wordcraft-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs signed/*.apk | tee signed/final-certificate.txt
+          grep -F "Verified using v2 scheme (APK Signature Scheme v2): true" signed/final-certificate.txt
+          actual="$(awk -F': ' '/certificate SHA-256 digest:/{print toupper($2); exit}' signed/final-certificate.txt | tr -d ':')"
+          test "$actual" = "$EXPECTED_CERT"
+          "$tools/zipalign" -c -P 16 4 signed/*.apk
+          "$tools/aapt2" dump badging signed/*.apk > signed/final-badging.txt
+          cmp signed/badging.txt signed/final-badging.txt
+          python3 - <<'PY'
+          import hashlib, re, zipfile
+          from pathlib import Path
+          def payload(path):
+              with zipfile.ZipFile(path) as z:
+                  assert z.testzip() is None
+                  names=z.namelist()
+                  assert len(names)==len(set(names))
+                  return {n:hashlib.sha256(z.read(n)).hexdigest() for n in names if not re.fullmatch(r"META-INF/(?:MANIFEST\.MF|[^/]+\.(?:SF|RSA|DSA|EC))", n, re.I)}
+          final, = Path("signed").glob("*.apk")
+          assert payload("inputs/production.apk")==payload(final), "APK payload changed during signing"
+          print("PASS: byte-equivalent logical APK payload, original certificate and production identity")
+          PY
+          (cd signed && sha256sum *.apk > SHA256SUMS.txt)
+      - name: Retain permanently signed APK for separate publication
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: wordcraft-v0210-android1-original-signed
+          path: signed/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+      - name: Erase local signing files
+        if: always()
+        run: rm -f "$RUNNER_TEMP/wordcraft-production-keystore" "$RUNNER_TEMP/wordcraft-public-cert.der" "$RUNNER_TEMP/wordcraft-aligned.apk"
+
+  publish:
+    needs: sign-original
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/release/wordcraft-v0210-android1-production-20261210'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: wordcraft-v0.21.0-android.1
+      EXPECTED_CERT: C05372EA57ECF5571A7AC27716179606A2A1A8E57F213D1E3E8BEB41F4360B65
+    steps:
+      - name: Retrieve and verify unchanged permanently signed APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p signed
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name wordcraft-v0210-android1-original-signed --dir signed
+          cd signed
+          sha256sum -c SHA256SUMS.txt
+          apk=wordcraft-0.21.0-android.1-arm64-v8a.apk
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          if [[ ! -x "$tools/apksigner" ]]; then "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"; fi
+          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee final-verify.txt
+          grep -F "Verified using v2 scheme (APK Signature Scheme v2): true" final-verify.txt
+          test "$(awk -F': ' '/certificate SHA-256 digest:/{print toupper($2); exit}' final-verify.txt | tr -d ':')" = "$EXPECTED_CERT"
+          "$tools/aapt2" dump badging "$apk" > final-badging.txt
+          grep -F "name='com.artcraft.wordcraft'" final-badging.txt
+          grep -F "versionCode='100021001'" final-badging.txt
+          grep -F "versionName='0.21.0-android.1'" final-badging.txt
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          test -z "$(git ls-remote --tags "https://github.com/$GITHUB_REPOSITORY.git" "refs/tags/$TAG")"
+      - name: Publish approved stable ARM64 release
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'EOF'
+          WordCraft v0.21.0-android.1 — Stable ARM64
+
+          - Compact FilmCraft-style Save As with editable file name, automatic extension and Android native location picker.
+          - Desktop keyboard shortcuts, improved key routing and duplicate suppression.
+          - Escape protection and Android screen-edge Back gesture retained.
+          - Original WordCraft production package and signing certificate retained.
+          - Official v0.21.0 upstream, live filename preview and all three D/C/S hints retained. Build #1 device-tested and publication approved by owner.
+          - Lightweight Golden Rules review; inherited ZIP host-validator regression warning retained. ARM64 dependency and signing checks remain enforced.
+          EOF
+          apk=signed/wordcraft-0.21.0-android.1-arm64-v8a.apk
+          gh release create "$TAG" "$apk" signed/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "31db4137a340053598d9731546922b2683434296" --title "WordCraft v0.21.0-android.1 — Stable ARM64" --notes-file notes.md --latest=false
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,isDraft,isPrerelease,assets | tee release.json
+          jq -e '.isDraft == false and .isPrerelease == false' release.json
+          curl -fL --retry 5 "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/wordcraft-0.21.0-android.1-arm64-v8a.apk" -o public.apk
+          cmp "$apk" public.apk
+          echo "PASS: publicly downloadable stable APK matches signed artifact"

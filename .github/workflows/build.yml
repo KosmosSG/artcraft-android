@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - '**'
+      - '!feature/artcraft-core-cadcraft-pilot'
     tags:
       - '**'
     paths-ignore:

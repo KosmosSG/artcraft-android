@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Candidate-only appearance and point-wheel latency overlay after the pilot.
 Build #2: enhanced egui glass styling plus an isolated native HONOR material preview.
-The egui surfaces themselves do not yet perform optical backdrop refraction.
+Build #5 separately stages a GPU optical backdrop pilot.
 """
 from pathlib import Path
 import argparse
@@ -49,10 +49,10 @@ pub(crate) fn gc_effective_glass(ctx: &egui::Context) -> (u8, u8) {
 }
 fn gc_glass_colors(dark: bool, mode: u8, amount: u8) -> (egui::Color32, egui::Color32) {
     let (r,g,b,alpha,rim) = match (dark, mode) {
-        (true, 1) => (35, 38, 39, 242, egui::Color32::from_rgb(115, 125, 120)),
-        (true, _) => (28, 32, 34, 211, egui::Color32::from_rgb(177, 194, 183)),
-        (false, 1) => (248, 250, 249, 244, egui::Color32::from_rgb(188, 199, 192)),
-        (false, _) => (247, 251, 249, 218, egui::Color32::from_rgb(210, 226, 217)),
+        (true, 1) => (35, 38, 39, 220, egui::Color32::from_rgb(115, 125, 120)),
+        (true, _) => (28, 32, 34, 165, egui::Color32::from_rgb(177, 194, 183)),
+        (false, 1) => (248, 250, 249, 224, egui::Color32::from_rgb(188, 199, 192)),
+        (false, _) => (247, 251, 249, 172, egui::Color32::from_rgb(210, 226, 217)),
     };
     let a = (alpha as u16 + (255 - alpha as u16) * (100 - amount as u16) / 100) as u8;
     (egui::Color32::from_rgba_unmultiplied(r,g,b,a), rim)
@@ -127,7 +127,7 @@ MENU = r'''                    // GC_ANDROID_GLASS_PREFERENCE_V1: durable per-ap
                             ui.ctx().request_repaint();
                             ui.close();
                         }
-                        ui.small("Editor menus use enhanced translucent styling; native preview is separate.");
+                        ui.small("GPU optical backdrop pilot; native HONOR preview is separate.");
                     });
 '''
 
@@ -322,7 +322,7 @@ def stage(builder):
     let window = super::sort_dialog::window(window, &d.name, ctx, app.ui.language);''')
     s = once(s, 'if crate::gc_glass_mode() == 0 { window }', 'if crate::gc_effective_glass(ctx).0 == 0 { window }')
     s = once(s, '.backdrop_color(egui::Color32::from_black_alpha(145))',
-             '.backdrop_color(egui::Color32::from_black_alpha(if crate::gc_effective_glass(ctx).0 == 2 { 80 } else { 145 }))')
+             '.backdrop_color(egui::Color32::from_black_alpha(if crate::gc_effective_glass(ctx).0 == 2 { 48 } else { 120 }))')
     s = once(s, '    let field = if t.dark { egui::Color32::from_rgb(42, 42, 42) } else { egui::Color32::from_rgb(255, 255, 255) };',
         '''    let glass = crate::gc_effective_glass(ui.ctx()).0;
     let field = if glass == 0 {
@@ -341,7 +341,7 @@ def stage(builder):
     inp.write_text(once(inp.read_text(), '        ctx.options_mut(|o| o.zoom_with_keyboard = false);', '        ctx.options_mut(|o| o.zoom_with_keyboard = false);\n' + WHEEL))
     # Candidate identity only; the original production package and certificate stay untouched.
     generator = builder / "lib/android_project.py"
-    g = generator.read_text().replace("com.artcraft.gridcraft.saveas10.candidate", "com.artcraft.gridcraft.glass11.candidate").replace("0.20.0-android.10-test", "0.20.0-android.11-test").replace("16782345", "16782347")
+    g = generator.read_text().replace("com.artcraft.gridcraft.saveas10.candidate", "com.artcraft.gridcraft.glass11.candidate").replace("0.20.0-android.10-test", "0.20.0-android.11-test").replace("16782345", "16782348")
     assert "com.artcraft.gridcraft.glass11.candidate" in g and "0.20.0-android.11-test" in g
     compile(g, str(generator), "exec")
     generator.write_text(g)

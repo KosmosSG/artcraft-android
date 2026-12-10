@@ -48,6 +48,14 @@ jobs:
           path: builder/source/gridcraft
           persist-credentials: false
 
+      - name: Checkout pinned egui for candidate-only GPU backdrop
+        uses: actions/checkout@v4
+        with:
+          repository: storytold/egui
+          ref: b9770908e0f304896f9658d239a7b29cf8af1564
+          path: builder/source/artcraft-glass-egui
+          persist-credentials: false
+
       - name: Verify source pins and stage all Android-only ports
         shell: bash
         run: |
@@ -59,6 +67,8 @@ jobs:
           python3 -m py_compile tools/gridcraft/port_v0200_glass_gesture_pilot.py tools/gridcraft/port_v0200_glass_appearance.py
           python3 tools/gridcraft/install_overlay.py builder
           python3 tools/gridcraft/port_v0200_glass_appearance.py builder
+          python3 -m py_compile tools/gridcraft/port_v0200_gpu_glass.py
+          python3 tools/gridcraft/port_v0200_gpu_glass.py builder
           # Candidate-only Gradle retry: retain the compiled native library and
           # retry only a confirmed Maven rate limit, never arbitrary compile errors.
           python3 - <<'PY'
@@ -209,7 +219,7 @@ jobs:
           fi
           "$BUILD_TOOLS/aapt" dump badging "$APK" > apk-badging.txt
           grep -F "name='com.artcraft.gridcraft.glass11.candidate'" apk-badging.txt
-          grep -F "versionCode='16782347'" apk-badging.txt
+          grep -F "versionCode='16782348'" apk-badging.txt
           grep -F "versionName='0.20.0-android.11-test'" apk-badging.txt
           "$BUILD_TOOLS/aapt" dump xmltree "$APK" AndroidManifest.xml > apk-manifest.txt
           grep -F "enableOnBackInvokedCallback" apk-manifest.txt

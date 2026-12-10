@@ -30,3 +30,5 @@
 2026-12-10 Build 32: replace all three stale filename trim assertions with exact shared vcSaveFilename helper count and signature, live preview TextWatcher, SAF dispatch, native Escape completion and confirmed edge markers. Retain 13 compiled staged Java filename cases, all Build 30 compatibility/behavior gates, Build 31 improvements, 43 Craft bindings, target graph audit, Vc colors, resource settings and lightweight Golden Rules. Isolated ARM64 test only.
 
 2026-12-10: VectorCraft Android.2 isolated low-latency gesture pilot; compiled first-pan regression gate; no production signing.
+
+2026-12-10: Android.2 gesture pilot + physical ESC IME-host forwarding and paired key regression; preserve edge swipe and test-only package.

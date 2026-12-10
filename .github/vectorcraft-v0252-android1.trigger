@@ -28,3 +28,5 @@
 2026-12-09 Build 31: tested Build 30 user feedback. PhotoCraft-style Save As subtitle and dynamic exact filename/extension preview; preserve approved Vc colors and genuine SAF. Native Escape handled after editor delivery and confirmed predictive left/right edge Back on Android 14+, guarded legacy Back. Add 13 staged Java filename cases and source route checks. Preserve dependency audits, compatibility fixes, resource limits and lightweight Golden Rules. Isolated ARM64 test only.
 
 2026-12-10 Build 32: replace all three stale filename trim assertions with exact shared vcSaveFilename helper count and signature, live preview TextWatcher, SAF dispatch, native Escape completion and confirmed edge markers. Retain 13 compiled staged Java filename cases, all Build 30 compatibility/behavior gates, Build 31 improvements, 43 Craft bindings, target graph audit, Vc colors, resource settings and lightweight Golden Rules. Isolated ARM64 test only.
+
+2026-12-10: VectorCraft Android.2 isolated low-latency gesture pilot; compiled first-pan regression gate; no production signing.

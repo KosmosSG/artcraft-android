@@ -88,17 +88,17 @@ pub(crate) fn gc_glass_visuals(ctx: &egui::Context, theme: egui::Theme, v: &mut 
     let (fill, rim) = gc_glass_colors(ctx, dark, mode, amount);
     v.window_fill = fill;
     v.window_stroke = egui::Stroke::new(if mode == 2 {0.5} else {1.0}, rim);
-    v.window_corner_radius = egui::CornerRadius::same(if mode == 2 {22} else {14});
-    v.menu_corner_radius = egui::CornerRadius::same(if mode == 2 {18} else {12});
-    v.window_shadow = egui::epaint::Shadow { offset: [0,7], blur: 24, spread: 1, color: egui::Color32::from_black_alpha(if dark {100} else {55}) };
-    v.popup_shadow = egui::epaint::Shadow { offset: [0,5], blur: 18, spread: 0, color: egui::Color32::from_black_alpha(if dark {90} else {50}) };
+    v.window_corner_radius = egui::CornerRadius::same(gc_tune_radius(ctx,if mode == 2 {22} else {14}));
+    v.menu_corner_radius = egui::CornerRadius::same(gc_tune_radius(ctx,if mode == 2 {18} else {12}));
+    v.window_shadow = egui::epaint::Shadow { offset: [0,7], blur: 24, spread: 1, color: egui::Color32::from_black_alpha(gc_tune_shadow(ctx,if dark {100} else {55})) };
+    v.popup_shadow = egui::epaint::Shadow { offset: [0,5], blur: 18, spread: 0, color: egui::Color32::from_black_alpha(gc_tune_shadow(ctx,if dark {90} else {50})) };
 }
 pub(crate) fn gc_refresh_glass_styles(ctx: &egui::Context) {
     let (mode, amount) = gc_effective_glass(ctx);
     let key = egui::Id::new("gc.glass.applied");
     let gpu = ctx.data(|d| d.get_temp::<bool>(egui::Id::new("gc.glass.gpu.capable"))).unwrap_or(false);
-    let state = (mode, amount, gpu);
-    if ctx.data(|d| d.get_temp::<(u8,u8,bool)>(key)) == Some(state) { return; }
+    let state = (mode, amount, gpu, gc_tune(ctx));
+    if ctx.data(|d| d.get_temp::<(u8,u8,bool,[u8;10])>(key)) == Some(state) { return; }
     for theme in [egui::Theme::Dark, egui::Theme::Light] {
         let mut v = ctx.style_of(theme).visuals.clone();
         gc_glass_visuals(ctx, theme, &mut v);
@@ -112,8 +112,115 @@ pub(crate) fn gc_glass_frame(ctx: &egui::Context, frame: egui::Frame) -> egui::F
     if mode == 0 { return frame; }
     let (fill,rim) = gc_glass_colors(ctx, ctx.theme() == egui::Theme::Dark, mode, amount);
     frame.fill(fill).stroke(egui::Stroke::new(if mode == 2 {0.5} else {1.0},rim))
-        .corner_radius(egui::CornerRadius::same(if mode == 2 {22} else {14}))
-        .shadow(egui::epaint::Shadow { offset: [0,8], blur: 24, spread: 1, color: egui::Color32::from_black_alpha(90) })
+        .corner_radius(egui::CornerRadius::same(gc_tune_radius(ctx,if mode == 2 {22} else {14})))
+        .shadow(egui::epaint::Shadow { offset: [0,8], blur: 24, spread: 1, color: egui::Color32::from_black_alpha(gc_tune_shadow(ctx,90)) })
+}
+
+
+// GC_ANDROID_GLASS_TUNING_V7: renderer parameters and portable text profiles.
+mod android_glass_profile;
+const GC_TUNE_KEY: &str = "gc.glass.tune.v1";
+fn gc_tune_path()->Option<std::path::PathBuf>{
+    std::env::var_os("HOME").map(|p|std::path::PathBuf::from(p).join(".artcraft-glass-profile-v1"))
+}
+fn gc_tune(ctx:&egui::Context)->[u8;10] {
+    let id=egui::Id::new(GC_TUNE_KEY);
+    if let Some(p)=ctx.data(|d|d.get_temp::<[u8;10]>(id)){return p;}
+    let p=gc_tune_path().and_then(|p|std::fs::read_to_string(p).ok())
+        .and_then(|s|android_glass_profile::decode(&s)).unwrap_or(android_glass_profile::DEFAULT);
+    ctx.data_mut(|d|d.insert_temp(id,p));p
+}
+fn gc_tune_update(ctx:&egui::Context,p:[u8;10]){
+    ctx.data_mut(|d|{
+        d.insert_temp(egui::Id::new(GC_TUNE_KEY),p);
+        d.insert_temp(egui::Id::new("gc.glass.tune.dirty"),true);
+    });
+    gc_refresh_glass_styles(ctx);
+    ctx.request_repaint();
+}
+fn gc_tune_save(ctx:&egui::Context,p:[u8;10])->bool {
+    if !ctx.data(|d|d.get_temp::<bool>(egui::Id::new("gc.glass.tune.dirty"))).unwrap_or(false){return true;}
+    let Some(path)=gc_tune_path() else{return false;};
+    let tmp=path.with_extension("tmp");
+    if std::fs::write(&tmp,android_glass_profile::encode(p)).is_err(){return false;}
+    if std::fs::rename(&tmp,&path).is_err(){let _=std::fs::remove_file(tmp);return false;}
+    ctx.data_mut(|d|d.insert_temp(egui::Id::new("gc.glass.tune.dirty"),false));true
+}
+fn gc_tune_radius(ctx:&egui::Context,base:u8)->u8{
+    let p=gc_tune(ctx);
+    ((base as f32)*(0.5+p[7] as f32/100.)).round().clamp(4.,36.) as u8
+}
+fn gc_tune_shadow(ctx:&egui::Context,base:u8)->u8{
+    (base as f32*gc_tune(ctx)[8] as f32/50.).round().clamp(0.,180.) as u8
+}
+pub(crate) fn gc_tuning_open(ctx:&egui::Context)->bool{
+    ctx.data(|d|d.get_temp::<bool>(egui::Id::new("gc.glass.tune.open"))).unwrap_or(false)
+}
+pub(crate) fn gc_show_glass_tuning(ctx:&egui::Context){
+    if !gc_tuning_open(ctx){return;}
+    let open=egui::Id::new("gc.glass.tune.open");
+    let import=egui::Id::new("gc.glass.tune.import");
+    let msg=egui::Id::new("gc.glass.tune.message");
+    let mut p=gc_tune(ctx);
+    let previous=p;
+    let mut code=ctx.data(|d|d.get_temp::<String>(import)).unwrap_or_default();
+    let mut message=ctx.data(|d|d.get_temp::<String>(msg)).unwrap_or_default();
+    let mut close=false;
+    let mut force_save=false;
+    let width=(ctx.content_rect().width()-64.).clamp(240.,430.);
+    let height=(ctx.content_rect().height()-155.).clamp(160.,550.);
+    let modal=egui::Modal::new(egui::Id::new("gc.glass.tuning.modal"))
+        .backdrop_color(egui::Color32::from_black_alpha(20))
+        .frame(gc_glass_frame(ctx,egui::Frame::popup(&ctx.style_of(ctx.theme()))))
+        .show(ctx,|ui|{
+        ui.set_width(width);
+        ui.heading("Fine-tune Liquid Glass");
+        ui.small("Live preview: this panel uses your active glass material.");
+        if gc_effective_glass(ctx).0==0 {ui.small("Select Liquid Glass or Frosted Glass to see optical changes.");}
+        egui::ScrollArea::vertical().max_height(height).show(ui,|ui|{
+            ui.horizontal_wrapped(|ui|{
+                for (name,value) in [("HONOR Style",android_glass_profile::DEFAULT),("Thicker Glass",android_glass_profile::THICK_GLASS),
+                    ("Crystal Clear",android_glass_profile::CRYSTAL),("Soft Frosted",android_glass_profile::SOFT)] {
+                    if ui.selectable_label(p==value,name).clicked(){p=value;force_save=true;}
+                }
+            });
+            if ![android_glass_profile::DEFAULT,android_glass_profile::THICK_GLASS,android_glass_profile::CRYSTAL,android_glass_profile::SOFT].contains(&p){ui.small("Custom profile");}
+            ui.separator();
+            for (i,label) in ["Refraction","Thickness","Depth","Dispersion","Frost / blur","Tint","Edge light","Corner curvature","Shadow"].iter().enumerate(){
+                ui.label(*label);
+                ui.add(egui::Slider::new(&mut p[i],0..=100).suffix("%"));
+            }
+            let mut adaptive=p[9]!=0;
+            if ui.checkbox(&mut adaptive,"Adaptive backdrop colours").changed(){p[9]=if adaptive{100}else{0};}
+            ui.small("Text stays theme-contrasted. Native HONOR preview has separate material settings.");
+            ui.separator();
+            ui.horizontal_wrapped(|ui|{
+                if ui.button("Reset defaults").clicked(){p=android_glass_profile::DEFAULT;force_save=true;}
+                if ui.button("Copy profile").clicked(){
+                    ctx.copy_text(android_glass_profile::encode(p));
+                    message="Profile sent to clipboard. Paste into an ArtCraft profile importer.".into();
+                }
+            });
+            ui.label("Import profile code");
+            ui.add(egui::TextEdit::singleline(&mut code).desired_width(width-24.).char_limit(128).hint_text("ARTCRAFT-GLASS/1:…"));
+            if ui.button("Apply imported profile").clicked(){
+                if let Some(value)=android_glass_profile::decode(&code){p=value;force_save=true;message="Profile applied.".into();}
+                else{message="Invalid or unsupported profile. Existing settings unchanged.".into();}
+            }
+        });
+        if !message.is_empty(){ui.small(&message);}
+        ui.horizontal(|ui|{
+            if ui.button("Save settings").clicked(){force_save=true;}
+            if ui.button("Done").clicked(){close=true;}
+        });
+    });
+    close |= modal.should_close();
+    if previous!=p{gc_tune_update(ctx,p);}
+    if force_save || close || !ctx.input(|i|i.pointer.any_down()){
+        if !gc_tune_save(ctx,p){message="Unable to persist profile. Use Save settings to retry.".into();close=false;}
+        else if force_save && message.is_empty(){message="Settings saved.".into();}
+    }
+    ctx.data_mut(|d|{d.insert_temp(import,code);d.insert_temp(msg,message);if close{d.insert_temp(open,false);}});
 }
 
 '''
@@ -133,6 +240,11 @@ MENU = r'''                    // GC_ANDROID_GLASS_PREFERENCE_V1: durable per-ap
                         if ui.ctx().data(|d| d.get_temp::<bool>(egui::Id::new("gc.glass.error"))).unwrap_or(false) {
                             ui.small("Unable to save appearance preference.");
                         }
+                        if ui.button("Fine-tune Glass…").clicked() {
+                            ui.ctx().data_mut(|d|d.insert_temp(egui::Id::new("gc.glass.tune.open"),true));
+                            ui.ctx().request_repaint();
+                            ui.close();
+                        }
                         let state = ui.ctx().data(|d| d.get_temp::<i32>(egui::Id::new("gc.glass.system"))).unwrap_or(0);
                         ui.small(if state & (1 << 16) != 0 { "HONOR material API detected (not device-verified)." } else { "HONOR material unavailable or not yet detected." });
                         if ui.button("Test native glass preview…").clicked() {
@@ -145,8 +257,8 @@ MENU = r'''                    // GC_ANDROID_GLASS_PREFERENCE_V1: durable per-ap
                         ui.small(format!("Effective: {} / transparency {}%", match effective {0 => "Standard",1 => "Frosted",_ => "Liquid"}, transparency));
                         ui.small(status);
                         let (coat, _) = crate::gc_glass_colors(ui.ctx(), ui.ctx().theme() == egui::Theme::Dark, effective, transparency);
-                        ui.small(format!("Build #9 • surface coating {}%", (coat.a() as u16 * 100 / 255)));
-                        ui.small("Backdrop adaptive lens V6; native HONOR preview is separate.");
+                        ui.small(format!("Build #10 • surface coating {}%", (coat.a() as u16 * 100 / 255)));
+                        ui.small("Backdrop adjustable lens V7; native HONOR preview is separate.");
                     });
 '''
 
@@ -330,6 +442,7 @@ def stage(builder):
     ui = root / "crates/ui-egui/src"
     lib = ui / "lib.rs"
     lib.write_text(lib.read_text() + "\n" + GLASS)
+    (ui / "android_glass_profile.rs").write_text(Path(__file__).with_name("android_glass_profile.rs").read_text())
     title = ui / "ribbon/title_bar.rs"
     title.write_text(once(title.read_text(), '                    // Touch drag selection defaults off; two-finger scrolling is untouched.', MENU + '                    // Touch drag selection defaults off; two-finger scrolling is untouched.'))
     dialog = ui / "dialogs/show.rs"
@@ -355,12 +468,13 @@ def stage(builder):
     app = ui / "app.rs"
     app.write_text(once(app.read_text(), '    pub fn ui(&mut self, ui: &mut egui::Ui) {\n        let ctx = ui.ctx().clone();',
         '    pub fn ui(&mut self, ui: &mut egui::Ui) {\n        let ctx = ui.ctx().clone();\n        crate::gc_refresh_glass_styles(&ctx);'))
+    app.write_text(once(app.read_text(), '            self.run_framework_dialogs(ui);', '            self.run_framework_dialogs(ui);\n            if self.dialog.is_none() && self.message.is_none() { crate::gc_show_glass_tuning(&ctx); }'))
     stage_native_glass(builder)
     inp = ui / "app/input.rs"
     inp.write_text(once(inp.read_text(), '        ctx.options_mut(|o| o.zoom_with_keyboard = false);', '        ctx.options_mut(|o| o.zoom_with_keyboard = false);\n' + WHEEL))
     # Candidate identity only; the original production package and certificate stay untouched.
     generator = builder / "lib/android_project.py"
-    g = generator.read_text().replace("com.artcraft.gridcraft.saveas10.candidate", "com.artcraft.gridcraft.glass11.candidate").replace("0.20.0-android.10-test", "0.20.0-android.11-test").replace("16782345", "16782352")
+    g = generator.read_text().replace("com.artcraft.gridcraft.saveas10.candidate", "com.artcraft.gridcraft.glass11.candidate").replace("0.20.0-android.10-test", "0.20.0-android.11-test").replace("16782345", "16782353")
     assert "com.artcraft.gridcraft.glass11.candidate" in g and "0.20.0-android.11-test" in g
     compile(g, str(generator), "exec")
     generator.write_text(g)

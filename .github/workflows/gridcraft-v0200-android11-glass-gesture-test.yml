@@ -189,6 +189,15 @@ jobs:
         with:
           targets: aarch64-linux-android
 
+      - name: Validate portable glass profile codec and source wiring
+        shell: bash
+        run: |
+          rustc --edition=2024 --test tools/gridcraft/android_glass_profile.rs -o "$RUNNER_TEMP/glass-profile-tests"
+          "$RUNNER_TEMP/glass-profile-tests"
+          grep -q GC_ANDROID_GLASS_TUNING_V7 builder/source/gridcraft/crates/ui-egui/src/lib.rs
+          grep -q GC_ANDROID_GLASS_LIVE_UNIFORMS_V7 builder/source/artcraft-glass-egui/crates/egui-wgpu/src/artcraft_glass.rs
+          grep -q 'gc.glass.tune.v1' builder/source/artcraft-glass-egui/crates/egui-wgpu/src/winit.rs
+
       - name: Validate optical WGSL with Naga before Android compilation
         shell: bash
         run: |
@@ -264,7 +273,7 @@ jobs:
           fi
           "$BUILD_TOOLS/aapt" dump badging "$APK" > apk-badging.txt
           grep -F "name='com.artcraft.gridcraft.glass11.candidate'" apk-badging.txt
-          grep -F "versionCode='16782352'" apk-badging.txt
+          grep -F "versionCode='16782353'" apk-badging.txt
           grep -F "versionName='0.20.0-android.11-test'" apk-badging.txt
           "$BUILD_TOOLS/aapt" dump xmltree "$APK" AndroidManifest.xml > apk-manifest.txt
           grep -F "enableOnBackInvokedCallback" apk-manifest.txt

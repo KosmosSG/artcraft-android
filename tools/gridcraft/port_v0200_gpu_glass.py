@@ -19,7 +19,7 @@ WGSL = r'''
 // backdrop/src/commonMain/kotlin/com/kyant/backdrop/internal/Shaders.kt.
 // Modified: GPU region sampling, shape optics, luminance, lighting and blur.
 // See third-party/AndroidLiquidGlass-LICENSE.txt in the ArtCraft source.
-struct Params { rect: vec4f, sample_rect: vec4f, optics: vec4f, lens: vec4f };
+struct Params { rect: vec4f, sample_rect: vec4f, optics: vec4f, lens: vec4f, tune: vec4f };
 @group(0) @binding(0) var backdrop: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> p: Params;
 @vertex fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
@@ -41,7 +41,7 @@ fn subpixel(q: vec2f) -> vec3f {
 // refraction, instead of sampling a sparse 5x5 grid after bending it.
 // 13 normalized taps per axis; reuse region textures for each marked surface.
 fn diffuse(q:vec2f,axis:vec2f)->vec4f {
-    let spacing=clamp(p.optics.y/6.,0.85,5.);
+    let spacing=clamp(p.optics.y/6.,0.,5.);
     var rgb=vec3f(0.);
     var total=0.;
     for(var i:i32=-6;i<=6;i=i+1){
@@ -83,7 +83,7 @@ fn circular_profile(x:f32)->f32 {
     let bevel=1.-clamp(-sd/max(edge_height,1.),0.,1.);
     let displacement=circular_profile(bevel)*p.lens.y*liquid;
     let normal=shape_normal(local,halfsize,min(radius*1.4,min(halfsize.x,halfsize.y)));
-    let lens_normal=safe_unit(normal+0.85*safe_unit(local));
+    let lens_normal=safe_unit(normal+p.tune.x*safe_unit(local));
     let at=pos.xy-vec2f(0.5)-lens_normal*displacement;
     // Lens and dispersion now read from the already diffused backdrop.
     var rgb=subpixel(at);
@@ -93,16 +93,16 @@ fn circular_profile(x:f32)->f32 {
         rgb=mix(rgb,dispersed,bevel*0.65);
     }
     let lum=dot(rgb,vec3f(0.2126,0.7152,0.0722));
-    let sat=clamp(vec3f(lum)+(rgb-vec3f(lum))*1.26,vec3f(0.),vec3f(1.));
+    let sat=clamp(vec3f(lum)+(rgb-vec3f(lum))*(1.+0.26*p.tune.w),vec3f(0.),vec3f(1.));
     // GC_ANDROID_GLASS_OPTICS_V5 retained for staging compatibility.
     // Near the rim, the rounded glass collects and transmits light from
     // the surrounding scene, rather than drawing a uniform metallic frame.
     let scale=max(p.lens.w,0.5);
     let edge_transmission=pow(bevel,1.45)*liquid;
     let exterior=subpixel(pos.xy-vec2f(0.5)+normal*min(edge_height*0.48,20.*scale));
-    let reflected=mix(sat,exterior,0.42*edge_transmission);
-    let dark_body=sat*0.37+vec3f(0.035);
-    let light_body=mix(sat,vec3f(0.96),0.69);
+    let reflected=mix(sat,exterior,0.42*edge_transmission*p.tune.w);
+    let dark_body=sat*mix(0.48,0.22,p.tune.y)+vec3f(0.035);
+    let light_body=mix(sat,vec3f(0.96),mix(0.50,0.92,p.tune.y));
     let body=select(light_body,dark_body,p.optics.z>0.5);
     let clear_edge=mix(reflected,vec3f(0.96),0.08);
     rgb=mix(body,clear_edge,edge_transmission*0.79);
@@ -117,8 +117,8 @@ fn circular_profile(x:f32)->f32 {
     let gleam=pow(bevel,2.4)*(0.04+0.21*brightness)*directional*liquid;
     let inner=exp(-abs(sd+edge_height*0.45)/max(3.*scale,1.))*max(-lit,0.)*0.12;
     rgb*=1.-inner;
-    let light_color=mix(vec3f(0.96),exterior,0.36);
-    rgb=mix(rgb,light_color,clamp(rim+gleam,0.,0.59));
+    let light_color=mix(vec3f(0.96),exterior,0.36*p.tune.w);
+    rgb=mix(rgb,light_color,clamp((rim+gleam)*p.tune.z,0.,0.74));
     return vec4f(mix(tap(pos.xy),clamp(rgb,vec3f(0.),vec3f(1.)),clamp(-sd,0.,1.)),1.);
 }
 '''
@@ -155,7 +155,7 @@ impl GlassState {
     pub(crate) fn matches(&self,tex:&wgpu::Texture)->bool {
         self.snapshot.size()==tex.size() && self.snapshot.format()==tex.format()
     }
-    pub(crate) fn draw(&self,device:&wgpu::Device,encoder:&mut wgpu::CommandEncoder,target:&wgpu::Texture,view:&wgpu::TextureView,rect:epaint::Rect,clip:epaint::Rect,m:Marker,scale:f32) {
+    pub(crate) fn draw(&self,device:&wgpu::Device,encoder:&mut wgpu::CommandEncoder,target:&wgpu::Texture,view:&wgpu::TextureView,rect:epaint::Rect,clip:epaint::Rect,m:Marker,scale:f32,tune:[u8;10]) {
         let clip=rect.intersect(clip);
         let w=target.width(); let h=target.height();
         let x=(clip.min.x*scale).floor().clamp(0.,w as f32) as u32;
@@ -168,10 +168,13 @@ impl GlassState {
         let mut src=target.as_image_copy(); src.origin=wgpu::Origin3d{x:sx,y:sy,z:0};
         let mut dst=self.snapshot.as_image_copy(); dst.origin=src.origin;
         encoder.copy_texture_to_texture(src,dst,wgpu::Extent3d{width:ex-sx,height:ey-sy,depth_or_array_layers:1});
-        let data:[f32;16]=[rect.min.x*scale,rect.min.y*scale,rect.max.x*scale,rect.max.y*scale,
-            sx as f32,sy as f32,ex as f32,ey as f32,m.1*scale,((if m.3{15.}else{28.})*scale).clamp(6.,30.),
+        // GC_ANDROID_GLASS_LIVE_UNIFORMS_V7: bounded tuning mapped at draw time.
+        let v=tune.map(|n|f32::from(n.min(100))/100.);
+        let data:[f32;20]=[rect.min.x*scale,rect.min.y*scale,rect.max.x*scale,rect.max.y*scale,
+            sx as f32,sy as f32,ex as f32,ey as f32,m.1*scale,((if m.3{15.}else{28.})*scale*(v[4]/0.40)).clamp(0.,30.),
             if m.2{1.}else{0.},if m.3{1.}else{0.},
-            (32.*scale).clamp(16.,64.),(60.*scale).clamp(24.,88.),0.06,scale];
+            (32.*scale*(v[1]/0.58)).clamp(1.,64.),(60.*scale*(v[0]/0.30)).clamp(0.,88.),(0.06*v[3]/0.15).clamp(0.,0.20),scale,
+            (0.85*v[2]/0.53).clamp(0.,1.6),v[5],(v[6]/0.70).clamp(0.,1.5),v[9]];
         let params=device.create_buffer_init(&wgpu::util::BufferInitDescriptor{label:Some("glass_params"),contents:bytemuck::cast_slice(&data),usage:wgpu::BufferUsages::UNIFORM});
         let snapshot_view=self.snapshot.create_view(&Default::default());
         let scratch_view=self.scratch.create_view(&Default::default());
@@ -182,6 +185,7 @@ impl GlassState {
             (&self.blur_x,&snapshot_view,&scratch_view),
             (&self.blur_y,&scratch_view,&snapshot_view),
         ] {
+            if v[4] == 0. { break; }
             let bind=device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label:Some("glass_blur_bind"),layout:&pipeline.get_bind_group_layout(0),
                 entries:&[
@@ -238,6 +242,7 @@ SEGMENT = r'''
                     self.gc_glass_state=Some(crate::artcraft_glass::GlassState::new(&render_state.device,target_texture.size(),target_texture.format()));
                 }
                 let glass=self.gc_glass_state.as_ref().expect("glass state");
+                let tune=self.context.data(|d|d.get_temp::<[u8;10]>(egui::Id::new("gc.glass.tune.v1"))).unwrap_or([30,58,53,15,40,45,70,50,50,100]);
                 let mut start=0; let mut offset=0; let mut first=true; let mut count=0;
                 for end in 0..=clipped_primitives.len() {
                     let mark=clipped_primitives.get(end).and_then(crate::artcraft_glass::marker);
@@ -254,7 +259,7 @@ SEGMENT = r'''
                     }
                     first=false; offset+=jobs.iter().filter(|p|matches!(&p.primitive,epaint::Primitive::Mesh(_))).count();
                     if let Some((rect,m))=mark {
-                        if count<6 {glass.draw(&render_state.device,&mut encoder,target_texture,&target_view,rect,clipped_primitives[end].clip_rect,m,screen_descriptor.pixels_per_point);count+=1;}
+                        if count<6 {glass.draw(&render_state.device,&mut encoder,target_texture,&target_view,rect,clipped_primitives[end].clip_rect,m,screen_descriptor.pixels_per_point,tune);count+=1;}
                     }
                     start=end+1;
                 }
@@ -306,7 +311,7 @@ def stage(builder):
         let status=if !capable {
             format!("GPU fallback: MSAA {}, depth {}, {}x{}", self.options.msaa_samples,self.options.depth_stencil_format.is_some(),surface_state.width,surface_state.height)
         } else if marks==0 { "GPU ready; no glass frames submitted".to_owned() }
-        else { format!("GPU adaptive lens V6: {} frame(s) queued",marks.min(6)) };
+        else { format!("GPU adjustable lens V7: {} frame(s) queued",marks.min(6)) };
         let changed=self.context.data_mut(|d| {
             let k=egui::Id::new("gc.glass.gpu.capable");
             let sk=egui::Id::new("gc.glass.gpu.status");

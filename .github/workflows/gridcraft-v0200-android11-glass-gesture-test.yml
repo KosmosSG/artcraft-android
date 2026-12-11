@@ -71,6 +71,20 @@ jobs:
           python3 tools/gridcraft/port_v0200_gpu_glass.py builder
           grep -q GC_ANDROID_GLASS_DIAGNOSTICS_V4 builder/source/artcraft-glass-egui/crates/egui-wgpu/src/winit.rs
           grep -q GC_ANDROID_GLASS_COATING_V4 builder/source/gridcraft/crates/ui-egui/src/lib.rs
+          grep -q GC_ANDROID_GLASS_SYSTEM_MAPPING_V5 builder/source/gridcraft/crates/ui-egui/src/lib.rs
+          grep -q GC_ANDROID_GLASS_OPTICS_V5 builder/source/artcraft-glass-egui/crates/egui-wgpu/src/artcraft_glass.wgsl
+          python3 - <<'PY'
+          def coating(amount, liquid):
+              if amount == 0:
+                  return 255
+              return (12 if liquid else 62) + (70 if liquid else 65) * (100 - amount) // 100
+          assert coating(40, True) == 54
+          assert coating(100, True) == 12
+          assert coating(0, True) == 255
+          assert coating(40, False) > coating(40, True)
+          assert all(coating(n, True) >= coating(n+1, True) for n in range(1,100))
+          print("PASS: system transparency mapping reference vectors")
+          PY
           # Candidate-only Gradle retry: retain the compiled native library and
           # retry only a confirmed Maven rate limit, never arbitrary compile errors.
           python3 - <<'PY'
@@ -247,7 +261,7 @@ jobs:
           fi
           "$BUILD_TOOLS/aapt" dump badging "$APK" > apk-badging.txt
           grep -F "name='com.artcraft.gridcraft.glass11.candidate'" apk-badging.txt
-          grep -F "versionCode='16782350'" apk-badging.txt
+          grep -F "versionCode='16782351'" apk-badging.txt
           grep -F "versionName='0.20.0-android.11-test'" apk-badging.txt
           "$BUILD_TOOLS/aapt" dump xmltree "$APK" AndroidManifest.xml > apk-manifest.txt
           grep -F "enableOnBackInvokedCallback" apk-manifest.txt

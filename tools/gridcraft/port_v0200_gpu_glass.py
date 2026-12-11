@@ -62,9 +62,9 @@ fn circular_profile(x:f32)->f32 {
     let bevel=1.-clamp(-sd/max(edge_height,1.),0.,1.);
     let displacement=circular_profile(bevel)*p.lens.y*liquid;
     let normal=shape_normal(local,halfsize,min(radius*1.4,min(halfsize.x,halfsize.y)));
-    let lens_normal=safe_unit(normal+0.55*safe_unit(local));
+    let lens_normal=safe_unit(normal+0.85*safe_unit(local));
     let at=pos.xy-lens_normal*displacement;
-    let spacing=p.optics.y*0.45;
+    let spacing=p.optics.y*0.53;
     let weights=array<f32,5>(0.06136,0.24477,0.38774,0.24477,0.06136);
     var rgb=vec3f(0.);
     for(var iy:i32=0;iy<5;iy=iy+1){
@@ -86,22 +86,27 @@ fn circular_profile(x:f32)->f32 {
     // clipping all bright sheet areas to one uniform grey.
     let lum=dot(rgb,vec3f(0.2126,0.7152,0.0722));
     let sat=vec3f(lum)+(rgb-vec3f(lum))*1.12;
-    let dark_glass=sat*0.39+vec3f(0.075);
-    let light_glass=mix(sat,vec3f(0.96),0.62);
+    // GC_ANDROID_GLASS_OPTICS_V5: preserve real backdrop colour and relative
+    // luminance. Keep the middle readable; reveal stronger light transmission
+    // within the bevel, where menu text normally does not occur.
+    let edge_transmission=pow(bevel,2.0)*liquid;
+    let dark_glass=sat*(0.40+0.22*edge_transmission)+vec3f(0.035);
+    let light_glass=mix(sat,vec3f(0.96),0.56-0.23*edge_transmission);
     rgb=select(light_glass,dark_glass,p.optics.z>0.5);
     // Directional opposing reflective edges plus a soft internal bevel.
     // Distinct from an evenly bright rectangular outline.
     let scale=max(p.lens.w,0.5);
     let light_direction=vec2f(-0.707107,-0.707107);
     let lit=dot(normal,light_direction);
-    let directional=pow(abs(lit),2.2);
-    let primary=select(0.38,0.78,lit>0.);
-    let rim=exp(-abs(sd+2.0*scale)/(1.3*scale))*directional*primary;
-    let broad=pow(bevel,3.)*max(lit,0.)*(0.10+0.18*liquid);
-    let inner=exp(-abs(sd+edge_height*0.37)/max(3.*scale,1.))*max(-lit,0.)*0.12;
+    let directional=pow(abs(lit),1.5);
+    let primary=select(0.44,0.88,lit>0.);
+    let rim=exp(-abs(sd+1.8*scale)/(1.8*scale))*directional*primary;
+    // Wider light-catching bevel with a second, softer internal reflection.
+    let broad=pow(bevel,2.2)*(0.14+0.29*liquid)*directional;
+    let inner=exp(-abs(sd+edge_height*0.42)/max(3.8*scale,1.))*max(-lit,0.)*0.18;
     rgb*=1.-inner;
     let top_glint=exp(-max(pos.y-p.rect.y,0.)/(14.*scale))*0.055;
-    rgb=mix(rgb,vec3f(0.99),clamp(rim+broad+top_glint,0.,0.85));
+    rgb=mix(rgb,vec3f(0.99),clamp(rim+broad+top_glint,0.,0.93));
     return vec4f(mix(tap(pos.xy),clamp(rgb,vec3f(0.),vec3f(1.)),clamp(-sd,0.,1.)),1.);
 }
 '''
@@ -141,15 +146,15 @@ impl GlassState {
         let x2=(clip.max.x*scale).ceil().clamp(0.,w as f32) as u32;
         let y2=(clip.max.y*scale).ceil().clamp(0.,h as f32) as u32;
         if x2<=x || y2<=y {return;}
-        let sx=x.saturating_sub(128); let sy=y.saturating_sub(128);
-        let ex=x2.saturating_add(128).min(w); let ey=y2.saturating_add(128).min(h);
+        let sx=x.saturating_sub(160); let sy=y.saturating_sub(160);
+        let ex=x2.saturating_add(160).min(w); let ey=y2.saturating_add(160).min(h);
         let mut src=target.as_image_copy(); src.origin=wgpu::Origin3d{x:sx,y:sy,z:0};
         let mut dst=self.snapshot.as_image_copy(); dst.origin=src.origin;
         encoder.copy_texture_to_texture(src,dst,wgpu::Extent3d{width:ex-sx,height:ey-sy,depth_or_array_layers:1});
         let data:[f32;16]=[rect.min.x*scale,rect.min.y*scale,rect.max.x*scale,rect.max.y*scale,
             sx as f32,sy as f32,ex as f32,ey as f32,m.1*scale,((if m.3{12.}else{26.})*scale).clamp(6.,42.),
             if m.2{1.}else{0.},if m.3{1.}else{0.},
-            (27.*scale).clamp(12.,60.),(49.*scale).clamp(20.,80.),0.055,scale];
+            (36.*scale).clamp(16.,72.),(64.*scale).clamp(24.,92.),0.065,scale];
         let params=device.create_buffer_init(&wgpu::util::BufferInitDescriptor{label:Some("glass_params"),contents:bytemuck::cast_slice(&data),usage:wgpu::BufferUsages::UNIFORM});
         let snapshot_view=self.snapshot.create_view(&Default::default());
         let bind=device.create_bind_group(&wgpu::BindGroupDescriptor{
@@ -259,7 +264,7 @@ def stage(builder):
         let status=if !capable {
             format!("GPU fallback: MSAA {}, depth {}, {}x{}", self.options.msaa_samples,self.options.depth_stencil_format.is_some(),surface_state.width,surface_state.height)
         } else if marks==0 { "GPU ready; no glass frames submitted".to_owned() }
-        else { format!("GPU curved lens: {} frame(s) queued",marks.min(6)) };
+        else { format!("GPU curved lens V5: {} frame(s) queued",marks.min(6)) };
         let changed=self.context.data_mut(|d| {
             let k=egui::Id::new("gc.glass.gpu.capable");
             let sk=egui::Id::new("gc.glass.gpu.status");

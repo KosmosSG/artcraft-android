@@ -13,7 +13,13 @@ def once(s, old, new):
     return s.replace(old,new,1)
 
 WGSL = r'''
-struct Params { rect: vec4f, sample_rect: vec4f, optics: vec4f };
+// ArtCraft optical material, adapted for WGSL from the curved lens concept in
+// AndroidLiquidGlass (Backdrop), Copyright 2025 Kyant, Apache License 2.0.
+// Reference: Kyant0/AndroidLiquidGlass @ e09a0cb02de6d566c9de0070fcd3329d759ea005,
+// backdrop/src/commonMain/kotlin/com/kyant/backdrop/internal/Shaders.kt.
+// Modified: GPU region sampling, shape optics, luminance, lighting and blur.
+// See third-party/AndroidLiquidGlass-LICENSE.txt in the ArtCraft source.
+struct Params { rect: vec4f, sample_rect: vec4f, optics: vec4f, lens: vec4f };
 @group(0) @binding(0) var backdrop: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> p: Params;
 @vertex fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
@@ -23,47 +29,80 @@ struct Params { rect: vec4f, sample_rect: vec4f, optics: vec4f };
 fn tap(q: vec2f) -> vec3f {
     return textureLoad(backdrop,vec2i(clamp(q,p.sample_rect.xy,p.sample_rect.zw-vec2f(1.))),0).rgb;
 }
+// Smooth subpixel sampling for the optical edge; ordinary blur uses a bounded
+// 25-tap kernel to keep texture fetches low on tablet GPUs.
+fn subpixel(q: vec2f) -> vec3f {
+    let a = floor(q);
+    let f = fract(q);
+    return mix(mix(tap(a),tap(a+vec2f(1.,0.)),f.x),
+               mix(tap(a+vec2f(0.,1.)),tap(a+vec2f(1.,1.)),f.x),f.y);
+}
+fn safe_unit(v: vec2f) -> vec2f { return v / max(length(v),0.0001); }
+fn shape_normal(local:vec2f,halfsize:vec2f,radius:f32)->vec2f {
+    let q=abs(local)-halfsize+vec2f(radius);
+    let c=max(q,vec2f(0.));
+    let axis=select(vec2f(0.,1.),vec2f(1.,0.),q.x>q.y);
+    return select(axis,safe_unit(c),length(c)>0.0001)*select(vec2f(-1.),vec2f(1.),local>=vec2f(0.));
+}
+// Circular lens sagitta adapted from Kyant's circleMap. Independent height
+// and displacement; zero displacement outside the curved bevel.
+fn circular_profile(x:f32)->f32 {
+    let u=clamp(x,0.,1.);
+    return 1.-sqrt(max(0.,1.-u*u));
+}
 @fragment fn fs_main(@builtin(position) pos: vec4f) -> @location(0) vec4f {
-    let center = (p.rect.xy+p.rect.zw)*0.5;
-    let halfsize = (p.rect.zw-p.rect.xy)*0.5;
-    let radius = min(p.optics.x,min(halfsize.x,halfsize.y));
-    let local = pos.xy-center;
-    let q = abs(local)-halfsize+vec2f(radius);
-    let sd = length(max(q,vec2f(0.)))+min(max(q.x,q.y),0.)-radius;
-    if sd > 0.0 { discard; }
-    let edge = exp(-max(-sd,0.)/9.);
-    // Rounded rectangle SDF normal, not a radial distortion of the whole slab.
-    let corner = max(q,vec2f(0.));
-    let axis = select(vec2f(0.,1.),vec2f(1.,0.),q.x>q.y);
-    let outward = select(axis,normalize(corner+vec2f(0.00001)),length(corner)>0.001);
-    let normal = outward*select(vec2f(-1.),vec2f(1.),local>=vec2f(0.));
-    let liquid = p.optics.w;
-    let at = pos.xy - normal * edge * (23. * liquid);
-    let spacing = p.optics.y * 0.42;
-    var rgb = vec3f(0.);
-    var total = 0.;
-    for (var iy:i32=-2;iy<=2;iy=iy+1) {
-        for (var ix:i32=-2;ix<=2;ix=ix+1) {
-            let v=vec2f(f32(ix),f32(iy));
-            let weight=exp(-dot(v,v)*0.40);
-            rgb += tap(at+v*spacing)*weight;
-            total += weight;
+    let halfsize=(p.rect.zw-p.rect.xy)*0.5;
+    let local=pos.xy-(p.rect.xy+p.rect.zw)*0.5;
+    let radius=min(p.optics.x,min(halfsize.x,halfsize.y));
+    let q=abs(local)-halfsize+vec2f(radius);
+    let sd=length(max(q,vec2f(0.)))+min(max(q.x,q.y),0.)-radius;
+    if sd>0. {discard;}
+    let liquid=p.optics.w;
+    let edge_height=min(p.lens.x,min(halfsize.x,halfsize.y)*0.85);
+    let bevel=1.-clamp(-sd/max(edge_height,1.),0.,1.);
+    let displacement=circular_profile(bevel)*p.lens.y*liquid;
+    let normal=shape_normal(local,halfsize,min(radius*1.4,min(halfsize.x,halfsize.y)));
+    let lens_normal=safe_unit(normal+0.55*safe_unit(local));
+    let at=pos.xy-lens_normal*displacement;
+    let spacing=p.optics.y*0.45;
+    let weights=array<f32,5>(0.06136,0.24477,0.38774,0.24477,0.06136);
+    var rgb=vec3f(0.);
+    for(var iy:i32=0;iy<5;iy=iy+1){
+        for(var ix:i32=0;ix<5;ix=ix+1){
+            let offset=vec2f(f32(ix-2),f32(iy-2))*spacing;
+            rgb+=tap(at+offset)*weights[u32(ix)]*weights[u32(iy)];
         }
     }
-    rgb /= total;
-    let dark = p.optics.z > 0.5;
-    let lum = dot(rgb,vec3f(0.2126,0.7152,0.0722));
-    // Retain hue and backdrop variation without allowing white text to
-    // disappear over a bright sheet. Tint is handled here once, not twice.
-    let dark_glass = rgb * min(0.72,0.36/max(lum,0.01)) + vec3f(0.035);
-    let light_glass = mix(rgb,vec3f(0.96),0.55);
-    rgb = select(light_glass,dark_glass,dark);
-    let directional = clamp(0.55 - normal.y*0.40 - normal.x*0.20,0.,1.);
-    let specular = edge*directional*(0.12+0.29*liquid);
-    let rim = exp(-abs(sd+1.8)/1.5)*directional*(0.08+0.22*liquid);
-    let sheen = exp(-max(pos.y-p.rect.y,0.)/24.)*(0.025+0.055*liquid);
-    rgb = mix(rgb,vec3f(0.98),clamp(specular+rim+sheen,0.,0.60));
-    return vec4f(mix(tap(pos.xy),rgb,clamp(-sd,0.,1.)),1.);
+    // A limited, subtle spectral split at the curved rim. Keep the core
+    // diffused and the actual menu labels outside the shader entirely.
+    if liquid>0.5 && bevel>0.35 {
+        let shift=lens_normal*displacement*p.lens.z;
+        let r=subpixel(at+shift).r;
+        let b=subpixel(at-shift).b;
+        let clear=subpixel(at);
+        rgb=mix(rgb,vec3f(r,clear.g,b),bevel*0.31);
+    }
+    // Adaptive tint retains relative backdrop luminance instead of hard
+    // clipping all bright sheet areas to one uniform grey.
+    let lum=dot(rgb,vec3f(0.2126,0.7152,0.0722));
+    let sat=vec3f(lum)+(rgb-vec3f(lum))*1.12;
+    let dark_glass=sat*0.39+vec3f(0.075);
+    let light_glass=mix(sat,vec3f(0.96),0.62);
+    rgb=select(light_glass,dark_glass,p.optics.z>0.5);
+    // Directional opposing reflective edges plus a soft internal bevel.
+    // Distinct from an evenly bright rectangular outline.
+    let scale=max(p.lens.w,0.5);
+    let light_direction=vec2f(-0.707107,-0.707107);
+    let lit=dot(normal,light_direction);
+    let directional=pow(abs(lit),2.2);
+    let primary=select(0.38,0.78,lit>0.);
+    let rim=exp(-abs(sd+2.0*scale)/(1.3*scale))*directional*primary;
+    let broad=pow(bevel,3.)*max(lit,0.)*(0.10+0.18*liquid);
+    let inner=exp(-abs(sd+edge_height*0.37)/max(3.*scale,1.))*max(-lit,0.)*0.12;
+    rgb*=1.-inner;
+    let top_glint=exp(-max(pos.y-p.rect.y,0.)/(14.*scale))*0.055;
+    rgb=mix(rgb,vec3f(0.99),clamp(rim+broad+top_glint,0.,0.85));
+    return vec4f(mix(tap(pos.xy),clamp(rgb,vec3f(0.),vec3f(1.)),clamp(-sd,0.,1.)),1.);
 }
 '''
 RUST = r'''
@@ -102,14 +141,15 @@ impl GlassState {
         let x2=(clip.max.x*scale).ceil().clamp(0.,w as f32) as u32;
         let y2=(clip.max.y*scale).ceil().clamp(0.,h as f32) as u32;
         if x2<=x || y2<=y {return;}
-        let sx=x.saturating_sub(64); let sy=y.saturating_sub(64);
-        let ex=x2.saturating_add(64).min(w); let ey=y2.saturating_add(64).min(h);
+        let sx=x.saturating_sub(128); let sy=y.saturating_sub(128);
+        let ex=x2.saturating_add(128).min(w); let ey=y2.saturating_add(128).min(h);
         let mut src=target.as_image_copy(); src.origin=wgpu::Origin3d{x:sx,y:sy,z:0};
         let mut dst=self.snapshot.as_image_copy(); dst.origin=src.origin;
         encoder.copy_texture_to_texture(src,dst,wgpu::Extent3d{width:ex-sx,height:ey-sy,depth_or_array_layers:1});
-        let data:[f32;12]=[rect.min.x*scale,rect.min.y*scale,rect.max.x*scale,rect.max.y*scale,
-            sx as f32,sy as f32,ex as f32,ey as f32,m.1*scale,((if m.3{16.}else{25.})*scale).clamp(8.,44.),
-            if m.2{1.}else{0.},if m.3{1.}else{0.}];
+        let data:[f32;16]=[rect.min.x*scale,rect.min.y*scale,rect.max.x*scale,rect.max.y*scale,
+            sx as f32,sy as f32,ex as f32,ey as f32,m.1*scale,((if m.3{12.}else{26.})*scale).clamp(6.,42.),
+            if m.2{1.}else{0.},if m.3{1.}else{0.},
+            (27.*scale).clamp(12.,60.),(49.*scale).clamp(20.,80.),0.055,scale];
         let params=device.create_buffer_init(&wgpu::util::BufferInitDescriptor{label:Some("glass_params"),contents:bytemuck::cast_slice(&data),usage:wgpu::BufferUsages::UNIFORM});
         let snapshot_view=self.snapshot.create_view(&Default::default());
         let bind=device.create_bind_group(&wgpu::BindGroupDescriptor{
@@ -219,7 +259,7 @@ def stage(builder):
         let status=if !capable {
             format!("GPU fallback: MSAA {}, depth {}, {}x{}", self.options.msaa_samples,self.options.depth_stencil_format.is_some(),surface_state.width,surface_state.height)
         } else if marks==0 { "GPU ready; no glass frames submitted".to_owned() }
-        else { format!("GPU optical pass: {} frame(s) queued",marks.min(6)) };
+        else { format!("GPU curved lens: {} frame(s) queued",marks.min(6)) };
         let changed=self.context.data_mut(|d| {
             let k=egui::Id::new("gc.glass.gpu.capable");
             let sk=egui::Id::new("gc.glass.gpu.status");

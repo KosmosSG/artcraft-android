@@ -1,0 +1,5 @@
+ArtCraft curved lens material: optical refraction concept adapted from AndroidLiquidGlass (Backdrop), Copyright 2025 Kyant.
+Source: https://github.com/Kyant0/AndroidLiquidGlass/tree/e09a0cb02de6d566c9de0070fcd3329d759ea005
+Reference: backdrop/src/commonMain/kotlin/com/kyant/backdrop/internal/Shaders.kt.
+Apache License 2.0; see accompanying AndroidLiquidGlass-LICENSE.txt.
+ArtCraft changes: WGSL translation of curved lens profile and original GPU regional backdrop sampling, blur, lighting, tint and dispersion integration. No Compose dependency or HONOR proprietary source copied.

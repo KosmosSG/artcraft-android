@@ -57,7 +57,7 @@ fn gc_glass_colors(ctx: &egui::Context, dark: bool, mode: u8, amount: u8) -> (eg
     // GC_ANDROID_GLASS_COATING_V4: do not paint a nearly opaque second
     // tint over the optical shader. Keep the previous readable fallback.
     let gpu = ctx.data(|d| d.get_temp::<bool>(egui::Id::new("gc.glass.gpu.capable"))).unwrap_or(false);
-    let alpha = if gpu { if mode == 2 { 42 } else { 84 } } else { alpha };
+    let alpha = if gpu { if mode == 2 { 18 } else { 65 } } else { alpha };
     let a = (alpha as u16 + (255 - alpha as u16) * (100 - amount as u16) / 100) as u8;
     (egui::Color32::from_rgba_unmultiplied(r,g,b,a), rim)
 }
@@ -79,9 +79,9 @@ pub(crate) fn gc_glass_visuals(ctx: &egui::Context, theme: egui::Theme, v: &mut 
     }
     let (fill, rim) = gc_glass_colors(ctx, dark, mode, amount);
     v.window_fill = fill;
-    v.window_stroke = egui::Stroke::new(if mode == 2 {1.5} else {1.0}, rim);
-    v.window_corner_radius = egui::CornerRadius::same(if mode == 2 {16} else {12});
-    v.menu_corner_radius = egui::CornerRadius::same(if mode == 2 {12} else {10});
+    v.window_stroke = egui::Stroke::new(if mode == 2 {0.7} else {1.0}, rim);
+    v.window_corner_radius = egui::CornerRadius::same(if mode == 2 {22} else {14});
+    v.menu_corner_radius = egui::CornerRadius::same(if mode == 2 {18} else {12});
     v.window_shadow = egui::epaint::Shadow { offset: [0,7], blur: 24, spread: 1, color: egui::Color32::from_black_alpha(if dark {100} else {55}) };
     v.popup_shadow = egui::epaint::Shadow { offset: [0,5], blur: 18, spread: 0, color: egui::Color32::from_black_alpha(if dark {90} else {50}) };
 }
@@ -103,8 +103,8 @@ pub(crate) fn gc_glass_frame(ctx: &egui::Context, frame: egui::Frame) -> egui::F
     let (mode, amount) = gc_effective_glass(ctx);
     if mode == 0 { return frame; }
     let (fill,rim) = gc_glass_colors(ctx, ctx.theme() == egui::Theme::Dark, mode, amount);
-    frame.fill(fill).stroke(egui::Stroke::new(if mode == 2 {1.5} else {1.0},rim))
-        .corner_radius(egui::CornerRadius::same(if mode == 2 {16} else {12}))
+    frame.fill(fill).stroke(egui::Stroke::new(if mode == 2 {0.7} else {1.0},rim))
+        .corner_radius(egui::CornerRadius::same(if mode == 2 {22} else {14}))
         .shadow(egui::epaint::Shadow { offset: [0,8], blur: 24, spread: 1, color: egui::Color32::from_black_alpha(90) })
 }
 
@@ -136,7 +136,7 @@ MENU = r'''                    // GC_ANDROID_GLASS_PREFERENCE_V1: durable per-ap
                         let status = ui.ctx().data(|d| d.get_temp::<String>(egui::Id::new("gc.glass.gpu.status"))).unwrap_or_else(|| "Awaiting renderer".to_owned());
                         ui.small(format!("Effective: {} / transparency {}%", match effective {0 => "Standard",1 => "Frosted",_ => "Liquid"}, transparency));
                         ui.small(status);
-                        ui.small("Optical GPU glass; native HONOR preview is separate.");
+                        ui.small("Curved lens glass (Backdrop-inspired); native HONOR preview is separate.");
                     });
 '''
 
@@ -331,7 +331,7 @@ def stage(builder):
     let window = super::sort_dialog::window(window, &d.name, ctx, app.ui.language);''')
     s = once(s, 'if crate::gc_glass_mode() == 0 { window }', 'if crate::gc_effective_glass(ctx).0 == 0 { window }')
     s = once(s, '.backdrop_color(egui::Color32::from_black_alpha(145))',
-             '.backdrop_color(egui::Color32::from_black_alpha(if crate::gc_effective_glass(ctx).0 == 2 { 48 } else { 120 }))')
+             '.backdrop_color(egui::Color32::from_black_alpha(if crate::gc_effective_glass(ctx).0 == 2 { 26 } else { 110 }))')
     s = once(s, '    let field = if t.dark { egui::Color32::from_rgb(42, 42, 42) } else { egui::Color32::from_rgb(255, 255, 255) };',
         '''    let glass = crate::gc_effective_glass(ui.ctx()).0;
     let field = if glass == 0 {
@@ -350,7 +350,7 @@ def stage(builder):
     inp.write_text(once(inp.read_text(), '        ctx.options_mut(|o| o.zoom_with_keyboard = false);', '        ctx.options_mut(|o| o.zoom_with_keyboard = false);\n' + WHEEL))
     # Candidate identity only; the original production package and certificate stay untouched.
     generator = builder / "lib/android_project.py"
-    g = generator.read_text().replace("com.artcraft.gridcraft.saveas10.candidate", "com.artcraft.gridcraft.glass11.candidate").replace("0.20.0-android.10-test", "0.20.0-android.11-test").replace("16782345", "16782349")
+    g = generator.read_text().replace("com.artcraft.gridcraft.saveas10.candidate", "com.artcraft.gridcraft.glass11.candidate").replace("0.20.0-android.10-test", "0.20.0-android.11-test").replace("16782345", "16782350")
     assert "com.artcraft.gridcraft.glass11.candidate" in g and "0.20.0-android.11-test" in g
     compile(g, str(generator), "exec")
     generator.write_text(g)

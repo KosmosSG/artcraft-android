@@ -37,6 +37,27 @@ fn subpixel(q: vec2f) -> vec3f {
     return mix(mix(tap(a),tap(a+vec2f(1.,0.)),f.x),
                mix(tap(a+vec2f(0.,1.)),tap(a+vec2f(1.,1.)),f.x),f.y);
 }
+// GC_ANDROID_GLASS_SEPARABLE_V6: blur the captured backdrop before
+// refraction, instead of sampling a sparse 5x5 grid after bending it.
+// 13 normalized taps per axis; reuse region textures for each marked surface.
+fn diffuse(q:vec2f,axis:vec2f)->vec4f {
+    let spacing=clamp(p.optics.y/6.,0.85,5.);
+    var rgb=vec3f(0.);
+    var total=0.;
+    for(var i:i32=-6;i<=6;i=i+1){
+        let x=f32(i)/3.;
+        let w=exp(-0.5*x*x);
+        rgb+=subpixel(q+axis*f32(i)*spacing)*w;
+        total+=w;
+    }
+    return vec4f(rgb/total,1.);
+}
+@fragment fn fs_blur_x(@builtin(position) pos:vec4f)->@location(0) vec4f {
+    return diffuse(pos.xy-vec2f(0.5),vec2f(1.,0.));
+}
+@fragment fn fs_blur_y(@builtin(position) pos:vec4f)->@location(0) vec4f {
+    return diffuse(pos.xy-vec2f(0.5),vec2f(0.,1.));
+}
 fn safe_unit(v: vec2f) -> vec2f { return v / max(length(v),0.0001); }
 fn shape_normal(local:vec2f,halfsize:vec2f,radius:f32)->vec2f {
     let q=abs(local)-halfsize+vec2f(radius);
@@ -63,50 +84,41 @@ fn circular_profile(x:f32)->f32 {
     let displacement=circular_profile(bevel)*p.lens.y*liquid;
     let normal=shape_normal(local,halfsize,min(radius*1.4,min(halfsize.x,halfsize.y)));
     let lens_normal=safe_unit(normal+0.85*safe_unit(local));
-    let at=pos.xy-lens_normal*displacement;
-    let spacing=p.optics.y*0.53;
-    let weights=array<f32,5>(0.06136,0.24477,0.38774,0.24477,0.06136);
-    var rgb=vec3f(0.);
-    for(var iy:i32=0;iy<5;iy=iy+1){
-        for(var ix:i32=0;ix<5;ix=ix+1){
-            let offset=vec2f(f32(ix-2),f32(iy-2))*spacing;
-            rgb+=tap(at+offset)*weights[u32(ix)]*weights[u32(iy)];
-        }
-    }
-    // A limited, subtle spectral split at the curved rim. Keep the core
-    // diffused and the actual menu labels outside the shader entirely.
-    if liquid>0.5 && bevel>0.35 {
+    let at=pos.xy-vec2f(0.5)-lens_normal*displacement;
+    // Lens and dispersion now read from the already diffused backdrop.
+    var rgb=subpixel(at);
+    if liquid>0.5 && bevel>0.18 {
         let shift=lens_normal*displacement*p.lens.z;
-        let r=subpixel(at+shift).r;
-        let b=subpixel(at-shift).b;
-        let clear=subpixel(at);
-        rgb=mix(rgb,vec3f(r,clear.g,b),bevel*0.31);
+        let dispersed=vec3f(subpixel(at+shift).r,rgb.g,subpixel(at-shift).b);
+        rgb=mix(rgb,dispersed,bevel*0.65);
     }
-    // Adaptive tint retains relative backdrop luminance instead of hard
-    // clipping all bright sheet areas to one uniform grey.
     let lum=dot(rgb,vec3f(0.2126,0.7152,0.0722));
-    let sat=vec3f(lum)+(rgb-vec3f(lum))*1.12;
-    // GC_ANDROID_GLASS_OPTICS_V5: preserve real backdrop colour and relative
-    // luminance. Keep the middle readable; reveal stronger light transmission
-    // within the bevel, where menu text normally does not occur.
-    let edge_transmission=pow(bevel,2.0)*liquid;
-    let dark_glass=sat*(0.40+0.22*edge_transmission)+vec3f(0.035);
-    let light_glass=mix(sat,vec3f(0.96),0.56-0.23*edge_transmission);
-    rgb=select(light_glass,dark_glass,p.optics.z>0.5);
-    // Directional opposing reflective edges plus a soft internal bevel.
-    // Distinct from an evenly bright rectangular outline.
+    let sat=clamp(vec3f(lum)+(rgb-vec3f(lum))*1.26,vec3f(0.),vec3f(1.));
+    // GC_ANDROID_GLASS_OPTICS_V5 retained for staging compatibility.
+    // Near the rim, the rounded glass collects and transmits light from
+    // the surrounding scene, rather than drawing a uniform metallic frame.
     let scale=max(p.lens.w,0.5);
-    let light_direction=vec2f(-0.707107,-0.707107);
-    let lit=dot(normal,light_direction);
-    let directional=pow(abs(lit),1.5);
-    let primary=select(0.44,0.88,lit>0.);
-    let rim=exp(-abs(sd+1.8*scale)/(1.8*scale))*directional*primary;
-    // Wider light-catching bevel with a second, softer internal reflection.
-    let broad=pow(bevel,2.2)*(0.14+0.29*liquid)*directional;
-    let inner=exp(-abs(sd+edge_height*0.42)/max(3.8*scale,1.))*max(-lit,0.)*0.18;
+    let edge_transmission=pow(bevel,1.45)*liquid;
+    let exterior=subpixel(pos.xy-vec2f(0.5)+normal*min(edge_height*0.48,20.*scale));
+    let reflected=mix(sat,exterior,0.42*edge_transmission);
+    let dark_body=sat*0.37+vec3f(0.035);
+    let light_body=mix(sat,vec3f(0.96),0.69);
+    let body=select(light_body,dark_body,p.optics.z>0.5);
+    let clear_edge=mix(reflected,vec3f(0.96),0.08);
+    rgb=mix(body,clear_edge,edge_transmission*0.79);
+    let direction=vec2f(-0.707107,-0.707107);
+    let lit=dot(normal,direction);
+    let directional=pow(abs(lit),1.8);
+    let source_lum=dot(exterior,vec3f(0.2126,0.7152,0.0722));
+    let brightness=clamp(max(lum,source_lum),0.,1.);
+    // Highlights change with the actual backdrop, including colored content.
+    let rim=exp(-abs(sd+1.6*scale)/(1.35*scale))*directional
+        *(0.09+0.37*brightness)*select(0.60,1.,lit>0.);
+    let gleam=pow(bevel,2.4)*(0.04+0.21*brightness)*directional*liquid;
+    let inner=exp(-abs(sd+edge_height*0.45)/max(3.*scale,1.))*max(-lit,0.)*0.12;
     rgb*=1.-inner;
-    let top_glint=exp(-max(pos.y-p.rect.y,0.)/(14.*scale))*0.055;
-    rgb=mix(rgb,vec3f(0.99),clamp(rim+broad+top_glint,0.,0.93));
+    let light_color=mix(vec3f(0.96),exterior,0.36);
+    rgb=mix(rgb,light_color,clamp(rim+gleam,0.,0.59));
     return vec4f(mix(tap(pos.xy),clamp(rgb,vec3f(0.),vec3f(1.)),clamp(-sd,0.,1.)),1.);
 }
 '''
@@ -119,21 +131,26 @@ pub(crate) fn marker(p: &epaint::ClippedPrimitive) -> Option<(epaint::Rect,Marke
     let m=c.callback.downcast_ref::<Marker>()?;
     (m.0=="gc.optical.glass.v3").then_some((c.rect,*m))
 }
-pub(crate) struct GlassState { snapshot:wgpu::Texture, pipeline:wgpu::RenderPipeline }
+pub(crate) struct GlassState { snapshot:wgpu::Texture, scratch:wgpu::Texture, pipeline:wgpu::RenderPipeline, blur_x:wgpu::RenderPipeline, blur_y:wgpu::RenderPipeline }
 impl GlassState {
     pub(crate) fn new(device:&wgpu::Device,size:wgpu::Extent3d,format:wgpu::TextureFormat)->Self {
         let shader=device.create_shader_module(wgpu::include_wgsl!("artcraft_glass.wgsl"));
-        let pipeline=device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let make_pipeline=|entry: &str| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label:Some("artcraft_glass"), layout:None,
             vertex:wgpu::VertexState{module:&shader,entry_point:Some("vs_main"),compilation_options:Default::default(),buffers:&[]},
-            fragment:Some(wgpu::FragmentState{module:&shader,entry_point:Some("fs_main"),compilation_options:Default::default(),targets:&[Some(format.into())]}),
+            fragment:Some(wgpu::FragmentState{module:&shader,entry_point:Some(entry),compilation_options:Default::default(),targets:&[Some(format.into())]}),
             primitive:Default::default(),depth_stencil:None,multisample:Default::default(),multiview_mask:None,cache:None,
         });
-        let snapshot=device.create_texture(&wgpu::TextureDescriptor{
-            label:Some("artcraft_glass_backdrop"),size,mip_level_count:1,sample_count:1,dimension:wgpu::TextureDimension::D2,format,
-            usage:wgpu::TextureUsages::COPY_DST|wgpu::TextureUsages::TEXTURE_BINDING,view_formats:&[],
+        let pipeline=make_pipeline("fs_main");
+        let blur_x=make_pipeline("fs_blur_x");
+        let blur_y=make_pipeline("fs_blur_y");
+        let texture=|label| device.create_texture(&wgpu::TextureDescriptor{
+            label:Some(label),size,mip_level_count:1,sample_count:1,dimension:wgpu::TextureDimension::D2,format,
+            usage:wgpu::TextureUsages::COPY_DST|wgpu::TextureUsages::TEXTURE_BINDING|wgpu::TextureUsages::RENDER_ATTACHMENT,view_formats:&[],
         });
-        Self{snapshot,pipeline}
+        let snapshot=texture("artcraft_glass_backdrop");
+        let scratch=texture("artcraft_glass_blur_scratch");
+        Self{snapshot,scratch,pipeline,blur_x,blur_y}
     }
     pub(crate) fn matches(&self,tex:&wgpu::Texture)->bool {
         self.snapshot.size()==tex.size() && self.snapshot.format()==tex.format()
@@ -152,11 +169,36 @@ impl GlassState {
         let mut dst=self.snapshot.as_image_copy(); dst.origin=src.origin;
         encoder.copy_texture_to_texture(src,dst,wgpu::Extent3d{width:ex-sx,height:ey-sy,depth_or_array_layers:1});
         let data:[f32;16]=[rect.min.x*scale,rect.min.y*scale,rect.max.x*scale,rect.max.y*scale,
-            sx as f32,sy as f32,ex as f32,ey as f32,m.1*scale,((if m.3{12.}else{26.})*scale).clamp(6.,42.),
+            sx as f32,sy as f32,ex as f32,ey as f32,m.1*scale,((if m.3{15.}else{28.})*scale).clamp(6.,30.),
             if m.2{1.}else{0.},if m.3{1.}else{0.},
-            (36.*scale).clamp(16.,72.),(64.*scale).clamp(24.,92.),0.065,scale];
+            (32.*scale).clamp(16.,64.),(60.*scale).clamp(24.,88.),0.06,scale];
         let params=device.create_buffer_init(&wgpu::util::BufferInitDescriptor{label:Some("glass_params"),contents:bytemuck::cast_slice(&data),usage:wgpu::BufferUsages::UNIFORM});
         let snapshot_view=self.snapshot.create_view(&Default::default());
+        let scratch_view=self.scratch.create_view(&Default::default());
+        // Blur X into scratch and Y back into snapshot. Sampling and rendering
+        // never use the same texture in one pass. Padded bounds prevent stale
+        // pixels outside the current region from being sampled by the lens.
+        for (pipeline,input,output) in [
+            (&self.blur_x,&snapshot_view,&scratch_view),
+            (&self.blur_y,&scratch_view,&snapshot_view),
+        ] {
+            let bind=device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label:Some("glass_blur_bind"),layout:&pipeline.get_bind_group_layout(0),
+                entries:&[
+                    wgpu::BindGroupEntry{binding:0,resource:wgpu::BindingResource::TextureView(input)},
+                    wgpu::BindGroupEntry{binding:1,resource:params.as_entire_binding()},
+                ],
+            });
+            let mut pass=encoder.begin_render_pass(&wgpu::RenderPassDescriptor{
+                label:Some("glass_blur_axis"),color_attachments:&[Some(wgpu::RenderPassColorAttachment{
+                    view:output,resolve_target:None,ops:wgpu::Operations{load:wgpu::LoadOp::Load,store:wgpu::StoreOp::Store},depth_slice:None})],
+                depth_stencil_attachment:None,timestamp_writes:None,occlusion_query_set:None,multiview_mask:None,
+            });
+            pass.set_scissor_rect(sx,sy,ex-sx,ey-sy);
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0,&bind,&[]);
+            pass.draw(0..3,0..1);
+        }
         let bind=device.create_bind_group(&wgpu::BindGroupDescriptor{
             label:Some("glass_bind"),layout:&self.pipeline.get_bind_group_layout(0),
             entries:&[wgpu::BindGroupEntry{binding:0,resource:wgpu::BindingResource::TextureView(&snapshot_view)},
@@ -264,7 +306,7 @@ def stage(builder):
         let status=if !capable {
             format!("GPU fallback: MSAA {}, depth {}, {}x{}", self.options.msaa_samples,self.options.depth_stencil_format.is_some(),surface_state.width,surface_state.height)
         } else if marks==0 { "GPU ready; no glass frames submitted".to_owned() }
-        else { format!("GPU curved lens V5: {} frame(s) queued",marks.min(6)) };
+        else { format!("GPU adaptive lens V6: {} frame(s) queued",marks.min(6)) };
         let changed=self.context.data_mut(|d| {
             let k=egui::Id::new("gc.glass.gpu.capable");
             let sk=egui::Id::new("gc.glass.gpu.status");

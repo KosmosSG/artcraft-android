@@ -59,10 +59,10 @@ fn gc_glass_colors(ctx: &egui::Context, dark: bool, mode: u8, amount: u8) -> (eg
     let gpu = ctx.data(|d| d.get_temp::<bool>(egui::Id::new("gc.glass.gpu.capable"))).unwrap_or(false);
     // GC_ANDROID_GLASS_SYSTEM_MAPPING_V5: keep the OEM transparency
     // preference without covering the lens in a nearly opaque second coat.
-    // 40% liquid => alpha 54 (21%), rather than the previous 160 (63%).
+    // 40% liquid => alpha 32 (12%), keeping the background-dependent bevel visible.
     let a = if amount == 0 || mode == 0 { 255 } else if gpu {
-        let base: u16 = if mode == 2 { 12 } else { 62 };
-        let range: u16 = if mode == 2 { 70 } else { 65 };
+        let base: u16 = if mode == 2 { 8 } else { 62 };
+        let range: u16 = if mode == 2 { 40 } else { 65 };
         (base + range * (100 - amount as u16) / 100) as u8
     } else {
         (alpha as u16 + (255 - alpha as u16) * (100 - amount as u16) / 100) as u8
@@ -145,8 +145,8 @@ MENU = r'''                    // GC_ANDROID_GLASS_PREFERENCE_V1: durable per-ap
                         ui.small(format!("Effective: {} / transparency {}%", match effective {0 => "Standard",1 => "Frosted",_ => "Liquid"}, transparency));
                         ui.small(status);
                         let (coat, _) = crate::gc_glass_colors(ui.ctx(), ui.ctx().theme() == egui::Theme::Dark, effective, transparency);
-                        ui.small(format!("Build #8 • surface coating {}%", (coat.a() as u16 * 100 / 255)));
-                        ui.small("Backdrop curved lens V5; native HONOR preview is separate.");
+                        ui.small(format!("Build #9 • surface coating {}%", (coat.a() as u16 * 100 / 255)));
+                        ui.small("Backdrop adaptive lens V6; native HONOR preview is separate.");
                     });
 '''
 
@@ -360,7 +360,7 @@ def stage(builder):
     inp.write_text(once(inp.read_text(), '        ctx.options_mut(|o| o.zoom_with_keyboard = false);', '        ctx.options_mut(|o| o.zoom_with_keyboard = false);\n' + WHEEL))
     # Candidate identity only; the original production package and certificate stay untouched.
     generator = builder / "lib/android_project.py"
-    g = generator.read_text().replace("com.artcraft.gridcraft.saveas10.candidate", "com.artcraft.gridcraft.glass11.candidate").replace("0.20.0-android.10-test", "0.20.0-android.11-test").replace("16782345", "16782351")
+    g = generator.read_text().replace("com.artcraft.gridcraft.saveas10.candidate", "com.artcraft.gridcraft.glass11.candidate").replace("0.20.0-android.10-test", "0.20.0-android.11-test").replace("16782345", "16782352")
     assert "com.artcraft.gridcraft.glass11.candidate" in g and "0.20.0-android.11-test" in g
     compile(g, str(generator), "exec")
     generator.write_text(g)

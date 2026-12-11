@@ -73,13 +73,14 @@ jobs:
           grep -q GC_ANDROID_GLASS_COATING_V4 builder/source/gridcraft/crates/ui-egui/src/lib.rs
           grep -q GC_ANDROID_GLASS_SYSTEM_MAPPING_V5 builder/source/gridcraft/crates/ui-egui/src/lib.rs
           grep -q GC_ANDROID_GLASS_OPTICS_V5 builder/source/artcraft-glass-egui/crates/egui-wgpu/src/artcraft_glass.wgsl
+          grep -q GC_ANDROID_GLASS_SEPARABLE_V6 builder/source/artcraft-glass-egui/crates/egui-wgpu/src/artcraft_glass.wgsl
           python3 - <<'PY'
           def coating(amount, liquid):
               if amount == 0:
                   return 255
-              return (12 if liquid else 62) + (70 if liquid else 65) * (100 - amount) // 100
-          assert coating(40, True) == 54
-          assert coating(100, True) == 12
+              return (8 if liquid else 62) + (40 if liquid else 65) * (100 - amount) // 100
+          assert coating(40, True) == 32
+          assert coating(100, True) == 8
           assert coating(0, True) == 255
           assert coating(40, False) > coating(40, True)
           assert all(coating(n, True) >= coating(n+1, True) for n in range(1,100))
@@ -209,6 +210,8 @@ jobs:
                   .validate(&module).expect("WGSL semantic validation");
               assert!(module.entry_points.iter().any(|e| e.name == "vs_main"));
               assert!(module.entry_points.iter().any(|e| e.name == "fs_main"));
+              assert!(module.entry_points.iter().any(|e| e.name == "fs_blur_x"));
+              assert!(module.entry_points.iter().any(|e| e.name == "fs_blur_y"));
               println!("PASS: ArtCraft curved lens shader parsed and validated by Naga");
           }
           EOF
@@ -261,7 +264,7 @@ jobs:
           fi
           "$BUILD_TOOLS/aapt" dump badging "$APK" > apk-badging.txt
           grep -F "name='com.artcraft.gridcraft.glass11.candidate'" apk-badging.txt
-          grep -F "versionCode='16782351'" apk-badging.txt
+          grep -F "versionCode='16782352'" apk-badging.txt
           grep -F "versionName='0.20.0-android.11-test'" apk-badging.txt
           "$BUILD_TOOLS/aapt" dump xmltree "$APK" AndroidManifest.xml > apk-manifest.txt
           grep -F "enableOnBackInvokedCallback" apk-manifest.txt

@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+  <queries>
+    <package android:name="com.artcraft.photocraft" />
+    <package android:name="com.artcraft.vectorcraft" />
+    <package android:name="com.artcraft.designcraft" />
+    <package android:name="com.artcraft.effectcraft" />
+    <package android:name="com.artcraft.lightcraft" />
+    <package android:name="com.artcraft.filmcraft" />
+    <package android:name="com.artcraft.wordcraft" />
+    <package android:name="com.artcraft.gridcraft" />
+    <package android:name="com.artcraft.pdfcraft" />
+    <package android:name="com.artcraft.deckcraft" />
+    <package android:name="com.artcraft.cadcraft" />
+    <package android:name="com.artcraft.soundcraft" />
+    <package android:name="com.artcraft.figcraft" />
+    <package android:name="com.artcraft.subcraft" />
+    <package android:name="io.tangencylabs.solidcraft" />
+    <package android:name="com.artcraft.bimcraft" />
+    <package android:name="com.artcraft.capsulecraft" />
+    <package android:name="com.artcraft.diagramcraft" />
+    <package android:name="com.artcraft.earthcraft" />
+    <package android:name="com.artcraft.humanmotioncraft" />
+    <package android:name="com.artcraft.mapcraft" />
+    <package android:name="com.artcraft.notecraft" />
+    <package android:name="com.artcraft.paintcraft" />
+    <package android:name="com.artcraft.picassosuite" />
+    <package android:name="com.artcraft.prowave" />
+    <package android:name="org.rustgis.mobile" />
+    <package android:name="dev.tracedraw.app" />
+    <package android:name="com.artcraft.transit" />
+    <package android:name="com.artcraft.coimanide" />
+    <package android:name="app.bramble.keydeck" />
+    <package android:name="app.bramble.values" />
+    <package android:name="app.bramble.letters" />
+    <package android:name="io.github.artcraftandroid.procraft" />
+    <package android:name="io.github.artcraftandroid.capcraft" />
+    <package android:name="app.concat.editor" />
+    <package android:name="com.jackharvest.shapecraft" />
+    <package android:name="io.tangencylabs.pcbcraft" />
+    <package android:name="io.tangencylabs.fieldcraft" />
+    <package android:name="com.artcraft.papercraft" />
+    <package android:name="com.artcraft.ferrite" />
+    <package android:name="com.artcraft.pixelcraft" />
+  </queries>
+  <application
+      android:label="${launcherLabel}"
+      android:icon="@drawable/ac_brand_icon"
+      android:theme="@style/AppTheme"
+      android:usesCleartextTraffic="false"
+      android:allowBackup="false">
+    <activity android:name=".MainActivity" android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity>
+    <provider
+        android:name=".ApkProvider"
+        android:authorities="${applicationId}.apks"
+        android:exported="false"
+        android:grantUriPermissions="true" />
+  </application>
+</manifest>

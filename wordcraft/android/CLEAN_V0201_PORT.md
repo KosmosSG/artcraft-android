@@ -1,0 +1,9 @@
+# WordCraft v0.20.1 clean Android port
+
+Base: protected release wordcraft-v0.19.1-android.1 (b194904612bc2c0ad5c06b7ba416287b45476759). Upstream: storytold/wordcraft v0.20.1 f2e6403b9cf5284ea13101187aa365842a438f8e. Builder: MostafaXS1/artcraft-android ac54d62d9d2d6f663295a4afd8972a7a3e79f9af.
+
+The failed Android.1 branch introduced the Craft UI API compatibility changes, but omitted the desktop shell's embed::install, before_input, logic and before_ui lifecycle. Wc uses direct egui widgets, unlike the migrated Craft components. This is a source-level explanation, not verified device causality. The recovery branch unconditionally bypasses the Java gesture bridge; it is intentionally excluded.
+
+Selected compile compatibility overlays from Android.1 are reapplied to the released source tree, excluding prior workflow and revision-trigger files. New runtime overlay installs the pinned Craft runtime on the actual eframe context before the first pass, forwards frame input and close logic, and provides a hosted file service. Android file picker/URI write-back and open/share intent integration are NOT established by compilation and require explicit follow-up verification. No claim of full feature parity. Existing Java/Rust Android input bridge, branding, menu, wheel, font and updater files remain based on the protected baseline.
+
+Candidate: 0.20.1-android.3, versionCode 100020103, com.artcraft.wordcraft.candidate_v0201clean, ephemeral signing, artifact only. No production signing or publishing. Device gate: ribbon tabs and commands via touch/trackpad, Wc popup, keyboard/IME, file open/save/save-as with actual SAF documents, D/C/S, gestures/pen pressure/wheel, font persistence, updater isolation, recovery and open/share. Do not promote without owner approval. The upstream UI port is not yet device validated.

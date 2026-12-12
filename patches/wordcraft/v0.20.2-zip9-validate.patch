@@ -1,0 +1,130 @@
+--- a/crates/validate/src/package.rs
++++ b/crates/validate/src/package.rs
+@@ -291,7 +291,7 @@
+         // The identity is read before opening: `by_index` holds a mutable borrow of the archive for
+         // the whole match, so the name must be cloned first. Both come from the same table, keyed by
+         // the same index, so the recovered name can never disagree with the entry that failed.
+-        let name = zip.name_for_index(i).map(|n| n.trim_start_matches('/').to_string());
++        let name = zip.name_for_index(i).and_then(Result::ok).map(|n| n.trim_start_matches('/').to_string());
+         let mut f = match zip.by_index(i) {
+             Ok(f) => f,
+             Err(_) => {
+@@ -318,7 +318,12 @@
+                 continue;
+             }
+         };
+-        let name = f.name().trim_start_matches('/').to_string();
++        let Some(name) = name else {
++            acc.note(format!("entry {i} has an unreadable name and was not checked"));
++            acc.set_incomplete();
++            unknown_unreadable = true;
++            continue;
++        };
+         if f.is_dir() {
+             entries.push(blank_entry(name, true));
+             continue;
+@@ -910,7 +915,7 @@
+                 aes = true;
+                 method = u16_at(field, 5)?;
+             }
+-            0x5455 => match zip::extra_fields::ExtendedTimestamp::try_from_reader(&mut Cursor::new(extra.get(offset..)?), len) {
++            0x5455 => match zip::extra_fields::ExtendedTimestamp::try_from_reader(&mut Cursor::new(field), len, false) {
+                 Ok(_) => {}
+                 Err(zip::result::ZipError::Io(_)) => break,
+                 Err(_) => return None,
+@@ -1050,7 +1055,7 @@
+     if names.len() != zip.len() {
+         return false;
+     }
+-    (0..zip.len()).all(|i| zip.name_for_index(i).is_some_and(|name| names.remove(name))) && names.is_empty()
++    (0..zip.len()).all(|i| zip.name_for_index(i).is_some_and(|entry| entry.is_ok_and(|name| names.remove(name.as_ref())))) && names.is_empty()
+ }
+ 
+ /// The raw entry name bytes in the zip central directory, in stored order, including duplicates,
+@@ -1921,8 +1926,9 @@
+                 inventory_complete &= if depth == 0 { crate::scan::is_whitespace(&e) } else { !e.windows(3).any(|bytes| bytes == b"]]>") };
+             }
+             Event::GeneralRef(e) => {
+-                let defined = matches!(e.as_ref(), b"lt" | b"gt" | b"amp" | b"apos" | b"quot");
+-                unknown_namespace |= !defined && !e.as_ref().starts_with(b"#");
++                let entity: &[u8] = &e;
++                let defined = matches!(entity, b"lt" | b"gt" | b"amp" | b"apos" | b"quot");
++                unknown_namespace |= !defined && !entity.starts_with(b"#");
+                 inventory_complete &= depth > 0 && (defined || e.resolve_char_ref().is_ok_and(|c| c.is_some_and(craft_xml::is_xml_char)));
+             }
+             Event::CData(_) => inventory_complete &= depth > 0,
+--- a/crates/validate/src/scan.rs
++++ b/crates/validate/src/scan.rs
+@@ -3965,7 +3965,7 @@
+ 
+ /// Check whether the text event consists entirely of XML whitespace characters.
+ pub(crate) fn is_whitespace(e: &quick_xml::events::BytesText) -> bool {
+-    e.as_ref().iter().all(|b| matches!(b, b' ' | b'\t' | b'\n' | b'\r'))
++    e.iter().all(|b| matches!(b, b' ' | b'\t' | b'\n' | b'\r'))
+ }
+ 
+ enum GeneralRefOutcome {
+--- a/crates/validate/tests/it/round23.rs
++++ b/crates/validate/tests/it/round23.rs
+@@ -343,7 +343,7 @@
+     assert_eq!(a.central_directory_start(), u64::from(start));
+     assert_eq!(a.offset(), 0);
+     assert_eq!(a.len(), 5);
+-    assert_eq!(a.file_names().collect::<std::collections::HashSet<_>>(), recs.iter().map(|r| std::str::from_utf8(&r.name).unwrap()).collect());
++    assert_eq!(a.file_names().map(|name| name.expect("fixture entry name").into_owned()).collect::<std::collections::HashSet<_>>(), recs.iter().map(|r| std::str::from_utf8(&r.name).unwrap().to_owned()).collect());
+     println!("reader start={start}, len=5, embedded={embedded}, tail_from={tail_lo}");
+     let r = run(&format!("retry far={far} reverse={reverse} duplicate={duplicate}"), &z);
+     disputed("retry", &r).unwrap();
+@@ -627,7 +627,7 @@
+         let mut a = zip::ZipArchive::new(Cursor::new(z_rel.as_slice())).unwrap();
+         assert_eq!(a.len(), 6);
+         assert_eq!(a.offset(), 0);
+-        a.by_name("word/embeddings/pkg.bin").unwrap().data_start() as usize
++        a.by_name("word/embeddings/pkg.bin").unwrap().data_start().expect("fixture entry data offset") as usize
+     };
+     assert_clean(&run("stored nested zip64 (inner-relative locator)", &z_rel));
+ 
+@@ -877,7 +877,7 @@
+             let mut a = zip::ZipArchive::new(Cursor::new(z.as_slice())).unwrap();
+             let f = a.by_name("word/footnotes.xml").unwrap();
+             let record = f.central_header_start() as usize;
+-            (record, record + 46 + f.name().len())
++            (record, record + 46 + f.name().expect("fixture entry name").len())
+         };
+         let mut extra = Vec::new();
+         le16(&mut extra, tag);
+@@ -916,7 +916,7 @@
+             let f = a.by_name(raw_name).unwrap();
+             let record = f.central_header_start() as usize;
+             let old_extra_len = u16::from_le_bytes(z[record + 30..record + 32].try_into().unwrap());
+-            (record, record + 46 + f.name().len(), old_extra_len)
++            (record, record + 46 + f.name().expect("fixture entry name").len(), old_extra_len)
+         };
+         let mut payload = Vec::new();
+         payload.push(1);
+--- a/crates/validate/src/lib.rs
++++ b/crates/validate/src/lib.rs
+@@ -10207,9 +10207,10 @@
+         for i in 0..input.len() {
+             let mut entry = input.by_index(i).unwrap();
+             let mut data = Vec::new();
+             entry.read_to_end(&mut data).unwrap();
+-            output.start_file(entry.name(), zip::write::SimpleFileOptions::default()).unwrap();
+-            output.write_all(if entry.name() == target { text.as_bytes() } else { &data }).unwrap();
++            let name = entry.name().expect("fixture entry name");
++            output.start_file(name.as_ref(), zip::write::SimpleFileOptions::default()).unwrap();
++            output.write_all(if name == target { text.as_bytes() } else { &data }).unwrap();
+         }
+         output.finish().unwrap().into_inner()
+     }
+--- a/crates/validate/src/zip_name_tests.rs
++++ b/crates/validate/src/zip_name_tests.rs
+@@ -23,7 +23,7 @@
+         let bytes = build(std::slice::from_ref(&record));
+         let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+         let file = archive.by_index(0).unwrap();
+-        assert_eq!(decode_zip_name(&record.name, record.flags & 0x800 != 0, &record.extra).unwrap(), file.name());
++        assert_eq!(decode_zip_name(&record.name, record.flags & 0x800 != 0, &record.extra).unwrap(), file.name().expect("fixture entry name"));
+     }
+     assert_eq!(name_crc32(b"123456789"), 0xcbf43926);
+ }

@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "repository": "KosmosSG/artcraft-android",
+  "policy": "Pinned owner-published stable APK bytes. Verify signer continuity on both APKs, exact package, and distinct publisher identity. No key material.",
+  "registry_pins": {
+    "com.artcraft.photocraft": "45933a886c258e5be9f98ba68dc37e5ee2dd543a6efde008e407879bc9dc59ef",
+    "com.artcraft.vectorcraft": "7fc384231187a50f7ac3d6fe45e1f0c5b728e195ef24e783b087dce0d3af93f5",
+    "com.artcraft.designcraft": "c45236b436cbfbfbeade716b11cb24a50a795a6af3f147132ce6f19753fea394",
+    "com.artcraft.lightcraft": "b2c894be26afd541ed9915aa3861b82b040f938dfcd84d853feaed8ce29bf2f4"
+  },
+  "baseline_pairs": {
+    "com.artcraft.filmcraft": [
+      {
+        "tag": "filmcraft-v0.20.1-android.8",
+        "asset": "FilmCraft-v0.20.1-android.8-arm64-v8a.apk",
+        "sha256": "e2c37be0e6c646f36fa10c557b49ef9480ed832b69902579c87e2cef51d40c43",
+        "bytes": 60693493
+      },
+      {
+        "tag": "filmcraft-v0.21.0-android.6",
+        "asset": "FilmCraft-v0.21.0-android.6-arm64-v8a.apk",
+        "sha256": "ee14382dd1c02713147d196f5c3e64eff687eac076c32e34eac7d14753d2760e",
+        "bytes": 37354485
+      }
+    ],
+    "com.artcraft.pdfcraft": [
+      {
+        "tag": "pdfcraft-v0.22.0-android.1",
+        "asset": "PDFCraft-v0.22.0-arm64-release.apk",
+        "sha256": "bcd052fd8416a2aec6ef4beb8f313cc406ebec8bd25350382dedfdb2ba7d21c4",
+        "bytes": 48211123
+      },
+      {
+        "tag": "pdfcraft-v0.23.2-android.1",
+        "asset": "PDFCraft-v0.23.2-arm64-release.apk",
+        "sha256": "a22ec129165aacc45d7bb487d6691f3564afa0fc3dfe82a1120d6a776a2967a2",
+        "bytes": 49505459
+      }
+    ],
+    "com.artcraft.wordcraft": [
+      {
+        "tag": "wordcraft-v0.18.1-android.1",
+        "asset": "WordCraft-v0.18.1-android.1-arm64-v8a.apk",
+        "sha256": "8a8c8f8a94c6fbd5da83d51caf96ec769871848e390ad9ae1553bec50b91944a",
+        "bytes": 89192957
+      },
+      {
+        "tag": "wordcraft-v0.19.1-android.1",
+        "asset": "wordcraft-0.19.1-android.1-arm64-v8a.apk",
+        "sha256": "828b17d3d7c3932aa4d759c27c85311a9240a558c228543323048b61c33e54c1",
+        "bytes": 112572925
+      }
+    ],
+    "com.artcraft.deckcraft": [
+      {
+        "tag": "deckcraft-v0.20.0-android.1",
+        "asset": "DeckCraft-v0.20.0-android.1-arm64-v8a.apk",
+        "sha256": "8f4ec2bed7e398076bf627e2c26d8083a52b38e87106669dc0de2778f16de6ff",
+        "bytes": 128203765
+      },
+      {
+        "tag": "deckcraft-v0.20.0-android.2",
+        "asset": "DeckCraft-v0.20.0-android.2-arm64-v8a.apk",
+        "sha256": "9e7a1de380d12c3ab1815789390b7ea214a7e964eeedb309ad9192d0a729e93a",
+        "bytes": 128187381
+      }
+    ],
+    "com.artcraft.effectcraft": [
+      {
+        "tag": "effectcraft-v0.23.1-android.1",
+        "asset": "EffectCraft-v0.23.1-android.1-arm64-v8a.apk",
+        "sha256": "7ea5fcdf1dcb37269e3d98f26a04453f18d79102759194429b590fd950bda10a",
+        "bytes": 39040934
+      },
+      {
+        "tag": "effectcraft-v0.24.1-android.6",
+        "asset": "EffectCraft-v0.24.1-android.6-arm64-v8a.apk",
+        "sha256": "07e78e61130c3d207e7ac98daacb692916281d1f06505d0a248956b6966132f8",
+        "bytes": 36087718
+      }
+    ],
+    "com.artcraft.cadcraft": [
+      {
+        "tag": "cadcraft-v0.21.0-android.2",
+        "asset": "CADCraft-v0.21.0-android.2-arm64-v8a.apk",
+        "sha256": "2ff752e17458dda27ac685017c6208d5b9801f29f72b75536e08d116d9683f11",
+        "bytes": 55382104
+      },
+      {
+        "tag": "cadcraft-v0.21.0-android.3",
+        "asset": "CADCraft-v0.21.0-android.3-arm64-v8a.apk",
+        "sha256": "fb12b5c4100983254b213a500017c4ed63ed8d9248905c87c87f1d7c5d7fe44d",
+        "bytes": 55394392
+      }
+    ],
+    "com.artcraft.gridcraft": [
+      {
+        "tag": "gridcraft-v0.20.0-android.2",
+        "asset": "GridCraft-v0.20.0-android.2-arm64-v8a.apk",
+        "sha256": "6d74194458388a37c7daced0c76155d3ce9c410ff50adac675873921b6ab0fac",
+        "bytes": 64162102
+      },
+      {
+        "tag": "gridcraft-v0.20.0-android.3",
+        "asset": "GridCraft-v0.20.0-android.3-arm64-v8a.apk",
+        "sha256": "d2218512cba57ca79327ed6c0041dc1b477cb5267d7af5dcc6974fe167d70fbd",
+        "bytes": 64162102
+      }
+    ]
+  }
+}

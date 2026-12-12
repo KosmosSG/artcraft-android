@@ -1,0 +1,29 @@
+name: PhotoCraft PXC Android.2 graph and transport foundation CI
+on:
+  push:
+    branches:
+      - integration/photocraft-v0246-android2-pxc-20261212
+    paths:
+      - 'adapters/photocraft/src/pxc_*.rs'
+      - '.github/workflows/photocraft-v0246-android2-pxc-foundation.yml'
+permissions:
+  contents: read
+jobs:
+  native-host-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile and test native graph and transport modules independently
+        shell: bash
+        run: |
+          set -euo pipefail
+          HARNESS="$(mktemp -d)"
+          mkdir -p "$HARNESS/src"
+          cp adapters/photocraft/src/{ai_tools,pxc_graph,pxc_transport}.rs "$HARNESS/src/"
+          printf '[package]\nname = "photocraft-pxc-foundation"\nversion = "0.1.0"\nedition = "2021"\n[dependencies]\nserde_json = "1"\n' > "$HARNESS/Cargo.toml"
+          printf 'mod ai_tools;\nmod pxc_graph;\nmod pxc_transport;\n' > "$HARNESS/src/lib.rs"
+          cargo test --manifest-path "$HARNESS/Cargo.toml"
+          echo "Host module tests only; no Android APK, device verification, production signing or release." >> "$GITHUB_STEP_SUMMARY"

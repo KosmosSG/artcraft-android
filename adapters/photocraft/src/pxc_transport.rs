@@ -88,7 +88,7 @@ fn parse_http(raw: &[u8], limit: usize, expected_type: &str) -> Result<Vec<u8>, 
             }
             if n > limit.saturating_sub(out.len()) { return Err("Response exceeds size budget".into()); }
             let next = pos.checked_add(n).ok_or("Chunk overflow")?;
-            if body.get(next..next.saturating_add(2)) != Some(b"\r\n") { return Err("Truncated chunk".into()); }
+            if body.get(next..next.saturating_add(2)) != Some(&b"\r\n"[..]) { return Err("Truncated chunk".into()); }
             out.extend_from_slice(&body[pos..next]);
             pos = next + 2;
         }
@@ -175,7 +175,7 @@ impl<'a> Client<'a> {
     pub fn validate_graph(&self, graph: &Value) -> Result<(),String> {
         let nodes = graph.as_object().ok_or("Invalid graph")?;
         if nodes.is_empty() || nodes.len() > 32 { return Err("Graph exceeds node budget".into()); }
-        let mut checked = std::collections::HashMap::new();
+        let mut checked: std::collections::HashMap<&str, Value> = std::collections::HashMap::new();
         for node in nodes.values() {
             let class = node["class_type"].as_str().ok_or("Node missing class")?;
             if !checked.contains_key(class) {
@@ -290,5 +290,62 @@ mod tests {
         p[16..20].copy_from_slice(&8192u32.to_be_bytes());
         p[20..24].copy_from_slice(&8192u32.to_be_bytes());
         assert!(png_size(&p).is_err());
+    }
+
+    #[test] fn mock_comfyui_generation_roundtrip() {
+        use std::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let server = thread::spawn(move || {
+            let mut png = vec![0;33];
+            png[..16].copy_from_slice(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR");
+            png[16..20].copy_from_slice(&64u32.to_be_bytes());
+            png[20..24].copy_from_slice(&64u32.to_be_bytes());
+            // Transport only: intentionally no actual PNG pixel payload.
+            for i in 0..4 {
+                let (mut s,_) = listener.accept().unwrap();
+                s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                let mut bytes = Vec::new();
+                let mut one = [0u8;1];
+                while !bytes.ends_with(b"\r\n\r\n") {
+                    s.read_exact(&mut one).unwrap();
+                    bytes.push(one[0]);
+                    assert!(bytes.len() < 16384);
+                }
+                let header = String::from_utf8(bytes).unwrap();
+                let size = header.lines().find_map(|l| l.strip_prefix("Content-Length: "))
+                    .unwrap().parse::<usize>().unwrap();
+                let mut body = vec![0;size];
+                s.read_exact(&mut body).unwrap();
+                let (mime, answer) = match i {
+                    0 => {
+                        assert!(header.starts_with("GET /object_info/SaveImage "));
+                        ("application/json", br#"{"SaveImage":{}}"#.to_vec())
+                    }
+                    1 => {
+                        assert!(header.starts_with("POST /prompt "));
+                        let v: Value = serde_json::from_slice(&body).unwrap();
+                        assert_eq!(v["client_id"], "test-client");
+                        ("application/json", br#"{"prompt_id":"test-job"}"#.to_vec())
+                    }
+                    2 => {
+                        assert!(header.starts_with("GET /history/test-job "));
+                        ("application/json", br#"{"test-job":{"status":{"completed":true,"status_str":"success"},"outputs":{"90":{"images":[{"filename":"test image.png","subfolder":"","type":"output"}]}}}}"#.to_vec())
+                    }
+                    _ => {
+                        assert!(header.starts_with("GET /view?filename=test%20image.png&subfolder=&type=output "));
+                        ("image/png",png.clone())
+                    }
+                };
+                write!(s,"HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",answer.len()).unwrap();
+                s.write_all(&answer).unwrap();
+            }
+        });
+        let cancel = AtomicBool::new(false);
+        let client = Client::new(&address,false,true,&cancel).unwrap();
+        let id = client.submit(&json!({"90":{"class_type":"SaveImage","inputs":{}}}),"test-client").unwrap();
+        assert_eq!(id,"test-job");
+        assert_eq!(png_size(&client.wait_png(&id,"90").unwrap()).unwrap(),(64,64));
+        server.join().unwrap();
     }
 }

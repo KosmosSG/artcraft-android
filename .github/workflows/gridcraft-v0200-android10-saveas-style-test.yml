@@ -1,4 +1,4 @@
-name: GridCraft v0.20.0-android.11 Crystal Glass Build 6 panel styles ARM64 test only
+name: GridCraft v0.20.0-android.11 Crystal Glass Build 6 panels and wheel ARM64 test only
 
 on:
   push:
@@ -119,6 +119,8 @@ jobs:
           assert "fonts::bind_faces(&mut definitions, family, &fonts::faces_of(family))" in native
           wheel = Path("builder/tools/gridcraft_android/gridcraft_stylus_wheel.rs").read_text()
           assert "PhotoCraft Default radial layout" in wheel
+          assert 'GC_WHEEL_GLASS_V6' in wheel and 'radius,false,true' in wheel
+          assert 'draw_icon(&painter,icon_box,self.slots[i],ink)' in wheel
           android_project = Path("builder/lib/android_project.py").read_text()
           assert "0.20.0-android.11-crystal6-test" in android_project
           assert "com.artcraft.gridcraft.crystal6.candidate" in android_project

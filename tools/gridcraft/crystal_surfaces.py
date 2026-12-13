@@ -100,12 +100,35 @@ pub(crate) fn gc_crystal(ctx: &egui::Context, frame: egui::Frame, radius: u8) ->
             let radius = R*scale;
             painter.add(Shape::Callback(egui::epaint::PaintCallback {
                 rect: egui::Rect::from_center_size(c,vec2(radius*2.0,radius*2.0)),
-                callback:std::sync::Arc::new(("gc.optical.glass.v3",radius,true,true)),
+                callback:std::sync::Arc::new(("gc.optical.glass.v3",radius,false,true)),
             }));
         } else {
 '''+s[a:z]+'        }\n'+s[z:]
-    s=once(s,'let color = color.gamma_multiply(self.opacity_percent/100.0);',
-        'let color = color.gamma_multiply(self.opacity_percent/100.0 * if lens && !active {0.24} else {1.0});')
+    # GC_WHEEL_GLASS_V6: one backdrop pass for the full disk. Preserve hit geometry.
+    s=once(s,'rect: egui::Rect, action: usize) {','rect: egui::Rect, action: usize, ink: Color32) {')
+    a=s.index('fn draw_icon(')
+    z=s.index('const DARK:',a)
+    s=s[:a]+s[a:z].replace('Color32::WHITE','ink')+s[z:]
+    s=once(s,'let color = color.gamma_multiply(self.opacity_percent/100.0);','''// GC_WHEEL_GLASS_V6
+            let ink=if lens && !active {Color32::from_rgb(21,41,31)} else {Color32::WHITE};
+            let amount=self.opacity_percent/100.0;
+            let color=if !lens {color.gamma_multiply(amount)}
+                else if active {DARK.gamma_multiply(0.88+0.12*amount)}
+                else if i%2==0 {Color32::from_white_alpha((76.0*amount) as u8)}
+                else {Color32::from_rgba_unmultiplied(209,237,226,(43.0*amount) as u8)};''')
+    s=once(s,'if active { BRIGHT } else { Color32::from_gray(75) }',
+        'if active { BRIGHT } else if lens {Color32::from_rgba_unmultiplied(25,75,51,64)} else { Color32::from_gray(75) }')
+    s=once(s,'draw_icon(&painter,icon_box,self.slots[i]);','draw_icon(&painter,icon_box,self.slots[i],ink);')
+    s=once(s,'FontId::proportional(11.0*scale),Color32::WHITE);','FontId::proportional(11.0*scale),ink);')
+    s=once(s,'painter.circle_stroke(c,R*scale,Stroke::new(0.8*scale,LIME));',
+        '''if lens {
+            painter.circle_stroke(c,R*scale,Stroke::new(1.1*scale,Color32::from_white_alpha(207)));
+            painter.circle_stroke(c,(R-1.6)*scale,Stroke::new(0.65*scale,Color32::from_black_alpha(54)));
+        } else {painter.circle_stroke(c,R*scale,Stroke::new(0.8*scale,LIME));}''')
+    s=once(s,'painter.circle_filled(c,(INNER+2.0)*scale,DARK);',
+        'painter.circle_filled(c,(INNER+2.0)*scale,if lens {Color32::from_rgba_unmultiplied(240,253,245,210)} else {DARK});')
+    s=once(s,'Stroke::new(1.3,LIME)','Stroke::new(1.3,if lens {Color32::from_white_alpha(226)} else {LIME})')
+    s=once(s,'FontId::proportional(10.0*scale),Color32::WHITE);','FontId::proportional(10.0*scale),if lens {DARK} else {Color32::WHITE});')
     p.write_text(s)
     p=eg/'window.rs'
     s=once(p.read_text(),'if active {\n            header_frame = header_frame.fill(ui.visuals().widgets.open.weak_bg_fill);',

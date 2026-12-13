@@ -153,7 +153,6 @@ impl GlassState {
             (&self.blur_x,&snapshot_view,&scratch_view),
             (&self.blur_y,&scratch_view,&snapshot_view),
         ] {
-            if v[4] == 0. { break; }
             let bind=device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label:Some("glass_blur_bind"),layout:&pipeline.get_bind_group_layout(0),
                 entries:&[
@@ -255,7 +254,7 @@ def stage(builder):
                 let dark=frame.fill.g() < 128;
                 let token=if dark {crate::Color32::from_rgb(177,194,183)}
                     else {crate::Color32::from_rgb(210,226,217)};
-                let mut lens=frame.corner_radius(13).stroke((0.5,token))
+                let mut lens=frame.corner_radius(13u8).stroke((0.5,token))
                     .fill(frame.fill.gamma_multiply(0.09));
                 // A filled shadow under the lens would obscure the captured sheet.
                 lens.shadow=Default::default();

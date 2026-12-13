@@ -1,4 +1,4 @@
-name: PhotoCraft v0.24.6 Android.2 PXC Build 1 isolated ARM64 candidate
+name: PhotoCraft v0.24.6 Android.2 PXC Build 2 isolated ARM64 candidate
 on:
   push:
     branches:
@@ -1688,12 +1688,12 @@ jobs:
           bash build.sh -photocraft -packagename=com.artcraft.photocraft.candidate_v0246a2
           test -s output/photocraft-0.24.6.apk
           mkdir -p verified
-          cp output/photocraft-0.24.6.apk verified/PhotoCraft-v0.24.6-android.2-PXC-Build1-ARM64-TEST.apk
+          cp output/photocraft-0.24.6.apk verified/PhotoCraft-v0.24.6-android.2-PXC-Build2-ARM64-TEST.apk
       - name: Verify candidate APK package, version, ABI and disposable signature
         shell: bash
         run: |
           set -euo pipefail
-          APK=verified/PhotoCraft-v0.24.6-android.2-PXC-Build1-ARM64-TEST.apk
+          APK=verified/PhotoCraft-v0.24.6-android.2-PXC-Build2-ARM64-TEST.apk
           AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
           APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           "$AAPT" dump badging "$APK" | tee verified/package.txt
@@ -1727,6 +1727,7 @@ jobs:
               assert libs and all(n.startswith("lib/arm64-v8a/") for n in libs),libs
               assert any("ic_launcher" in n for n in z.namelist())
               assert any(b"PXC AI Studio" in z.read(n) for n in libs), "AI Studio absent from native binary"
+              assert any(b"/sdcpp/v1/img_gen" in z.read(n) for n in libs), "Vulkan server route absent"
           PY
           sha256sum "$APK" > verified/SHA256SUMS.txt
           printf 'upstream=%s\nbaseline=%s\ncommit=%s\n' "$RELEASE_UPSTREAM" "55bacaea6f2d8bd05669319f3f7c872c4321a869" "$GITHUB_SHA" > verified/SOURCE.txt
@@ -1736,7 +1737,7 @@ jobs:
           python3 - <<'PY'
           import json
           from pathlib import Path
-          apk=Path("verified/PhotoCraft-v0.24.6-android.2-PXC-Build1-ARM64-TEST.apk")
+          apk=Path("verified/PhotoCraft-v0.24.6-android.2-PXC-Build2-ARM64-TEST.apk")
           review=Path("preservation-report/v0246-code-review-diff-check.txt")
           rules={
             "Code review":{"status":"reviewed_with_limits","detail":"Overlay whitespace check; semantic review and runtime verification not complete","diff_check":review.read_text()[:8000]},
@@ -1760,7 +1761,7 @@ jobs:
       - name: Upload verified isolated test APK to Actions only
         uses: actions/upload-artifact@v4
         with:
-          name: PhotoCraft-v0.24.6-android.2-PXC-Build1-ARM64-TEST
+          name: PhotoCraft-v0.24.6-android.2-PXC-Build2-ARM64-TEST
           path: verified/
           if-no-files-found: error
           retention-days: 14
@@ -1768,7 +1769,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: PhotoCraft-v0246-android2-pxc-build1-evidence
+          name: PhotoCraft-v0246-android2-pxc-build2-evidence
           path: |
             preservation-report/
             logs/photocraft*.log

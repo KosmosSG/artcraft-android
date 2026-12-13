@@ -49,8 +49,8 @@ fn parse_http(raw: &[u8], limit: usize, expected_type: &str) -> Result<Vec<u8>, 
     let status = lines.next().ok_or("Missing HTTP status")?;
     let mut words = status.split_ascii_whitespace();
     if !matches!(words.next(), Some("HTTP/1.1" | "HTTP/1.0")) ||
-        !matches!(words.next(), Some("200" | "201")) {
-        return Err("ComfyUI rejected the request; no redirect or automatic retry".into());
+        !matches!(words.next(), Some("200" | "201" | "202")) {
+        return Err("AI server rejected the request; no redirect or automatic retry".into());
     }
     let (mut len, mut chunked, mut mime) = (None, false, false);
     for line in lines {
@@ -155,7 +155,7 @@ impl<'a> Client<'a> {
         parse_http(&result,limit,response_type)
     }
 
-    fn get_json(&self, path: &str) -> Result<Value,String> {
+    pub(crate) fn get_json(&self, path: &str) -> Result<Value,String> {
         let bytes = self.request("GET",path,&[],"application/json","application/json",MAX_JSON)?;
         serde_json::from_slice(&bytes).map_err(|_| "Invalid ComfyUI JSON".into())
     }
@@ -165,6 +165,83 @@ impl<'a> Client<'a> {
         if bytes.len() > MAX_JSON { return Err("JSON request too large".into()); }
         let raw = self.request("POST",path,&bytes,"application/json","application/json",MAX_JSON)?;
         serde_json::from_slice(&raw).map_err(|_| "Invalid ComfyUI JSON".into())
+    }
+
+
+    // sd-server's native async API, bound to loopback only. The server startup
+    // configuration controls the actual device and model, not a client claim.
+    pub fn gpu(address: &str, cancel: &'a AtomicBool) -> Result<Self,String> {
+        let endpoint=ComfyEndpoint::parse(address,false).map_err(str::to_owned)?;
+        if !endpoint.is_loopback(){return Err("Vulkan server must use localhost.".into());}
+        Ok(Self{endpoint,cancel,deadline:Instant::now()+Duration::from_secs(1800)})
+    }
+
+    pub fn gpu_model(&self) -> Result<String,String> {
+        let r=self.get_json("/sdcpp/v1/capabilities")?;
+        if !r["supported_modes"].as_array().is_some_and(|a|a.iter().any(|x|x.as_str()==Some("img_gen"))) {
+            return Err("sd-server does not advertise image generation.".into());
+        }
+        let name=r["model"]["name"].as_str().filter(|s|!s.is_empty())
+            .or_else(||r["model"]["stem"].as_str().filter(|s|!s.is_empty()))
+            .ok_or("Start sd-server with a compatible checkpoint.")?;
+        Ok(name.chars().take(160).collect())
+    }
+
+    pub fn checkpoints(&self, upscale: bool)->Result<Vec<String>,String>{
+        let (node,field)=if upscale{("UpscaleModelLoader","model_name")}else{("CheckpointLoaderSimple","ckpt_name")};
+        let r=self.inventory(node)?;
+        let a=r[node]["input"]["required"][field][0].as_array().ok_or("Model inventory unavailable")?;
+        Ok(a.iter().filter_map(|v|v.as_str()).filter(|s|!s.is_empty()&&s.len()<=512).take(1024).map(str::to_owned).collect())
+    }
+
+    pub fn gpu_text(&self,prompt:&str,negative:&str,w:u32,h:u32,seed:u64,steps:u32,progress:impl Fn(String))->Result<Vec<u8>,String>{
+        if prompt.trim().is_empty()||prompt.len()>8192||negative.len()>8192||w%64!=0||h%64!=0||w==0||h==0||u64::from(w)*u64::from(h)>MAX_PIXELS||!(1..=50).contains(&steps)||seed>i64::MAX as u64 {
+            return Err("Invalid GPU text generation parameters.".into());
+        }
+        let body=json!({"prompt":prompt,"negative_prompt":negative,"width":w,"height":h,"seed":seed,"batch_count":1,
+            "sample_params":{"scheduler":"discrete","sample_method":"euler_a","sample_steps":steps,"guidance":{"txt_cfg":5.0}},
+            "preview":"none","output_format":"png","embed_image_metadata":false});
+        let submitted=self.post_json("/sdcpp/v1/img_gen",&body)?;
+        let id=submitted["id"].as_str().filter(|id|safe_id(id)).ok_or("Missing safe sd-server job ID")?;
+        let path=format!("/sdcpp/v1/jobs/{id}");
+        loop {
+            if self.cancel.load(Ordering::Acquire) {
+                // Cancel our exact job only; a fresh short-lived client permits
+                // cancellation after the local cancellation flag was set.
+                let flag=AtomicBool::new(false);
+                let short=Client{endpoint: self.endpoint.clone(),cancel:&flag,deadline:Instant::now()+Duration::from_secs(5)};
+                let _=short.post_json(&format!("{path}/cancel"),&json!({}));
+                return Err("GPU job cancelled locally.".into());
+            }
+            active(self.cancel,self.deadline)?;
+            let bytes=match self.request("GET",&path,&[],"application/json","application/json",48*1024*1024){
+                Ok(b)=>b,
+                Err(_) if self.cancel.load(Ordering::Acquire)=>continue,
+                Err(e)=>return Err(e),
+            };
+            let r:Value=serde_json::from_slice(&bytes).map_err(|_|"Invalid sd-server job JSON")?;
+            if r["id"].as_str()!=Some(id){return Err("Unexpected GPU job identity.".into());}
+            match r["status"].as_str(){
+                Some("completed")=>{
+                    if r["result"]["output_format"].as_str()!=Some("png"){return Err("Expected PNG GPU result.".into());}
+                    let a=r["result"]["images"].as_array().ok_or("No GPU output image")?;
+                    if a.len()!=1{return Err("Expected one GPU output.".into());}
+                    let data=decode_b64(a[0]["b64_json"].as_str().ok_or("Missing image bytes")?)?;
+                    if png_size(&data)?!=(w,h){return Err("Unexpected GPU result size.".into());}
+                    return Ok(data)
+                }
+                Some("failed")=>return Err(format!("sd-server generation failed: {}",r["error"]["message"].as_str().unwrap_or("Unknown failure").chars().take(240).collect::<String>())),
+                Some("cancelled")=>return Err("GPU job cancelled on server.".into()),
+                Some("queued"|"generating")=>{
+                    let stage=r["progress"]["stage"].as_str().unwrap_or("queued").chars().take(40).collect::<String>();
+                    let counts=match (r["progress"]["completed"].as_u64(),r["progress"]["total"].as_u64()){
+                        (Some(a),Some(b)) if b>0&&a<=b=>format!(" · {a}/{b}"),_=>String::new()};
+                    progress(format!("sd-server · {stage}{counts}"));
+                },
+                _=>return Err("Unknown sd-server job state.".into())
+            }
+            thread::sleep(Duration::from_millis(600));
+        }
     }
 
     pub fn inventory(&self, node: &str) -> Result<Value,String> {
@@ -259,9 +336,45 @@ impl<'a> Client<'a> {
     }
 }
 
+
+fn decode_b64(s:&str)->Result<Vec<u8>,String>{
+    if s.is_empty()||s.len()%4!=0||s.len()>((MAX_IMAGE+2)/3)*4{return Err("Invalid or oversized base64 PNG.".into());}
+    fn digit(c:u8)->Option<u8>{match c{b'A'..=b'Z'=>Some(c-b'A'),b'a'..=b'z'=>Some(c-b'a'+26),b'0'..=b'9'=>Some(c-b'0'+52),b'+'=>Some(62),b'/'=>Some(63),_=>None}}
+    let mut out=Vec::with_capacity(s.len()/4*3);
+    let chunks=s.as_bytes().chunks_exact(4);
+    let n=chunks.len();
+    for (i,c) in chunks.enumerate(){
+        let a=digit(c[0]).ok_or("Invalid base64 digit")?;
+        let b=digit(c[1]).ok_or("Invalid base64 digit")?;
+        out.push((a<<2)|(b>>4));
+        if c[2]==b'='{
+            if i+1!=n||c[3]!=b'='||b&15!=0{return Err("Invalid base64 padding.".into());}
+            continue;
+        }
+        let d=digit(c[2]).ok_or("Invalid base64 digit")?;
+        out.push((b<<4)|(d>>2));
+        if c[3]==b'='{
+            if i+1!=n||d&3!=0{return Err("Invalid base64 padding.".into());}
+            continue;
+        }
+        out.push((d<<6)|digit(c[3]).ok_or("Invalid base64 digit")?);
+    }
+    if out.len()>MAX_IMAGE{return Err("GPU image exceeds byte budget.".into());}
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn gpu_base64_and_async_response(){
+        assert_eq!(decode_b64("aGVsbG8=").unwrap(),b"hello");
+        assert!(decode_b64("aG=Z").is_err());
+        assert!(decode_b64("aGV=").is_err());
+        assert_eq!(parse_http(b"HTTP/1.1 202 Accepted\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}",16,"application/json").unwrap(),b"{}");
+        let flag=AtomicBool::new(false);
+        assert!(Client::gpu("http://192.168.1.20:7860",&flag).is_err());
+        assert!(Client::gpu("http://127.0.0.1:7860",&flag).is_ok());
+    }
     #[test] fn explicit_consent_and_private_host() {
         let c = AtomicBool::new(false);
         assert!(Client::new("http://127.0.0.1:8188",false,false,&c).is_err());

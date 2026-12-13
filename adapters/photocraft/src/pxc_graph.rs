@@ -29,6 +29,7 @@ pub struct Request<'a> {
     pub width: u32,
     pub height: u32,
     pub seed: u64,
+    pub steps: u32,
 }
 
 fn size(w: u32, h: u32) -> Result<(), &'static str> {
@@ -65,6 +66,7 @@ pub fn graph(r: &Request<'_>) -> Result<Value, &'static str> {
         }));
     }
     name(r.checkpoint)?;
+    if !(1..=50).contains(&r.steps){return Err("Sampling steps must be 1–50");}
     let prompt = if r.mode == Mode::Remove && r.prompt.trim().is_empty() {
         "Reconstruct the surrounding background naturally, without the selected object"
     } else { r.prompt };
@@ -72,7 +74,7 @@ pub fn graph(r: &Request<'_>) -> Result<Value, &'static str> {
         "1":{"class_type":"CheckpointLoaderSimple","inputs":{"ckpt_name":r.checkpoint}},
         "2":{"class_type":"CLIPTextEncode","inputs":{"text":prompt,"clip":["1",1]}},
         "3":{"class_type":"CLIPTextEncode","inputs":{"text":r.negative,"clip":["1",1]}},
-        "7":{"class_type":"KSampler","inputs":{"seed":r.seed,"steps":30,"cfg":5.0,
+        "7":{"class_type":"KSampler","inputs":{"seed":r.seed,"steps":r.steps,"cfg":5.0,
             "sampler_name":"dpmpp_2m","scheduler":"karras","denoise":1.0,
             "model":["1",0],"positive":["2",0],"negative":["3",0],"latent_image":["6",0]}},
         "8":{"class_type":"VAEDecode","inputs":{"samples":["7",0],"vae":["1",2]}},
@@ -123,7 +125,7 @@ mod tests {
     fn request(mode: Mode) -> Request<'static> {
         Request { mode, checkpoint:"sdxl.safetensors", upscale_model:"upscale.pth",
             prompt:"a tree", negative:"", image:"job-input.png", mask:"job-mask.png",
-            width:1024, height:1024, seed:42 }
+            width:1024, height:1024, seed:42, steps:30 }
     }
     #[test]
     fn generation_has_no_upload_node() {

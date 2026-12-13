@@ -16,3 +16,15 @@ The first commit introduces an unmounted standard ComfyUI workflow graph builder
 - Run graph tests, mock ComfyUI transport and failure cases, stale revision and mask/geometry tests, and full ARM64 compile. Golden Rules: best-effort code review and size; other rules log-only. Record limitations and distinguish source/artifact/device verification. No permanent signing or production publication.
 
 Status: implementation foundation only; transport/UI/editor integration and APK pending.
+
+
+## Build 2: local Vulkan server pilot
+
+Text to Image supports the native stable-diffusion.cpp asynchronous API. GPU is selected on Linux Lab using --backend Vulkan0; the APK probes API/model availability, not the physical device. Auto tries sd-server only before submission, then ComfyUI if unavailable. Never retry an accepted job on another engine. Other tools remain on ComfyUI (explicit Vulkan selection reports unsupported). Shared checkpoint is server-configured, no duplicate downloads. Start after stopping idle ComfyUI if memory is limited:
+
+```bash
+cd ~/stable-diffusion.cpp
+./build/bin/sd-server -m ~/ComfyUI/models/checkpoints/v1-5-pruned-emaonly.safetensors --backend Vulkan0 --listen-ip 127.0.0.1 --listen-port 7860
+```
+
+Check exact installed server options with --help. Loopback only for sd-server; no API key support in this pilot. No GPU model bundled. Progress reflects native job stage/count, not estimated overall percent. Per-job consent, result dimensions, PNG decode, cancellation scoped to own job and original document protection retained. Settings persist through egui storage if enabled by host. No production signing/publication. Runtime verification still required.

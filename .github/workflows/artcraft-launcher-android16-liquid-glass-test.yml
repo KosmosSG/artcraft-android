@@ -1,4 +1,4 @@
-name: ArtCraft Launcher Android.16 Liquid Glass menu isolated test (NO RELEASE)
+name: ArtCraft Launcher Android.16 Liquid Glass menu Build 2 isolated test (NO RELEASE)
 on:
   push:
     branches: [integration/artcraft-launcher-android16-liquid-glass-20261213]
@@ -73,7 +73,7 @@ jobs:
           if unzip -Z1 "$apk" | grep -q '^lib/'; then echo 'Unexpected native library; assess ABI'; exit 1; fi
           gh release download artcraft-launcher-v0.1.0-android.15 -R "$GITHUB_REPOSITORY" -p ArtCraft-Launcher-v0.1.0-android.15-arm64-v8a.apk -D "$RUNNER_TEMP/prior"
           prior="$RUNNER_TEMP/prior/ArtCraft-Launcher-v0.1.0-android.15-arm64-v8a.apk"
-          echo "c02ea803ebaaa27435df4b6a651887815b90241e8ee171b41e393a4bda41f8f  $prior" | sha256sum --check
+          echo "c02ea803ebaaa27435df4b6a651887815b90241e8ee171b841e393a4bda41f8f  $prior" | sha256sum --check
           "$tools/apksigner" verify --verbose --print-certs "$prior" > preflight/baseline-certificate.txt
           "$tools/aapt" dump badging "$prior" > preflight/baseline-badging.txt
           python3 - "$apk" "$prior" "$RUNNER_TEMP/unoptimized.apk" <<'PY'

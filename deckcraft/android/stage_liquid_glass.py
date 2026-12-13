@@ -86,7 +86,7 @@ def stage(builder,egui_source):
     ui.ctx().data_mut(|d|d.insert_temp(Id::new("dk.wheel.effective"),mode));
     let glass=mode!=0;
     let dark=ui.visuals().dark_mode && !glass;''')
-    a=s.index('    // PhotoCraft\\'s close, feathered') if False else s.index("    // PhotoCraft's close, feathered")
+    a=s.index("    // PhotoCraft's close, feathered")
     z=s.index('    for slot in 0..8 {',a)
     s=s[:a]+'''    if glass {
         let radius=R*scale;

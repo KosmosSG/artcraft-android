@@ -104,6 +104,18 @@
                     ui.menu_button("Theme preferences (System / Light / Dark)", |ui| {
                         theme_choices(app, ui);
                     });
+                    ui.separator();
+                    ui.label("Liquid Glass");
+                    let id = egui::Id::new("gc.glass.clear");
+                    let mut clear = ui.ctx().data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+                    ui.horizontal(|ui| {
+                        let regular = ui.selectable_value(&mut clear,false,"Regular").changed();
+                        if ui.selectable_value(&mut clear,true,"Clear").changed() || regular {
+                            ui.ctx().data_mut(|d| d.insert_temp(id,clear));
+                            ui.ctx().request_repaint();
+                        }
+                    });
+                    ui.separator();
                     // Touch drag selection defaults off; two-finger scrolling is untouched.
                     let selection_id = egui::Id::new("gridcraft.android.touch_select");
                     let mut touch_select = ui.ctx().data(|d|

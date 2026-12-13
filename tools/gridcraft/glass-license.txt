@@ -1,5 +1,7 @@
 QWEA0/Liquid-Glass-Android, GlassLensRenderer.kt @ 09006632f03cd07eb5341a27b16175eee0fcd1ab
 https://github.com/QWEA0/Liquid-Glass-Android/blob/09006632f03cd07eb5341a27b16175eee0fcd1ab/liquidglass/src/main/java/com/example/liquidglass/GlassLensRenderer.kt
+Additional sources: LiquidGlassView.kt, GlassMaterial.kt, LightSourceController.kt, BackdropLuminanceMeter.kt, LiquidGlassDialogBuilder.kt at the same revision.
+Sensor processing adapted to Java, brightness measurement to WGSL, press and dialog entrance curves to Rust.
 Adapted from AGSL to WGSL for GridCraft. Modified sampling, contrast, interaction and lighting.
 
 MIT License

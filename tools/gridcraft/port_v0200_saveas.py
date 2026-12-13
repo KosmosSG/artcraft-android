@@ -68,10 +68,10 @@ def port(root: Path):
 // GC_ANDROID_CADCRAFT_SAVE_AS_STYLE_V2: true centered modal and Gc brand action.
 fn android_save_as_modal(app: &mut SheetApp, ctx: &egui::Context, mut d: Dialog) {
     let home = app.ui_window();
-    let t = crate::theme::Tokens::get(ctx);
+    let t = crate::theme::Tokens::light();
     let panel = if t.dark { egui::Color32::from_rgb(32, 32, 32) } else { egui::Color32::from_rgb(250, 250, 250) };
     let border = if t.dark { egui::Color32::from_rgb(72, 72, 72) } else { egui::Color32::from_rgb(205, 205, 205) };
-    let frame = egui::Frame::popup(&ctx.style_of(ctx.theme()))
+    let frame = egui::Frame::popup(&ctx.style_of(egui::Theme::Light))
         .fill(panel)
         .stroke(egui::Stroke::new(1.0, border))
         .corner_radius(egui::CornerRadius::same(12))
@@ -105,7 +105,9 @@ fn android_save_as_modal(app: &mut SheetApp, ctx: &egui::Context, mut d: Dialog)
 }
 
 fn android_compact_save_as(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog, open: &mut bool) {
-    let t = crate::theme::Tokens::get(ui.ctx());
+    let t = crate::theme::Tokens::light();
+    let pale = ui.ctx().style_of(egui::Theme::Light).visuals.clone();
+    ui.style_mut().visuals = pale.clone();
     let width = ui.available_width();
     let field = if t.dark { egui::Color32::from_rgba_unmultiplied(24, 30, 38, 157) } else { egui::Color32::from_white_alpha(150) };
     let border = if t.dark { egui::Color32::from_rgb(75, 75, 75) } else { egui::Color32::from_rgb(197, 197, 197) };
@@ -141,6 +143,7 @@ fn android_compact_save_as(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog
     let label = crate::backstage::SAVE_TYPES.iter().find(|(ext, _)| *ext == format).map(|(_, label)| *label).unwrap_or("Excel Workbook (*.xlsx)");
     egui::ComboBox::from_id_salt("gc_compact_save_format")
         .width(width)
+        .popup_style(egui::style::StyleModifier::new(move |style| style.visuals = pale.clone()))
         .selected_text(label)
         .show_ui(ui, |ui| {
             for (ext, label) in crate::backstage::SAVE_TYPES {

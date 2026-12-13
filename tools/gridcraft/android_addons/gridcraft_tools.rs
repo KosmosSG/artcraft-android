@@ -444,6 +444,21 @@ impl GridCraftTools {
 
     pub fn ui(&mut self, ui: &mut egui::Ui, _sheet: &mut gridcraft_ui_egui::SheetApp) {
         let ctx = ui.ctx();
+        if ctx.data(|d| d.get_temp::<bool>(egui::Id::new("gc.glass.active")).unwrap_or(false)) {
+            let vector=self.vm.attach_current_thread(|env| -> jni::errors::Result<i32> {
+                let raw=self.app.activity_as_ptr() as jni::sys::jobject;
+                // SAFETY: borrowed handle owned by AndroidApp for this activity.
+                let activity=unsafe {env.as_cast_raw::<JObject>(&raw)?};
+                let result=env.call_method(&*activity,jni_str!("gcGlassLight"),jni_sig!("()I"),&[]);
+                if result.is_err() {env.exception_clear();}
+                result?.i()
+            });
+            if let Ok(v)=vector {
+                let light=[(v>>16) as f32/10000.,(v as i16) as f32/10000.];
+                ctx.data_mut(|d| d.insert_temp(egui::Id::new("gc.glass.light"),light));
+            }
+            ctx.request_repaint_after(std::time::Duration::from_millis(66));
+        }
         // GRIDCRAFT_PHOTO_WHEEL_V1 — switch pen routing only when the owner
         // explicitly enables the wheel, and keep keyboard/IME routes untouched.
         if !self.wheel_android_ready {

@@ -39,9 +39,26 @@ WGSL = r'''
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 // 
-struct Params { rect: vec4f, sample_rect: vec4f, optics: vec4f, lens: vec4f, tune: vec4f };
+struct Params { rect: vec4f, sample_rect: vec4f, optics: vec4f, lens: vec4f, tune: vec4f, motion: vec4f };
 @group(0) @binding(0) var backdrop: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> p: Params;
+// BackdropLuminanceMeter: a tiny GPU history per visible pane. No CPU readback.
+@group(0) @binding(3) var meter: texture_2d<f32>;
+@fragment fn fs_meter() -> @location(0) vec4f {
+    var sum=0.;
+    for(var y=0;y<24;y++) {
+        for(var x=0;x<24;x++) {
+            let uv=(vec2f(f32(x),f32(y))+vec2f(0.5))/24.;
+            let v=clamp(mix(p.rect.xy,p.rect.zw,uv),p.sample_rect.xy,p.sample_rect.zw-vec2f(1.));
+            sum+=dot(textureLoad(backdrop,vec2i(v),0).rgb,vec3f(0.2126,0.7152,0.0722));
+        }
+    }
+    let prev=textureLoad(meter,vec2i(0),0);
+    let avg=sum/576.;
+    let smoothed=select(avg,mix(prev.r,avg,0.35),prev.a>0.5 && p.motion.w<0.5);
+    let bright=select(smoothed>0.60,smoothed>0.45,prev.g>0.5 && p.motion.w<0.5);
+    return vec4f(smoothed,select(0.,1.,bright),0.,1.);
+}
 @vertex fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
     let xy = array<vec2f,3>(vec2f(-1.,-3.),vec2f(-1.,1.),vec2f(3.,1.));
     return vec4f(xy[i],0.,1.);
@@ -111,7 +128,7 @@ fn clear_at(q:vec2f)->vec3f {
     let tail=pow(5.,-falloff);
     let slope=(pow(1.+4.*t,-falloff)-tail)/(1.-tail);
     let press=p.tune.z;
-    let refr=min(19.*px,min(halfsize.x,halfsize.y)*0.56)*(1.+0.6*press);
+    let refr=mix(0.86,1.,p.motion.z)*min(19.*px,min(halfsize.x,halfsize.y)*0.56)*(1.+0.6*press);
     let tp=pos.xy-p.tune.xy;
     let sigma=max(max(halfsize.x,halfsize.y),1.);
     let bump=press*exp(-dot(tp,tp)/(sigma*sigma*0.30));
@@ -132,21 +149,29 @@ fn clear_at(q:vec2f)->vec3f {
     let dark=p.optics.z>0.5;
     let uv=local/max(halfsize,vec2f(1.));
     let veil=select(vec3f(0.955,0.976,1.),vec3f(0.055,0.079,0.112),dark);
-    let alpha=select(mix(0.72,0.32,smoothstep(0.12,0.73,lum)),
-                     mix(0.32,0.74,smoothstep(0.1,0.74,lum)),dark);
+    let measured=textureLoad(meter,vec2i(0),0);
+    let level=mix(lum,measured.r,0.40);
+    let clear_mode=p.tune.w>0.5;
+    let regular=select(mix(0.78,0.32,smoothstep(0.12,0.73,level)),
+                     mix(0.32,0.78,smoothstep(0.1,0.74,level)),dark);
+    // Clear uses lighter frosting. Keep contrast floors for spreadsheet labels.
+    let floor_alpha=select(clamp((0.70-lum)/max(0.01,0.95-lum),0.,0.86),
+                            clamp((lum-0.34)/max(0.01,lum-0.09),0.,0.86),dark);
+    let alpha=max(floor_alpha,select(regular+0.025*abs(measured.g-select(1.,0.,dark)),0.14,clear_mode));
+    if clear_mode {col*=select(0.96,0.84,dark);}
     let wash=0.018*(-uv.y-0.5*uv.x)+0.023*bump;
     col=mix(col,veil,alpha*(1.-0.72*sqrt(max(0.,slope))))+vec3f(wash);
     // Two opposed specular lobes, a thin line and an inner glow.
-    let facing=dot(n,vec2f(-0.6,-0.8));
+    let facing=dot(n,-safe_unit(p.motion.xy));
     let front=pow(max(facing,0.),4.5);
     let back=pow(max(-facing,0.),4.5);
     let band=clamp(bevel*0.30,2.,7.*px);
     let d=depth/max(1.,px*0.72);
     let glow=clamp((d-1.)/2.,0.,1.)*pow(clamp(1.-(depth-3.)/band,0.,1.),1.5);
     let hair=clamp(1.-abs(d-1.)/2.,0.,1.);
-    let spec=(hair*0.70*(front+back)+glow*0.10*front)*(1.-0.35*press);
+    let spec=select(1.,1.2,clear_mode)*p.motion.z*(hair*0.70*(front+back)+glow*0.10*front)*(1.-0.35*press);
     let result=clamp(col+vec3f(spec+hair*0.09),vec3f(0.),vec3f(1.));
-    return vec4f(mix(raw_at(base),result,clamp(0.5+depth/1.5,0.,1.)),1.);
+    return vec4f(mix(raw_at(base),result,p.motion.z*clamp(0.5+depth/1.5,0.,1.)),1.);
 }
 '''
 RUST = r'''
@@ -160,7 +185,11 @@ pub(crate) fn marker(p: &epaint::ClippedPrimitive) -> Option<(epaint::Rect,Marke
     let m=c.callback.downcast_ref::<Marker>()?;
     (m.0=="gc.optical.glass.v3").then_some((c.rect,*m))
 }
-pub(crate) struct GlassState { snapshot:wgpu::Texture, scratch:wgpu::Texture, pipeline:wgpu::RenderPipeline, blur_x:wgpu::RenderPipeline, blur_y:wgpu::RenderPipeline }
+#[derive(Default)]
+struct Motion { last:f64, opened:f64, down:bool, since:f64, from:f32, press:f32, point:[f32;2] }
+pub(crate) struct GlassState {
+    history:[[wgpu::Texture;2];6], flip:[usize;6], meter:wgpu::RenderPipeline,
+    motion:[Motion;6], snapshot:wgpu::Texture, scratch:wgpu::Texture, pipeline:wgpu::RenderPipeline, blur_x:wgpu::RenderPipeline, blur_y:wgpu::RenderPipeline }
 impl GlassState {
     pub(crate) fn new(device:&wgpu::Device,size:wgpu::Extent3d,format:wgpu::TextureFormat)->Self {
         let shader=device.create_shader_module(wgpu::include_wgsl!("artcraft_glass.wgsl"));
@@ -179,12 +208,34 @@ impl GlassState {
         });
         let snapshot=texture("artcraft_glass_backdrop");
         let scratch=texture("artcraft_glass_blur_scratch");
-        Self{snapshot,scratch,pipeline,blur_x,blur_y}
+        let history=std::array::from_fn(|_|std::array::from_fn(|_|device.create_texture(&wgpu::TextureDescriptor{
+            label:Some("glass_meter"),size:wgpu::Extent3d{width:1,height:1,depth_or_array_layers:1},
+            mip_level_count:1,sample_count:1,dimension:wgpu::TextureDimension::D2,format,
+            usage:wgpu::TextureUsages::TEXTURE_BINDING|wgpu::TextureUsages::RENDER_ATTACHMENT,view_formats:&[],
+        })));
+        Self{snapshot,scratch,pipeline,blur_x,blur_y,history,flip:[0;6],meter:make_pipeline("fs_meter"),motion:Default::default()}
     }
     pub(crate) fn matches(&self,tex:&wgpu::Texture)->bool {
         self.snapshot.size()==tex.size() && self.snapshot.format()==tex.format()
     }
-    pub(crate) fn draw(&self,device:&wgpu::Device,encoder:&mut wgpu::CommandEncoder,target:&wgpu::Texture,view:&wgpu::TextureView,rect:epaint::Rect,clip:epaint::Rect,m:Marker,scale:f32,touch:[f32;3]) {
+    pub(crate) fn draw(&mut self,device:&wgpu::Device,encoder:&mut wgpu::CommandEncoder,target:&wgpu::Texture,view:&wgpu::TextureView,rect:epaint::Rect,clip:epaint::Rect,m:Marker,scale:f32,touch:[f32;3],slot:usize,ctx:&egui::Context) {
+        let now=ctx.input(|i|i.time);
+        let a=&mut self.motion[slot];
+        let fresh=a.last==0. || now-a.last>0.55;
+        if fresh {*a=Motion{opened:now,..Default::default()};}
+        a.last=now;
+        let down=touch[2]>0.;
+        if down!=a.down {a.down=down;a.since=now;a.from=a.press;}
+        if down {a.point=[touch[0],touch[1]];}
+        let t=((now-a.since)/if down{0.18}else{0.32}).clamp(0.,1.) as f32;
+        a.press=a.from+((if down{1.0}else{0.0})-a.from)*(1.-(1.-t)*(1.-t));
+        let enter=((now-a.opened)/0.25).clamp(0.,1.) as f32;
+        let reveal=1.-(1.-enter).powi(3);
+        if enter<1. || t<1. {ctx.request_repaint();}
+        let (light,clear)=ctx.data(|d|(
+            d.get_temp::<[f32;2]>(egui::Id::new("gc.glass.light")).unwrap_or([0.866,0.5]),
+            d.get_temp::<bool>(egui::Id::new("gc.glass.clear")).unwrap_or(false)));
+        let blur=if clear{0.35}else{1.0};
         let clip=rect.intersect(clip);
         let w=target.width(); let h=target.height();
         let x=(clip.min.x*scale).floor().clamp(0.,w as f32) as u32;
@@ -197,9 +248,10 @@ impl GlassState {
         let mut src=target.as_image_copy(); src.origin=wgpu::Origin3d{x:sx,y:sy,z:0};
         let mut dst=self.snapshot.as_image_copy(); dst.origin=src.origin;
         encoder.copy_texture_to_texture(src,dst,wgpu::Extent3d{width:ex-sx,height:ey-sy,depth_or_array_layers:1});
-        let data:[f32;20]=[rect.min.x*scale,rect.min.y*scale,rect.max.x*scale,rect.max.y*scale,
-            sx as f32,sy as f32,ex as f32,ey as f32,m.1*scale,(7.5*scale).clamp(1.,18.),
-            if m.2{1.}else{0.},1.,0.,0.,0.,scale,touch[0]*scale,touch[1]*scale,touch[2],0.];
+        let data:[f32;24]=[rect.min.x*scale,rect.min.y*scale,rect.max.x*scale,rect.max.y*scale,
+            sx as f32,sy as f32,ex as f32,ey as f32,m.1*scale,(7.5*scale*blur).clamp(1.,18.),
+            if m.2{1.}else{0.},1.,0.,0.,0.,scale,a.point[0]*scale,a.point[1]*scale,a.press,if clear{1.}else{0.},
+            light[0],light[1],reveal,if fresh{1.}else{0.}];
         let params=device.create_buffer_init(&wgpu::util::BufferInitDescriptor{label:Some("glass_params"),contents:bytemuck::cast_slice(&data),usage:wgpu::BufferUsages::UNIFORM});
         let snapshot_view=self.snapshot.create_view(&Default::default());
         let scratch_view=self.scratch.create_view(&Default::default());
@@ -228,6 +280,24 @@ impl GlassState {
             pass.draw(0..3,0..1);
         }
         // Blur Y has finished reading scratch. Reuse it without a third allocation.
+        let old=self.flip[slot];
+        let prev=self.history[slot][old].create_view(&Default::default());
+        let current=self.history[slot][1-old].create_view(&Default::default());
+        self.flip[slot]=1-old;
+        {
+            let bindings=device.create_bind_group(&wgpu::BindGroupDescriptor{
+                label:Some("glass_meter"),layout:&self.meter.get_bind_group_layout(0),
+                entries:&[wgpu::BindGroupEntry{binding:0,resource:wgpu::BindingResource::TextureView(&snapshot_view)},
+                    wgpu::BindGroupEntry{binding:1,resource:params.as_entire_binding()},
+                    wgpu::BindGroupEntry{binding:3,resource:wgpu::BindingResource::TextureView(&prev)}],
+            });
+            let mut pass=encoder.begin_render_pass(&wgpu::RenderPassDescriptor{
+                label:Some("glass_meter"),color_attachments:&[Some(wgpu::RenderPassColorAttachment{
+                    view:&current,resolve_target:None,ops:wgpu::Operations{load:wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),store:wgpu::StoreOp::Store},depth_slice:None})],
+                depth_stencil_attachment:None,timestamp_writes:None,occlusion_query_set:None,multiview_mask:None,
+            });
+            pass.set_pipeline(&self.meter);pass.set_bind_group(0,&bindings,&[]);pass.draw(0..3,0..1);
+        }
         let mut sharp=target.as_image_copy();
         sharp.origin=wgpu::Origin3d{x:sx,y:sy,z:0};
         let mut dest=self.scratch.as_image_copy();
@@ -236,6 +306,7 @@ impl GlassState {
         let bind=device.create_bind_group(&wgpu::BindGroupDescriptor{
             label:Some("glass_bind"),layout:&self.pipeline.get_bind_group_layout(0),
             entries:&[wgpu::BindGroupEntry{binding:0,resource:wgpu::BindingResource::TextureView(&snapshot_view)},
+            wgpu::BindGroupEntry{binding:3,resource:wgpu::BindingResource::TextureView(&current)},
             wgpu::BindGroupEntry{binding:2,resource:wgpu::BindingResource::TextureView(&scratch_view)},
             wgpu::BindGroupEntry{binding:1,resource:params.as_entire_binding()}],
         });
@@ -269,7 +340,7 @@ SEGMENT = r'''
                 if self.gc_glass_state.as_ref().is_none_or(|s| !s.matches(target_texture)) {
                     self.gc_glass_state=Some(crate::artcraft_glass::GlassState::new(&render_state.device,target_texture.size(),target_texture.format()));
                 }
-                let glass=self.gc_glass_state.as_ref().expect("glass state");
+                let glass=self.gc_glass_state.as_mut().expect("glass state");
         
                 let mut start=0; let mut offset=0; let mut first=true; let mut count=0;
                 for end in 0..=clipped_primitives.len() {
@@ -289,7 +360,7 @@ SEGMENT = r'''
                     if let Some((rect,m))=mark {
                         if count<6 {
                             let touch=self.context.input(|i| i.pointer.interact_pos().filter(|p| i.pointer.primary_down() && rect.contains(*p)).map_or([0.0;3],|p|[p.x,p.y,1.0]));
-                            glass.draw(&render_state.device,&mut encoder,target_texture,&target_view,rect,clipped_primitives[end].clip_rect,m,screen_descriptor.pixels_per_point,touch);count+=1;}
+                            glass.draw(&render_state.device,&mut encoder,target_texture,&target_view,rect,clipped_primitives[end].clip_rect,m,screen_descriptor.pixels_per_point,touch,count,&self.context);count+=1;}
                     }
                     start=end+1;
                 }
@@ -356,8 +427,11 @@ def stage(builder):
             && surface_state.width<=4096 && surface_state.height<=4096;
         let glass_active=capable && marks>0;
         let changed=self.context.data_mut(|d| {
+            let visible=egui::Id::new("gc.glass.active");
+            let switched=d.get_temp::<bool>(visible)!=Some(glass_active);
+            if switched { d.insert_temp(visible,glass_active); }
             let key=egui::Id::new("gc.glass.gpu.capable");
-            if d.get_temp::<bool>(key)==Some(capable) {return false;}
+            if d.get_temp::<bool>(key)==Some(capable) {return switched;}
             d.insert_temp(key,capable);
             true
         });

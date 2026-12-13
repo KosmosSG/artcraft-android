@@ -30,7 +30,8 @@ pub(crate) fn gc_crystal(ctx: &egui::Context, frame: egui::Frame, radius: u8) ->
     p=ui/"dialogs/show.rs"
     s=p.read_text()
     hook="    let window = super::sort_dialog::window(window, &d.name, ctx, app.ui.language);"
-    s=once(s,hook,'''    let standard = egui::Frame::window(&ctx.style_of(ctx.theme()));
+    s=once(s,hook,'''    let save_panel = d.name == "saveChanges";
+    let standard = egui::Frame::window(&ctx.style_of(if save_panel {egui::Theme::Light} else {ctx.theme()}));
     let panel = crate::gc_crystal(ctx, standard, 20);
     // A title is part of the pane, never a second lens over the first.
     let window = if panel.fill.a() < 255 {
@@ -47,7 +48,7 @@ pub(crate) fn gc_crystal(ctx: &egui::Context, frame: egui::Frame, radius: u8) ->
                     ui.add_space(10.0);
                     ui.style_mut().spacing.item_spacing.x = 8.0;''')
     s=once(s,'let clicked = ui.button(format!("{label} ({key})")).clicked();','''let primary = action == 3;
-                            let dark = ui.ctx().theme() == egui::Theme::Dark;
+                            let dark = ui.visuals().dark_mode;
                             let mut text = egui::RichText::new(format!("{label} ({key})"));
                             if primary { text = text.color(egui::Color32::WHITE); }
                             let coat = if primary { egui::Color32::from_rgba_unmultiplied(0,104,24,238) }
@@ -102,6 +103,13 @@ pub(crate) fn gc_crystal(ctx: &egui::Context, frame: egui::Frame, radius: u8) ->
             header_frame = header_frame.fill(crate::Color32::from_white_alpha(22));
         } else if active {
             header_frame = header_frame.fill(ui.visuals().widgets.open.weak_bg_fill);''')
+    anchor='        let mut area_content_ui = area.content_ui(ctx);'
+    s=once(s,anchor,anchor+'''
+        // Apply the light palette before rendering both title controls and body.
+        if window_frame.stroke.color == crate::Color32::from_rgb(210,226,217)
+            && window_frame.fill.a() < 255 {
+            area_content_ui.style_mut().visuals = ctx.style_of(crate::Theme::Light).visuals.clone();
+        }''')
     p.write_text(s)
     p=eg/'area.rs'
     s=once(p.read_text(),'crate::remap_clamp(age, 0.0..=ctx.global_style().animation_time, 0.0..=1.0);',

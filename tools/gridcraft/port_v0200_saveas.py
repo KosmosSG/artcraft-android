@@ -143,12 +143,40 @@ fn android_compact_save_as(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog
     let label = crate::backstage::SAVE_TYPES.iter().find(|(ext, _)| *ext == format).map(|(_, label)| *label).unwrap_or("Excel Workbook (*.xlsx)");
     egui::ComboBox::from_id_salt("gc_compact_save_format")
         .width(width)
+        .height(246.0)
         .popup_style(egui::style::StyleModifier::new(move |style| style.visuals = pale.clone()))
         .selected_text(label)
         .show_ui(ui, |ui| {
+            // GC_FORMAT_ROWS_V6: leave the glass rim visible, frost the area under text.
+            let width = ui.available_width();
+            let radius = egui::CornerRadius::same(9);
+            ui.style_mut().spacing.item_spacing.y = 3.0;
+            ui.style_mut().spacing.button_padding = egui::vec2(10.0, 6.0);
+            let base = ui.painter().add(egui::Shape::Noop);
             for (ext, label) in crate::backstage::SAVE_TYPES {
-                if ui.selectable_label(format == ext, label).clicked() { format = ext.to_owned(); }
+                let selected = format == ext;
+                let ink = if selected {gc_green} else {egui::Color32::from_rgb(30,40,35)};
+                let fill = if selected {egui::Color32::from_rgb(203,239,215)} else {egui::Color32::TRANSPARENT};
+                let response = ui.add(egui::Button::selectable(selected, egui::RichText::new(format!("{label}     ")).color(ink))
+                    .min_size(egui::vec2(width,33.0))
+                    .corner_radius(radius).stroke(egui::Stroke::NONE).fill(fill));
+                let rect = response.rect;
+                if response.hovered() || response.has_focus() || response.is_pointer_button_down_on() {
+                    let alpha = if response.is_pointer_button_down_on() {38} else {16};
+                    ui.painter().rect_filled(rect,radius,egui::Color32::from_rgba_unmultiplied(0,104,24,alpha));
+                    ui.painter().rect_stroke(rect,radius,egui::Stroke::new(
+                        if response.has_focus() {1.6} else {1.0},gc_green),egui::StrokeKind::Inside);
+                }
+                if selected {
+                    let c = egui::pos2(rect.right()-16.0,rect.center().y);
+                    ui.painter().add(egui::Shape::line(vec![
+                        c+egui::vec2(-5.0,0.0), c+egui::vec2(-1.5,3.5), c+egui::vec2(5.0,-4.0)
+                    ],egui::Stroke::new(2.0,gc_green)));
+                }
+                if response.clicked() { format = ext.to_owned(); }
             }
+            ui.painter().set(base,egui::Shape::rect_filled(ui.min_rect().expand(2.0),
+                egui::CornerRadius::same(11),egui::Color32::from_white_alpha(193)));
         });
     d.values.insert("format".into(), json!(format));
     let name = android_save_filename(&filename, &format);

@@ -1,4 +1,4 @@
-name: GridCraft v0.20.0-android.11 Crystal Glass Build 6 ARM64 test only
+name: GridCraft v0.20.0-android.11 Crystal Glass Build 6 revised ARM64 test only
 
 on:
   push:
@@ -97,6 +97,7 @@ jobs:
           assert "egui::Modal::new" in dialog
           assert "egui::Color32::from_rgb(0, 104, 24)" in dialog
           assert "egui::Color32::from_rgb(171, 232, 128)" in dialog
+          assert "GC_FORMAT_ROWS_V6" in dialog
           assert "if let Some(preview)" in dialog
           assert "android_save_filename" in dialog
           assert "NamedDownload(String)" in (root / "state.rs").read_text()

@@ -13,14 +13,17 @@ def stage(b):
     lib=ui/"lib.rs"
     lib.write_text(lib.read_text()+r'''
 
-pub fn gc_uses_glass(ctx: &egui::Context) -> bool {
+pub(crate) fn gc_uses_glass(ctx: &egui::Context) -> bool {
     ctx.data(|d| d.get_temp::<bool>(egui::Id::new("gc.glass.gpu.capable")).unwrap_or(false))
 }
 // Shared by custom Area menus and GridCraft's two separate dialog paths.
-pub fn gc_crystal(ctx: &egui::Context, frame: egui::Frame, radius: u8) -> egui::Frame {
+pub(crate) fn gc_crystal(ctx: &egui::Context, frame: egui::Frame, radius: u8) -> egui::Frame {
     if !ctx.data(|d| d.get_temp::<bool>(egui::Id::new("gc.glass.gpu.capable")).unwrap_or(false)) {
         return frame;
     }
+    gc_glass_frame(frame,radius)
+}
+pub fn gc_glass_frame(frame: egui::Frame, radius:u8) -> egui::Frame {
     let dark = frame.fill.g() < 128;
     let rim = if dark { egui::Color32::from_rgb(177,194,183) }
               else { egui::Color32::from_rgb(210,226,217) };
@@ -95,12 +98,12 @@ pub fn gc_crystal(ctx: &egui::Context, frame: egui::Frame, radius: u8) -> egui::
     s=p.read_text()
     a=s.index('        // Twelve soft, tightly')
     z=s.index('        for i in 0..8 {',a)
-    s=s[:a]+'''        let lens = ui.ctx().data(|d| d.get_temp::<bool>(Id::new("gc.glass.gpu.capable")).unwrap_or(false));
+    s=s[:a]+'''        let lens = self.glass_mode(ui.ctx())!=0;
         if lens {
             let radius = R*scale;
             painter.add(Shape::Callback(egui::epaint::PaintCallback {
                 rect: egui::Rect::from_center_size(c,vec2(radius*2.0,radius*2.0)),
-                callback:std::sync::Arc::new(("gc.optical.glass.v3",radius,false,true)),
+                callback:std::sync::Arc::new(("gc.wheel.glass",radius,false,true)),
             }));
         } else {
 '''+s[a:z]+'        }\n'+s[z:]
@@ -137,11 +140,12 @@ pub fn gc_crystal(ctx: &egui::Context, frame: egui::Frame, radius: u8) -> egui::
     s=once(s,'FontId::proportional(10.0*scale),Color32::WHITE);','FontId::proportional(10.0*scale),if lens {DARK} else {Color32::WHITE});')
     # The customization window lives in the Android launcher, outside GridCraft dialogs.
     s=once(s,'let response = egui::Window::new("Stylus Wheel — Default")','''// GC_WHEEL_SETTINGS_V7
-        let glass=gridcraft_ui_egui::gc_uses_glass(ctx);
+        let glass=self.glass_mode(ctx)!=0;
         let window=egui::Window::new("Stylus Wheel — Default");
         let window=if glass {
             let light=egui::Frame::window(&ctx.style_of(egui::Theme::Light));
-            let panel=gridcraft_ui_egui::gc_crystal(ctx,light,22)
+            let panel=gridcraft_ui_egui::gc_glass_frame(light,22)
+                .stroke(Stroke::new(0.5,Color32::from_rgb(212,226,217)))
                 .inner_margin(egui::Margin::same(15));
             let title=light.fill(Color32::from_white_alpha(14))
                 .stroke(Stroke::new(0.5,Color32::from_white_alpha(55)))
@@ -173,7 +177,7 @@ pub fn gc_crystal(ctx: &egui::Context, frame: egui::Frame, radius: u8) -> egui::
     anchor='        let mut area_content_ui = area.content_ui(ctx);'
     s=once(s,anchor,anchor+'''
         // Apply the light palette before rendering both title controls and body.
-        if window_frame.stroke.color == crate::Color32::from_rgb(210,226,217)
+        if (window_frame.stroke.color == crate::Color32::from_rgb(210,226,217) || window_frame.stroke.color == crate::Color32::from_rgb(212,226,217))
             && window_frame.fill.a() < 255 {
             area_content_ui.style_mut().visuals = ctx.style_of(crate::Theme::Light).visuals.clone();
         }''')

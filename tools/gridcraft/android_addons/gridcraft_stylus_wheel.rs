@@ -141,6 +141,7 @@ pub struct Wheel {
     pub enabled: bool,
     pub settings_open: bool,
     slots: [usize; 8],
+    wheel_style: u8, // 0 follows panels, 1 standard, 2 regular, 3 clear
     size_percent: f32,
     opacity_percent: f32,
     settings_path: Option<PathBuf>,
@@ -168,7 +169,7 @@ impl Wheel {
             .map(PathBuf::from).map(|p| p.join("gridcraft-stylus-wheel-v1"));
         let mut result = Self {
             enabled: false, settings_open: false, slots: DEFAULT,
-            size_percent: 75.0, opacity_percent: 85.0, settings_path,
+            wheel_style: 0, size_percent: 75.0, opacity_percent: 85.0, settings_path,
             open: false, center: None, preview_center: None, hover: None,
             last_stylus_hover: None, stylus_hover_point: None, contact_point: None,
             contact_updated: None,
@@ -182,7 +183,8 @@ impl Wheel {
             .and_then(|p| std::fs::read_to_string(p).ok())
         {
             let fields: Vec<_> = raw.trim().split('|').collect();
-            if fields.len() == 5 && fields[0] == "v1" {
+            if (fields.len()==5 && fields[0]=="v1") || (fields.len()==6 && fields[0]=="v2") {
+                result.wheel_style=fields.get(5).and_then(|s|s.parse::<u8>().ok()).filter(|n| *n<=3).unwrap_or(0);
                 result.enabled = fields[1] == "1";
                 let chosen: Vec<usize> = fields[2].split(',')
                     .filter_map(|s| s.parse().ok()).collect();
@@ -206,12 +208,21 @@ impl Wheel {
     }
     fn persist(&self) {
         let Some(path) = &self.settings_path else { return; };
-        let data = format!("v1|{}|{}|{:.0}|{:.0}", u8::from(self.enabled),
+        let data = format!("v2|{}|{}|{:.0}|{:.0}|{}", u8::from(self.enabled),
             self.slots.iter().map(usize::to_string).collect::<Vec<_>>().join(","),
-            self.size_percent, self.opacity_percent);
+            self.size_percent, self.opacity_percent, self.wheel_style);
         if let Err(e) = std::fs::write(path, data) {
             log::warn!("GridCraft wheel settings: {e}");
         }
+    }
+    fn glass_mode(&self,ctx:&Context)->u8 {
+        ctx.data_mut(|d| {
+            let mode=if !d.get_temp::<bool>(Id::new("gc.glass.hardware")).unwrap_or(false) {0}
+                else if self.wheel_style==0 {d.get_temp::<u8>(Id::new("gc.panel.mode")).unwrap_or(0)}
+                else {self.wheel_style-1};
+            d.insert_temp(Id::new("gc.wheel.effective"),mode);
+            mode
+        })
     }
     fn scale(&self) -> f32 { self.size_percent / 100.0 }
     fn hit_at(&self, at: Pos2, center: Pos2) -> Option<usize> {
@@ -472,6 +483,19 @@ impl Wheel {
             .default_width(320.0)
             .show(ctx, |ui| {
                 ui.label("Style: Default  •  8 segments");
+                let options=["Follow panel style","Standard","Liquid Glass – Regular","Liquid Glass – Clear"];
+                ui.horizontal(|ui| {
+                    ui.label("Wheel style");
+                    egui::ComboBox::from_id_salt("gc-wheel-material")
+                        .selected_text(options[self.wheel_style as usize]).width(190.0)
+                        .show_ui(ui,|ui| {
+                            for (id,name) in options.iter().enumerate() {
+                                if ui.selectable_value(&mut self.wheel_style,id as u8,*name).changed() {
+                                    changed=true;
+                                }
+                            }
+                        });
+                });
                 ui.label("Choose a shortcut for each position. Existing selections swap positions.");
                 ui.separator();
                 for slot in 0..8 {
@@ -511,6 +535,7 @@ impl Wheel {
                 });
                 if ui.button("Restore Default").clicked() {
                     self.slots = DEFAULT;
+                    self.wheel_style = 0;
                     self.size_percent = 75.0;
                     self.opacity_percent = 85.0;
                     changed = true;

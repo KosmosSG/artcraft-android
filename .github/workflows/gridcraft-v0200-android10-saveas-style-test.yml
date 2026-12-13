@@ -1,4 +1,4 @@
-name: GridCraft v0.20.0-android.11 Crystal Glass Build 7 wheel settings ARM64 test only
+name: GridCraft v0.20.0-android.11 Crystal Glass Build 7 independent wheel styles ARM64 test only
 
 on:
   push:
@@ -70,7 +70,7 @@ jobs:
           grep -F 'gcGlassLight' builder/tools/gridcraft_android/GridCraftJavaMethods.java.inc
           grep -F 'gc.panel.mode' builder/source/gridcraft/crates/ui-egui/src/ribbon/title_bar.rs
           grep -F 'let primary = action == 3' builder/source/gridcraft/crates/ui-egui/src/dialogs/show.rs
-          grep -F 'gc.optical.glass.v3' builder/tools/gridcraft_android/gridcraft_stylus_wheel.rs
+          grep -F 'gc.wheel.glass' builder/tools/gridcraft_android/gridcraft_stylus_wheel.rs
           grep -F 'let ready = kind == PopupKind::Menu' builder/source/artcraft-glass-egui/crates/egui/src/containers/popup.rs
           bash -n builder/lib/build-common.sh
           python3 - <<'PY'
@@ -121,7 +121,9 @@ jobs:
           assert "PhotoCraft Default radial layout" in wheel
           assert 'GC_WHEEL_SETTINGS_V7' in wheel
           assert 'window.frame(panel).title_frame(title)' in wheel
-          assert 'gridcraft_ui_egui::gc_crystal(ctx,light,22)' in wheel
+          assert 'gridcraft_ui_egui::gc_glass_frame(light,22)' in wheel
+          assert 'gc.wheel.effective' in wheel and 'Follow panel style' in wheel
+          assert 'self.opacity_percent, self.wheel_style' in wheel
           assert 'Stroke::new(2.15 * scale, ink)' in wheel
           assert 'Color32::WHITE' not in wheel[wheel.index('fn deck_style_curved_arrow('):wheel.index('const DARK:')]
           for direction in ('true','false'):

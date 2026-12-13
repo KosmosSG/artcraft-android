@@ -186,7 +186,7 @@ pub(crate) type Marker = (&'static str,f32,bool,bool);
 pub(crate) fn marker(p: &epaint::ClippedPrimitive) -> Option<(epaint::Rect,Marker)> {
     let epaint::Primitive::Callback(c)=&p.primitive else {return None;};
     let m=c.callback.downcast_ref::<Marker>()?;
-    (m.0=="gc.optical.glass.v3").then_some((c.rect,*m))
+    (m.0=="gc.optical.glass.v3" || m.0=="gc.wheel.glass").then_some((c.rect,*m))
 }
 #[derive(Default)]
 struct Motion { last:f64, opened:f64, down:bool, since:f64, from:f32, press:f32, point:[f32;2] }
@@ -237,7 +237,7 @@ impl GlassState {
         if enter<1. || t<1. {ctx.request_repaint();}
         let (light,clear)=ctx.data(|d|(
             d.get_temp::<[f32;2]>(egui::Id::new("gc.glass.light")).unwrap_or([0.866,0.5]),
-            d.get_temp::<u8>(egui::Id::new("gc.panel.mode"))==Some(2)));
+            d.get_temp::<u8>(egui::Id::new(if m.0=="gc.wheel.glass" {"gc.wheel.effective"} else {"gc.panel.mode"}))==Some(2)));
         // Marker bit 3 distinguishes standard lenses (true) from menu lenses (false).
         let blur=if clear && !m.3 {0.63} else if clear{0.35}else{1.0};
         let clip=rect.intersect(clip);
@@ -327,11 +327,14 @@ FRAME = r'''
         let recipe = if stroke.color == Color32::from_rgb(177,194,183) { Some((true,true)) }
             else if stroke.color == Color32::from_rgb(210,226,217) { Some((false,true)) }
             else if stroke.color == Color32::from_rgb(211,226,217) { Some((false,false)) }
+            else if stroke.color == Color32::from_rgb(212,226,217) { Some((false,true)) }
+            else if stroke.color == Color32::from_rgb(213,226,217) { Some((false,false)) }
             else { None };
         if fill.a() < 255 {
             if let Some((dark,liquid)) = recipe {
+                let tag=if stroke.color.r()>=212 {"gc.wheel.glass"} else {"gc.optical.glass.v3"};
                 let marker=Shape::Callback(epaint::PaintCallback{
-                    rect:widget_rect,callback:std::sync::Arc::new(("gc.optical.glass.v3",corner_radius.nw as f32,dark,liquid)),
+                    rect:widget_rect,callback:std::sync::Arc::new((tag,corner_radius.nw as f32,dark,liquid)),
                 });
                 let mut shapes=Vec::with_capacity(3);
                 if shadow != Default::default() { shapes.push(Shape::from(shadow.as_shape(widget_rect,corner_radius))); }
@@ -390,8 +393,10 @@ def stage(builder):
     anchor="            style.apply(ui.style_mut());"
     # Set local visuals before applying the menu-specific spacing and button rules.
     # The app theme and the Dark mode checkbox still read the workspace context.
-    s=once(popup.read_text(),anchor,'''            let ready = kind == PopupKind::Menu && ui.ctx().data(|d|
-                d.get_temp::<bool>(crate::Id::new("gc.glass.gpu.capable")).unwrap_or(false));
+    s=once(popup.read_text(),anchor,'''            let wheel_menu=layer_id.id==crate::Id::new("gc-wheel-settings");
+            let ready = kind == PopupKind::Menu && ui.ctx().data(|d|
+                if wheel_menu {d.get_temp::<u8>(crate::Id::new("gc.wheel.effective")).unwrap_or(0)!=0}
+                else {d.get_temp::<bool>(crate::Id::new("gc.glass.gpu.capable")).unwrap_or(false)});
             if ready {
                 let pale=ui.ctx().style_of(crate::Theme::Light).visuals.clone();
                 ui.style_mut().visuals=pale;
@@ -402,7 +407,7 @@ def stage(builder):
             // GC_LIGHT_MENU_V6. Preserve the original margins and anchor geometry.
             let frame = if ready {
                 let mut lens=frame.corner_radius(16u8)
-                    .stroke((0.5,crate::Color32::from_rgb(211,226,217)))
+                    .stroke((0.5,crate::Color32::from_rgb(if wheel_menu {213} else {211},226,217)))
                     .fill(crate::Color32::from_white_alpha(8));
                 lens.shadow=epaint::Shadow {offset:[0,5],blur:18,spread:0,color:crate::Color32::from_black_alpha(23)};
                 lens
@@ -440,9 +445,12 @@ def stage(builder):
             let visible=egui::Id::new("gc.glass.active");
             let switched=d.get_temp::<bool>(visible)!=Some(glass_active);
             if switched { d.insert_temp(visible,glass_active); }
+            let hardware=egui::Id::new("gc.glass.hardware");
+            let hardware_changed=d.get_temp::<bool>(hardware)!=Some(capable);
+            if hardware_changed {d.insert_temp(hardware,capable);}
             let capable=capable && d.get_temp::<u8>(egui::Id::new("gc.panel.mode")).unwrap_or(0)!=0;
             let key=egui::Id::new("gc.glass.gpu.capable");
-            if d.get_temp::<bool>(key)==Some(capable) {return switched;}
+            if d.get_temp::<bool>(key)==Some(capable) {return switched || hardware_changed;}
             d.insert_temp(key,capable);
             true
         });

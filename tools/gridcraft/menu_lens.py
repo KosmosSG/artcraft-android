@@ -35,7 +35,7 @@ fn subpixel(q: vec2f) -> vec3f {
 // refraction, instead of sampling a sparse 5x5 grid after bending it.
 // 13 normalized taps per axis; reuse region textures for each marked surface.
 fn diffuse(q:vec2f,axis:vec2f)->vec4f {
-    let spacing=clamp(p.optics.y/6.,0.,5.);
+    let spacing=clamp(p.optics.y/6.,0.,7.);
     var rgb=vec3f(0.);
     var total=0.;
     for(var i:i32=-6;i<=6;i=i+1){
@@ -73,23 +73,28 @@ fn shape_normal(local:vec2f,halfsize:vec2f,radius:f32)->vec2f {
     let width=max(1.,min(8.*px,radius));
     let t=1.-smoothstep(0.,width,depth);
     let base=pos.xy-vec2f(0.5);
-    let bend=n*(12.*px*t*t);
+    let bend=n*(7.*px*t*t);
     let sample_at=base+bend;
     var color=subpixel(sample_at);
     if t>0.01 {
-        color.r=subpixel(sample_at+bend*0.085).r;
-        color.b=subpixel(sample_at-bend*0.085).b;
+        color.r=subpixel(sample_at+bend*0.044).r;
+        color.b=subpixel(sample_at-bend*0.044).b;
     }
     let luma=dot(color,vec3f(0.2126,0.7152,0.0722));
     let chroma=(color-vec3f(luma))*1.32;
     let dark=p.optics.z>0.5;
-    let tint=select(vec3f(0.955,0.987,0.963),vec3f(0.057,0.094,0.077),dark);
-    let body=mix(tint,vec3f(luma)+chroma,select(0.29,0.20,dark));
+    // Cap transmitted luminance over bright sheets to preserve white text.
+    // On uniform sheets a shallow blue-grey gradient keeps the curvature visible.
+    let uv=local/max(halfsize,vec2f(1.));
+    let tint=select(vec3f(0.92,0.95,0.99),vec3f(0.085,0.116,0.17),dark);
+    let tone=select(0.74+0.22*luma,0.10+0.21*luma,dark);
+    let wash=0.032*(-uv.y-0.55*uv.x)+0.035*exp(-6.*abs(uv.y+0.85));
+    let body=clamp(vec3f(tone+wash)+0.45*chroma+0.68*(tint-vec3f(tint.g)),vec3f(0.),vec3f(1.));
     let light=dot(n,vec2f(-0.6,-0.8));
-    let lobes=pow(max(light,0.),3.)+0.72*pow(max(-light,0.),5.);
+    let lobes=pow(max(light,0.),3.)+0.85*pow(max(-light,0.),5.);
     let shine=exp(-abs(depth/px-1.15)*1.7)*(0.22+0.78*lobes);
     let inner=0.11*exp(-abs(depth/px-3.4)*0.75);
-    let glass=mix(body,color,t*0.56)*(1.-inner);
+    let glass=mix(body,color,t*0.39)*(1.-inner);
     let result=mix(glass,vec3f(1.),shine);
     return vec4f(mix(tap(pos.xy),clamp(result,vec3f(0.),vec3f(1.)),clamp(depth,0.,1.)),1.);
 }
@@ -141,7 +146,7 @@ impl GlassState {
         let mut dst=self.snapshot.as_image_copy(); dst.origin=src.origin;
         encoder.copy_texture_to_texture(src,dst,wgpu::Extent3d{width:ex-sx,height:ey-sy,depth_or_array_layers:1});
         let data:[f32;20]=[rect.min.x*scale,rect.min.y*scale,rect.max.x*scale,rect.max.y*scale,
-            sx as f32,sy as f32,ex as f32,ey as f32,m.1*scale,(12.*scale).clamp(1.,30.),
+            sx as f32,sy as f32,ex as f32,ey as f32,m.1*scale,(24.*scale).clamp(1.,42.),
             if m.2{1.}else{0.},1.,0.,0.,0.,scale,0.,0.,0.,0.];
         let params=device.create_buffer_init(&wgpu::util::BufferInitDescriptor{label:Some("glass_params"),contents:bytemuck::cast_slice(&data),usage:wgpu::BufferUsages::UNIFORM});
         let snapshot_view=self.snapshot.create_view(&Default::default());
@@ -256,8 +261,8 @@ def stage(builder):
                     else {crate::Color32::from_rgb(210,226,217)};
                 let mut lens=frame.corner_radius(13u8).stroke((0.5,token))
                     .fill(frame.fill.gamma_multiply(0.09));
-                // A filled shadow under the lens would obscure the captured sheet.
-                lens.shadow=Default::default();
+                // Use only a faint shadow to keep the sheet visible.
+                lens.shadow=epaint::Shadow {offset:[0,4],blur:16,spread:0,color:crate::Color32::from_black_alpha(32)};
                 lens
             } else {frame};'''))
     frame=egui/"crates/egui/src/containers/frame.rs"

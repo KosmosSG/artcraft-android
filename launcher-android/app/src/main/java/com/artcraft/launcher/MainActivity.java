@@ -859,9 +859,12 @@ public final class MainActivity extends Activity {
      * honor the requested black menu on HONOR/MagicOS.
      */
     private void openMenu(View anchor) {
+        final String glassMode=GlassMenuSurface.normalize(settings.getString("menu_glass_mode","standard"));
+        final boolean glass=!glassMode.equals("standard");
         LinearLayout content=vertical();
         content.setPadding(dp(7),dp(7),dp(7),dp(7));
-        content.setBackground(shape(bg,border,16));
+        content.setTag(glass);
+        content.setBackground(glass?null:shape(bg,border,16));
 
         ScrollView scroll=new ScrollView(this);
         scroll.setVerticalScrollBarEnabled(false);
@@ -872,7 +875,9 @@ public final class MainActivity extends Activity {
         int menuWidth=Math.min(308,Math.max(210,maxWidth-32));
         int menuHeight=Math.max(dp(96),Math.min(dp(560),
             getResources().getDisplayMetrics().heightPixels-dp(120)));
-        PopupWindow popup=new PopupWindow(scroll,dp(menuWidth),menuHeight,true);
+        GlassMenuSurface glassSurface=glass?new GlassMenuSurface(this,root,scroll,glassMode):null;
+        View popupContent=glass?glassSurface:scroll;
+        PopupWindow popup=new PopupWindow(popupContent,dp(menuWidth),menuHeight,true);
         popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         popup.setOutsideTouchable(true);
         popup.setElevation(dp(16));
@@ -916,28 +921,47 @@ public final class MainActivity extends Activity {
         });
         menuDivider(content);
 
+        menuGroup(content,"MENU APPEARANCE");
+        for(String mode:new String[]{"standard","regular","clear"}) {
+            String label=GlassMenuSurface.label(mode);
+            menuItem(content,popup,(mode.equals(glassMode)?"✓  ":"     ")+label,
+                mode.equals(glassMode),()->{
+                    settings.edit().putString("menu_glass_mode",mode).apply();
+                    if(anchor.isAttachedToWindow())anchor.post(()->openMenu(anchor));
+                });
+        }
+        menuDivider(content);
         menuGroup(content,"MORE");
         menuItem(content,popup,"GitHub Releases",false,this::openReleases);
         menuItem(content,popup,"About ArtCraft Launcher",false,()->{
             new AlertDialog.Builder(this)
                 .setTitle("ArtCraft Android Launcher")
-                .setMessage("v0.1.0-android.14  •  workspace candidate\\n\\n"+
+                .setMessage("v0.1.0-android.16  •  Liquid Glass candidate\\n\\n"+
                     "Standalone hub for ArtCraft and community projects. APK installs require your approval. "+
                     "Published launcher updates must use a compatible signing certificate.")
                 .setPositiveButton("OK",null).show();
         });
         // Animate the popup itself, then reveal each menu row in a short stagger.
-        scroll.setAlpha(0f);
-        scroll.setScaleX(0.96f);scroll.setScaleY(0.96f);
-        scroll.setTranslationY(-dp(8));
+        if(!glass){
+            scroll.setAlpha(0f);
+            scroll.setScaleX(0.96f);scroll.setScaleY(0.96f);
+            scroll.setTranslationY(-dp(8));
+        }
         popup.showAsDropDown(anchor,0,dp(5),anchor.getWidth()>dp(100)?Gravity.START:Gravity.END);
-        scroll.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
-            .setDuration(230L).setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f)).start();
-        for(int i=0;i<content.getChildCount();i++) {
-            View item=content.getChildAt(i);
-            item.setAlpha(0f);item.setTranslationY(-dp(5));
-            item.animate().alpha(1f).translationY(0f).setStartDelay(24L*i)
-                .setDuration(190L).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+        if(glass){
+            // Capture the actual underlying launcher once after popup placement.
+            // Keep labels sharp and interactive; never blur the controls.
+            glassSurface.captureOnce();
+            popup.setOnDismissListener(glassSurface::release);
+        }else{
+            scroll.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+                .setDuration(230L).setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f)).start();
+            for(int i=0;i<content.getChildCount();i++) {
+                View item=content.getChildAt(i);
+                item.setAlpha(0f);item.setTranslationY(-dp(5));
+                item.animate().alpha(1f).translationY(0f).setStartDelay(24L*i)
+                    .setDuration(190L).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+            }
         }
     }
 
@@ -1025,14 +1049,14 @@ public final class MainActivity extends Activity {
     }
 
     private void menuGroup(LinearLayout content,String label) {
-        TextView heading=text(label,10,muted,true);
+        TextView heading=text(label,10,Boolean.TRUE.equals(content.getTag())?0xff445950:muted,true);
         heading.setPadding(dp(15),dp(9),dp(12),dp(4));
         content.addView(heading,new LinearLayout.LayoutParams(-1,-2));
     }
 
     private void menuDivider(LinearLayout content) {
         View line=new View(this);
-        line.setBackgroundColor(border);
+        line.setBackgroundColor(Boolean.TRUE.equals(content.getTag())?0x40516d63:border);
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));
         lp.setMargins(dp(11),dp(7),dp(11),dp(7));
         content.addView(line,lp);
@@ -1040,13 +1064,15 @@ public final class MainActivity extends Activity {
 
     private void menuItem(LinearLayout content,PopupWindow popup,String title,
                           boolean highlighted,Runnable onSelect) {
-        TextView item=text(title,14,foreground,false);
+        boolean glass=Boolean.TRUE.equals(content.getTag());
+        TextView item=text(title,14,glass?0xff172c27:foreground,glass&&highlighted);
         item.setMinHeight(dp(46));
         item.setPadding(dp(15),dp(10),dp(10),dp(10));
         item.setGravity(Gravity.CENTER_VERTICAL);
         item.setBackground(new android.graphics.drawable.RippleDrawable(
-            android.content.res.ColorStateList.valueOf(dark?0x28ffffff:0x18000000),
-            shape(highlighted?(dark?0x14f2f1ee:0x12101014):Color.TRANSPARENT,Color.TRANSPARENT,10),null));
+            android.content.res.ColorStateList.valueOf(glass?0x2808786e:(dark?0x28ffffff:0x18000000)),
+            shape(highlighted?(glass?0x45a7ded0:(dark?0x14f2f1ee:0x12101014)):Color.TRANSPARENT,
+                glass&&highlighted?0x83087f75:Color.TRANSPARENT,10),null));
         item.setFocusable(true);
         item.setOnClickListener(view->{popup.dismiss();onSelect.run();});
         content.addView(item,new LinearLayout.LayoutParams(-1,-2));

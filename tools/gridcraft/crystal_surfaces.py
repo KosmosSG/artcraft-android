@@ -13,11 +13,11 @@ def stage(b):
     lib=ui/"lib.rs"
     lib.write_text(lib.read_text()+r'''
 
-pub(crate) fn gc_uses_glass(ctx: &egui::Context) -> bool {
+pub fn gc_uses_glass(ctx: &egui::Context) -> bool {
     ctx.data(|d| d.get_temp::<bool>(egui::Id::new("gc.glass.gpu.capable")).unwrap_or(false))
 }
 // Shared by custom Area menus and GridCraft's two separate dialog paths.
-pub(crate) fn gc_crystal(ctx: &egui::Context, frame: egui::Frame, radius: u8) -> egui::Frame {
+pub fn gc_crystal(ctx: &egui::Context, frame: egui::Frame, radius: u8) -> egui::Frame {
     if !ctx.data(|d| d.get_temp::<bool>(egui::Id::new("gc.glass.gpu.capable")).unwrap_or(false)) {
         return frame;
     }
@@ -106,6 +106,12 @@ pub(crate) fn gc_crystal(ctx: &egui::Context, frame: egui::Frame, radius: u8) ->
 '''+s[a:z]+'        }\n'+s[z:]
     # GC_WHEEL_GLASS_V6: one backdrop pass for the full disk. Preserve hit geometry.
     s=once(s,'rect: egui::Rect, action: usize) {','rect: egui::Rect, action: usize, ink: Color32) {')
+    # The curved arrow helper sits outside draw_icon. Follow the active slot ink
+    # even if Undo and Redo are reassigned to other positions.
+    s=once(s,'rect: egui::Rect, redo: bool) {','rect: egui::Rect, redo: bool, ink: Color32) {')
+    s=once(s,'Stroke::new(2.15 * scale, Color32::WHITE)','Stroke::new(2.15 * scale, ink)')
+    for direction in ('false','true'):
+        s=once(s,f'deck_style_curved_arrow(p, rect, {direction})',f'deck_style_curved_arrow(p, rect, {direction}, ink)')
     a=s.index('fn draw_icon(')
     z=s.index('const DARK:',a)
     s=s[:a]+s[a:z].replace('Color32::WHITE','ink')+s[z:]
@@ -129,6 +135,34 @@ pub(crate) fn gc_crystal(ctx: &egui::Context, frame: egui::Frame, radius: u8) ->
         'painter.circle_filled(c,(INNER+2.0)*scale,if lens {Color32::from_rgba_unmultiplied(240,253,245,210)} else {DARK});')
     s=once(s,'Stroke::new(1.3,LIME)','Stroke::new(1.3,if lens {Color32::from_white_alpha(226)} else {LIME})')
     s=once(s,'FontId::proportional(10.0*scale),Color32::WHITE);','FontId::proportional(10.0*scale),if lens {DARK} else {Color32::WHITE});')
+    # The customization window lives in the Android launcher, outside GridCraft dialogs.
+    s=once(s,'let response = egui::Window::new("Stylus Wheel — Default")','''// GC_WHEEL_SETTINGS_V7
+        let glass=gridcraft_ui_egui::gc_uses_glass(ctx);
+        let window=egui::Window::new("Stylus Wheel — Default");
+        let window=if glass {
+            let light=egui::Frame::window(&ctx.style_of(egui::Theme::Light));
+            let panel=gridcraft_ui_egui::gc_crystal(ctx,light,22)
+                .inner_margin(egui::Margin::same(15));
+            let title=light.fill(Color32::from_white_alpha(14))
+                .stroke(Stroke::new(0.5,Color32::from_white_alpha(55)))
+                .corner_radius(egui::CornerRadius::same(22));
+            window.frame(panel).title_frame(title)
+        } else {window};
+        let response = window''')
+    s=once(s,'ui.label("Style: Default  •  8 segments");','''if glass {
+                    let visuals=&mut ui.style_mut().visuals;
+                    visuals.extreme_bg_color=Color32::from_white_alpha(160);
+                    visuals.widgets.inactive.bg_fill=Color32::from_white_alpha(158);
+                    visuals.widgets.inactive.weak_bg_fill=Color32::from_white_alpha(114);
+                    visuals.widgets.inactive.bg_stroke=Stroke::new(0.9,Color32::from_black_alpha(65));
+                    visuals.widgets.hovered.bg_stroke=Stroke::new(1.0,DARK);
+                    visuals.widgets.active.bg_stroke=Stroke::new(1.2,DARK);
+                    for state in [&mut visuals.widgets.inactive,&mut visuals.widgets.hovered,
+                                  &mut visuals.widgets.active,&mut visuals.widgets.open] {
+                        state.corner_radius=egui::CornerRadius::same(7);
+                    }
+                }
+                ui.label("Style: Default  •  8 segments");''')
     p.write_text(s)
     p=eg/'window.rs'
     s=once(p.read_text(),'if active {\n            header_frame = header_frame.fill(ui.visuals().widgets.open.weak_bg_fill);',

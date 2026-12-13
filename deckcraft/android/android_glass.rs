@@ -1,0 +1,77 @@
+//! Android-only appearance preferences. No global workspace theme changes.
+use egui::{Color32, Context, Frame, Id, Stroke};
+const PANEL: &str = "dk.panel.mode";
+fn path() -> Option<std::path::PathBuf> {
+    std::env::var_os("XDG_CONFIG_HOME").map(std::path::PathBuf::from)
+        .map(|dir|dir.join("deckcraft-panel-style.v1"))
+}
+fn parse(s: &str)->u8 { match s.trim() {"1"=>1,"2"=>2,_=>0} }
+pub(crate) fn ensure(ctx:&Context) {
+    if !cfg!(target_os="android") {return;}
+    ctx.data_mut(|d| {
+        let key=Id::new(PANEL);
+        if d.get_temp::<u8>(key).is_none() {
+            let mode=path().and_then(|p|std::fs::read_to_string(p).ok()).map_or(0,|s|parse(&s));
+            d.insert_temp(key,mode);
+        }
+    });
+}
+pub(crate) fn panel_mode(ctx:&Context)->u8 {
+    ctx.data(|d|d.get_temp::<u8>(Id::new(PANEL)).unwrap_or(0))
+}
+pub(crate) fn panel_active(ctx:&Context)->bool {
+    ctx.data(|d|d.get_temp::<bool>(Id::new("dk.glass.gpu.capable")).unwrap_or(false))
+}
+pub(crate) fn effective_wheel(ctx:&Context,style:u8)->u8 {
+    let hardware=ctx.data(|d|d.get_temp::<bool>(Id::new("dk.glass.hardware")).unwrap_or(false));
+    if !hardware {return 0;}
+    match style {0=>panel_mode(ctx),1=>0,2=>1,3=>2,_=>0}
+}
+pub(crate) fn panel_menu(ui:&mut egui::Ui) {
+    ensure(ui.ctx());
+    ui.separator();
+    ui.label("Panel style");
+    let mut mode=panel_mode(ui.ctx());
+    let before=mode;
+    for (value,label) in [(0,"Standard"),(1,"Liquid Glass – Regular"),(2,"Liquid Glass – Clear")] {
+        ui.selectable_value(&mut mode,value,label);
+    }
+    if mode!=before {
+        ui.ctx().data_mut(|d|d.insert_temp(Id::new(PANEL),mode));
+        if let Some(p)=path() {
+            if let Err(e)=std::fs::write(p,mode.to_string()) { log::warn!("DeckCraft panel style persistence: {e}"); }
+        }
+        ui.ctx().request_repaint();
+    }
+    if mode!=0 && !panel_active(ui.ctx()) {ui.small("Standard fallback when GPU glass is unavailable.");}
+}
+pub(crate) fn frame(ctx:&Context,base:Frame,wheel:bool,radius:u8)->Frame {
+    let active=if wheel {ctx.data(|d|d.get_temp::<u8>(Id::new("dk.wheel.effective")).unwrap_or(0)!=0)} else {panel_active(ctx)};
+    if !active {return base;}
+    base.fill(Color32::from_white_alpha(8))
+        .stroke(Stroke::new(0.5,Color32::from_rgb(if wheel {212} else {210},210,210)))
+        .corner_radius(radius)
+        .shadow(egui::epaint::Shadow{offset:[0,5],blur:18,spread:0,color:Color32::from_black_alpha(23)})
+}
+pub(crate) fn light_visuals(ui:&mut egui::Ui) {
+    ui.style_mut().visuals=ui.ctx().style_of(egui::Theme::Light).visuals.clone();
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn style_migration_and_independence() {
+        assert_eq!(parse(""),0);
+        assert_eq!(parse("2\n"),2);
+        assert_eq!(parse("9"),0);
+        let ctx=Context::default();
+        for panel in 0..=2 {
+            ctx.data_mut(|d|{d.insert_temp(Id::new(PANEL),panel);d.insert_temp(Id::new("dk.glass.hardware"),true);});
+            assert_eq!(effective_wheel(&ctx,0),panel);
+            assert_eq!(effective_wheel(&ctx,1),0);
+            assert_eq!(effective_wheel(&ctx,2),1);
+            assert_eq!(effective_wheel(&ctx,3),2);
+        }
+        ctx.data_mut(|d|d.insert_temp(Id::new("dk.glass.hardware"),false));
+        assert_eq!(effective_wheel(&ctx,3),0);
+    }
+}

@@ -13,6 +13,9 @@ def stage(b):
     lib=ui/"lib.rs"
     lib.write_text(lib.read_text()+r'''
 
+pub(crate) fn gc_uses_glass(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(egui::Id::new("gc.glass.gpu.capable")).unwrap_or(false))
+}
 // Shared by custom Area menus and GridCraft's two separate dialog paths.
 pub(crate) fn gc_crystal(ctx: &egui::Context, frame: egui::Frame, radius: u8) -> egui::Frame {
     if !ctx.data(|d| d.get_temp::<bool>(egui::Id::new("gc.glass.gpu.capable")).unwrap_or(false)) {
@@ -43,7 +46,7 @@ pub(crate) fn gc_crystal(ctx: &egui::Context, frame: egui::Frame, radius: u8) ->
     } else { window };
 '''+hook)
     s=once(s,'    let modal = egui::Modal::new','    let frame = crate::gc_crystal(ctx, frame, 22);\n    let modal = egui::Modal::new')
-    s=once(s,'backdrop_color(egui::Color32::from_black_alpha(145))','backdrop_color(egui::Color32::from_black_alpha(50))')
+    s=once(s,'backdrop_color(egui::Color32::from_black_alpha(145))','backdrop_color(egui::Color32::from_black_alpha(if crate::gc_uses_glass(ctx) {50} else {145}))')
     s=once(s,'let shortcut = gridcraft_android_take_dcs(ui.ctx());','''let shortcut = gridcraft_android_take_dcs(ui.ctx());
                     ui.add_space(10.0);
                     ui.style_mut().spacing.item_spacing.x = 8.0;''')
@@ -76,15 +79,17 @@ pub(crate) fn gc_crystal(ctx: &egui::Context, frame: egui::Frame, radius: u8) ->
     assert s.count(anchor)==5
     p.write_text(s.replace(anchor,'''// GC_GRID_LIGHT_MENU_V6
         let pale=ui.ctx().style_of(egui::Theme::Light).visuals.clone();
-        ui.style_mut().visuals=pale;
+        if crate::gc_uses_glass(ui.ctx()) {ui.style_mut().visuals=pale;}
         let mut panel=crate::gc_crystal(ui.ctx(), egui::Frame::popup(ui.style()), 16);
         if panel.fill.a()<255 {panel.stroke.color=egui::Color32::from_rgb(211,226,217);}
         panel.show(ui, |ui| {'''))
     p=ui/"ribbon.rs"
-    s=once(p.read_text(),'ui.painter().rect_filled(card, 10.0, t.ribbon);','''ui.painter().rect_filled(card, 10.0, t.ribbon.gamma_multiply(0.84));
+    s=once(p.read_text(),'ui.painter().rect_filled(card, 10.0, t.ribbon);','''if crate::gc_uses_glass(ui.ctx()) {
+            ui.painter().rect_filled(card, 10.0, t.ribbon.gamma_multiply(0.84));
             ui.painter().rect_stroke(card.shrink(0.8), 10.0,
                 Stroke::new(0.8, egui::Color32::from_white_alpha(if t.ribbon.g()<128 {34} else {154})),
-                StrokeKind::Inside);''')
+                StrokeKind::Inside);
+            } else {ui.painter().rect_filled(card,10.0,t.ribbon);}''')
     p.write_text(s)
     p=b/"tools/gridcraft_android/gridcraft_stylus_wheel.rs"
     s=p.read_text()

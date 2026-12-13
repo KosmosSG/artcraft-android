@@ -444,6 +444,13 @@ impl GridCraftTools {
 
     pub fn ui(&mut self, ui: &mut egui::Ui, _sheet: &mut gridcraft_ui_egui::SheetApp) {
         let ctx = ui.ctx();
+        let panel_key=egui::Id::new("gc.panel.mode");
+        if ctx.data(|d|d.get_temp::<u8>(panel_key)).is_none() {
+            let mode=std::env::var_os("HOME").map(std::path::PathBuf::from)
+                .and_then(|root|std::fs::read(root.join("gc-panel-style.v1")).ok())
+                .and_then(|v|v.first().copied()).filter(|v|*v<=2).unwrap_or(0);
+            ctx.data_mut(|d|d.insert_temp(panel_key,mode));
+        }
         if ctx.data(|d| d.get_temp::<bool>(egui::Id::new("gc.glass.active")).unwrap_or(false)) {
             let vector=self.vm.attach_current_thread(|env| -> jni::errors::Result<i32> {
                 let raw=self.app.activity_as_ptr() as jni::sys::jobject;

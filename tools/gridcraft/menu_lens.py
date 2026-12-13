@@ -237,7 +237,7 @@ impl GlassState {
         if enter<1. || t<1. {ctx.request_repaint();}
         let (light,clear)=ctx.data(|d|(
             d.get_temp::<[f32;2]>(egui::Id::new("gc.glass.light")).unwrap_or([0.866,0.5]),
-            d.get_temp::<bool>(egui::Id::new("gc.glass.clear")).unwrap_or(false)));
+            d.get_temp::<u8>(egui::Id::new("gc.panel.mode"))==Some(2)));
         // Marker bit 3 distinguishes standard lenses (true) from menu lenses (false).
         let blur=if clear && !m.3 {0.63} else if clear{0.35}else{1.0};
         let clip=rect.intersect(clip);
@@ -440,6 +440,7 @@ def stage(builder):
             let visible=egui::Id::new("gc.glass.active");
             let switched=d.get_temp::<bool>(visible)!=Some(glass_active);
             if switched { d.insert_temp(visible,glass_active); }
+            let capable=capable && d.get_temp::<u8>(egui::Id::new("gc.panel.mode")).unwrap_or(0)!=0;
             let key=egui::Id::new("gc.glass.gpu.capable");
             if d.get_temp::<bool>(key)==Some(capable) {return switched;}
             d.insert_temp(key,capable);

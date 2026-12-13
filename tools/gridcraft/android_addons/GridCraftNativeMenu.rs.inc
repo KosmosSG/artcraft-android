@@ -105,16 +105,23 @@
                         theme_choices(app, ui);
                     });
                     ui.separator();
-                    ui.label("Liquid Glass");
-                    let id = egui::Id::new("gc.glass.clear");
-                    let mut clear = ui.ctx().data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
-                    ui.horizontal(|ui| {
-                        let regular = ui.selectable_value(&mut clear,false,"Regular").changed();
-                        if ui.selectable_value(&mut clear,true,"Clear").changed() || regular {
-                            ui.ctx().data_mut(|d| d.insert_temp(id,clear));
+                    ui.label("Panel style");
+                    let key=egui::Id::new("gc.panel.mode");
+                    let mut mode=ui.ctx().data(|d|d.get_temp::<u8>(key)).unwrap_or(0);
+                    for (value,name) in [(0u8,"Standard"),(1,"Liquid Glass – Regular"),(2,"Liquid Glass – Clear")] {
+                        if ui.selectable_value(&mut mode,value,name).changed() {
+                            ui.ctx().data_mut(|d|d.insert_temp(key,mode));
+                            let saved=std::env::var_os("HOME").map(std::path::PathBuf::from).is_some_and(|root|{
+                                let tmp=root.join("gc-panel-style.tmp");
+                                std::fs::write(&tmp,[mode]).and_then(|_|std::fs::rename(tmp,root.join("gc-panel-style.v1"))).is_ok()
+                            });
+                            ui.ctx().data_mut(|d|d.insert_temp(egui::Id::new("gc.panel.unsaved"),!saved));
                             ui.ctx().request_repaint();
                         }
-                    });
+                    }
+                    if ui.ctx().data(|d|d.get_temp::<bool>(egui::Id::new("gc.panel.unsaved")).unwrap_or(false)){
+                        ui.small("Panel style could only be applied for this session.");
+                    }
                     ui.separator();
                     // Touch drag selection defaults off; two-finger scrolling is untouched.
                     let selection_id = egui::Id::new("gridcraft.android.touch_select");

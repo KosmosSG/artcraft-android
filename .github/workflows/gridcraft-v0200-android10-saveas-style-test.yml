@@ -1,4 +1,4 @@
-name: GridCraft v0.20.0-android.11 Crystal Glass Build 6 revised ARM64 test only
+name: GridCraft v0.20.0-android.11 Crystal Glass Build 6 panel styles ARM64 test only
 
 on:
   push:
@@ -68,7 +68,7 @@ jobs:
           python3 tools/gridcraft/menu_lens.py builder
           python3 tools/gridcraft/crystal_surfaces.py builder
           grep -F 'gcGlassLight' builder/tools/gridcraft_android/GridCraftJavaMethods.java.inc
-          grep -F 'gc.glass.clear' builder/source/gridcraft/crates/ui-egui/src/ribbon/title_bar.rs
+          grep -F 'gc.panel.mode' builder/source/gridcraft/crates/ui-egui/src/ribbon/title_bar.rs
           grep -F 'let primary = action == 3' builder/source/gridcraft/crates/ui-egui/src/dialogs/show.rs
           grep -F 'gc.optical.glass.v3' builder/tools/gridcraft_android/gridcraft_stylus_wheel.rs
           grep -F 'let ready = kind == PopupKind::Menu' builder/source/artcraft-glass-egui/crates/egui/src/containers/popup.rs
@@ -98,6 +98,9 @@ jobs:
           assert "egui::Color32::from_rgb(0, 104, 24)" in dialog
           assert "egui::Color32::from_rgb(171, 232, 128)" in dialog
           assert "GC_FORMAT_ROWS_V6" in dialog
+          assert 'gc.panel.mode' in title and 'gc-panel-style.v1' in title
+          assert 'gc-panel-style.v1' in native
+          assert 'gc_uses_glass' in dialog
           assert "if let Some(preview)" in dialog
           assert "android_save_filename" in dialog
           assert "NamedDownload(String)" in (root / "state.rs").read_text()

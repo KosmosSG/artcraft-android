@@ -149,6 +149,9 @@ fn android_compact_save_as(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog
         });
     d.values.insert("format".into(), json!(format));
     let name = android_save_filename(&filename, &format);
+    if let Some(preview) = name.as_deref() {
+        ui.label(egui::RichText::new(preview).small());
+    }
     if name.is_none() {
         ui.label(egui::RichText::new("Enter a valid file name.").small().color(t.danger));
     }

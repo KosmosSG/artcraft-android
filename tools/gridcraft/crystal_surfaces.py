@@ -30,8 +30,8 @@ pub(crate) fn gc_crystal(ctx: &egui::Context, frame: egui::Frame, radius: u8) ->
     p=ui/"dialogs/show.rs"
     s=p.read_text()
     hook="    let window = super::sort_dialog::window(window, &d.name, ctx, app.ui.language);"
-    s=once(s,hook,'''    let save_panel = d.name == "saveChanges";
-    let standard = egui::Frame::window(&ctx.style_of(if save_panel {egui::Theme::Light} else {ctx.theme()}));
+    s=once(s,hook,'''    let light_panel = matches!(d.name.as_str(), "saveChanges" | "saveLoss" | "saveCopy" | "about" | "zoom" | "find" | "goTo" | "commandSearch" | "nameManager" | "pasteName" | "pasteSpecial" | "dataValidation" | "advancedFilter" | "pickList");
+    let standard = egui::Frame::window(&ctx.style_of(if light_panel {egui::Theme::Light} else {ctx.theme()}));
     let panel = crate::gc_crystal(ctx, standard, 20);
     // A title is part of the pane, never a second lens over the first.
     let window = if panel.fill.a() < 255 {
@@ -74,7 +74,12 @@ pub(crate) fn gc_crystal(ctx: &egui::Context, frame: egui::Frame, radius: u8) ->
     s=p.read_text()
     anchor='egui::Frame::popup(ui.style()).show(ui, |ui| {'
     assert s.count(anchor)==5
-    p.write_text(s.replace(anchor,'crate::gc_crystal(ui.ctx(), egui::Frame::popup(ui.style()), 14).show(ui, |ui| {'))
+    p.write_text(s.replace(anchor,'''// GC_GRID_LIGHT_MENU_V6
+        let pale=ui.ctx().style_of(egui::Theme::Light).visuals.clone();
+        ui.style_mut().visuals=pale;
+        let mut panel=crate::gc_crystal(ui.ctx(), egui::Frame::popup(ui.style()), 16);
+        if panel.fill.a()<255 {panel.stroke.color=egui::Color32::from_rgb(211,226,217);}
+        panel.show(ui, |ui| {'''))
     p=ui/"ribbon.rs"
     s=once(p.read_text(),'ui.painter().rect_filled(card, 10.0, t.ribbon);','''ui.painter().rect_filled(card, 10.0, t.ribbon.gamma_multiply(0.84));
             ui.painter().rect_stroke(card.shrink(0.8), 10.0,

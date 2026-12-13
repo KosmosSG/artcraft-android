@@ -157,10 +157,13 @@ fn clear_at(q:vec2f)->vec3f {
     // Clear uses lighter frosting. Keep contrast floors for spreadsheet labels.
     let floor_alpha=select(clamp((0.70-lum)/max(0.01,0.95-lum),0.,0.86),
                             clamp((lum-0.34)/max(0.01,lum-0.09),0.,0.86),dark);
-    let alpha=max(floor_alpha,select(regular+0.025*abs(measured.g-select(1.,0.,dark)),0.14,clear_mode));
+    let base_alpha=max(floor_alpha,select(regular+0.025*abs(measured.g-select(1.,0.,dark)),0.14,clear_mode));
+    // A menu can span both the dark ribbon and white cells. Compress that seam.
+    let menu=p.optics.w>0.5;
+    let alpha=select(base_alpha,max(base_alpha,clamp((0.79-lum)/max(0.01,0.95-lum),0.,0.91)),menu);
     if clear_mode {col*=select(0.96,0.84,dark);}
     let wash=0.018*(-uv.y-0.5*uv.x)+0.023*bump;
-    col=mix(col,veil,alpha*(1.-0.72*sqrt(max(0.,slope))))+vec3f(wash);
+    col=mix(col,veil,alpha*(1.-select(0.72,0.42,menu)*sqrt(max(0.,slope))))+vec3f(wash);
     // Two opposed specular lobes, a thin line and an inner glow.
     let facing=dot(n,-safe_unit(p.motion.xy));
     let front=pow(max(facing,0.),4.5);
@@ -235,7 +238,8 @@ impl GlassState {
         let (light,clear)=ctx.data(|d|(
             d.get_temp::<[f32;2]>(egui::Id::new("gc.glass.light")).unwrap_or([0.866,0.5]),
             d.get_temp::<bool>(egui::Id::new("gc.glass.clear")).unwrap_or(false)));
-        let blur=if clear{0.35}else{1.0};
+        // Marker bit 3 distinguishes standard lenses (true) from menu lenses (false).
+        let blur=if clear && !m.3 {0.63} else if clear{0.35}else{1.0};
         let clip=rect.intersect(clip);
         let w=target.width(); let h=target.height();
         let x=(clip.min.x*scale).floor().clamp(0.,w as f32) as u32;
@@ -250,7 +254,7 @@ impl GlassState {
         encoder.copy_texture_to_texture(src,dst,wgpu::Extent3d{width:ex-sx,height:ey-sy,depth_or_array_layers:1});
         let data:[f32;24]=[rect.min.x*scale,rect.min.y*scale,rect.max.x*scale,rect.max.y*scale,
             sx as f32,sy as f32,ex as f32,ey as f32,m.1*scale,(7.5*scale*blur).clamp(1.,18.),
-            if m.2{1.}else{0.},1.,0.,0.,0.,scale,a.point[0]*scale,a.point[1]*scale,a.press,if clear{1.}else{0.},
+            if m.2{1.}else{0.},if !m.3 {1.}else{0.},0.,0.,0.,scale,a.point[0]*scale,a.point[1]*scale,a.press,if clear{1.}else{0.},
             light[0],light[1],reveal,if fresh{1.}else{0.}];
         let params=device.create_buffer_init(&wgpu::util::BufferInitDescriptor{label:Some("glass_params"),contents:bytemuck::cast_slice(&data),usage:wgpu::BufferUsages::UNIFORM});
         let snapshot_view=self.snapshot.create_view(&Default::default());
@@ -322,6 +326,7 @@ impl GlassState {
 FRAME = r'''
         let recipe = if stroke.color == Color32::from_rgb(177,194,183) { Some((true,true)) }
             else if stroke.color == Color32::from_rgb(210,226,217) { Some((false,true)) }
+            else if stroke.color == Color32::from_rgb(211,226,217) { Some((false,false)) }
             else { None };
         if fill.a() < 255 {
             if let Some((dark,liquid)) = recipe {
@@ -382,19 +387,24 @@ def stage(builder):
     shell=builder/"lib/build-common.sh"
     shell.write_text(once(shell.read_text(), "entry = 'egui-winit = { path = \"vendor/egui-winit\" }'", "entry = 'egui-winit = { path = \"../artcraft-glass-egui/crates/egui-winit\" }'"))
     popup=egui/"crates/egui/src/containers/popup.rs"
-    anchor="            let frame = frame.unwrap_or_else(|| Frame::popup(ui.style()));"
-    popup.write_text(once(popup.read_text(),anchor,anchor+'''
-            // Only menu popups opt in. Keep normal frames on other backends.
-            let ready = kind == PopupKind::Menu && ui.ctx().data(|d|
+    anchor="            style.apply(ui.style_mut());"
+    # Set local visuals before applying the menu-specific spacing and button rules.
+    # The app theme and the Dark mode checkbox still read the workspace context.
+    s=once(popup.read_text(),anchor,'''            let ready = kind == PopupKind::Menu && ui.ctx().data(|d|
                 d.get_temp::<bool>(crate::Id::new("gc.glass.gpu.capable")).unwrap_or(false));
+            if ready {
+                let pale=ui.ctx().style_of(crate::Theme::Light).visuals.clone();
+                ui.style_mut().visuals=pale;
+            }
+'''+anchor)
+    anchor="            let frame = frame.unwrap_or_else(|| Frame::popup(ui.style()));"
+    popup.write_text(once(s,anchor,anchor+'''
+            // GC_LIGHT_MENU_V6. Preserve the original margins and anchor geometry.
             let frame = if ready {
-                let dark=frame.fill.g() < 128;
-                let token=if dark {crate::Color32::from_rgb(177,194,183)}
-                    else {crate::Color32::from_rgb(210,226,217)};
-                let mut lens=frame.corner_radius(13u8).stroke((0.5,token))
-                    .fill(frame.fill.gamma_multiply(0.09));
-                // Use only a faint shadow to keep the sheet visible.
-                lens.shadow=epaint::Shadow {offset:[0,4],blur:16,spread:0,color:crate::Color32::from_black_alpha(32)};
+                let mut lens=frame.corner_radius(16u8)
+                    .stroke((0.5,crate::Color32::from_rgb(211,226,217)))
+                    .fill(crate::Color32::from_white_alpha(8));
+                lens.shadow=epaint::Shadow {offset:[0,5],blur:18,spread:0,color:crate::Color32::from_black_alpha(23)};
                 lens
             } else {frame};'''))
     frame=egui/"crates/egui/src/containers/frame.rs"

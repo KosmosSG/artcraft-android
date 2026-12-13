@@ -13,8 +13,32 @@ def once(s, old, new):
     return s.replace(old,new,1)
 
 WGSL = r'''
-// GridCraft menu lens. Design reference: QWEA0/Liquid-Glass-Android.
-// Independent WGSL implementation for the egui framebuffer.
+// QWEA0/Liquid-Glass-Android, GlassLensRenderer.kt @ 09006632f03cd07eb5341a27b16175eee0fcd1ab
+// https://github.com/QWEA0/Liquid-Glass-Android/blob/09006632f03cd07eb5341a27b16175eee0fcd1ab/liquidglass/src/main/java/com/example/liquidglass/GlassLensRenderer.kt
+// Adapted from AGSL to WGSL for GridCraft. Modified sampling, contrast, interaction and lighting.
+// 
+// MIT License
+// 
+// Copyright (c) 2025-2026 pandadog
+// 
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+// 
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+// 
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+// 
 struct Params { rect: vec4f, sample_rect: vec4f, optics: vec4f, lens: vec4f, tune: vec4f };
 @group(0) @binding(0) var backdrop: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> p: Params;
@@ -59,7 +83,17 @@ fn shape_normal(local:vec2f,halfsize:vec2f,radius:f32)->vec2f {
     let axis=select(vec2f(0.,1.),vec2f(1.,0.),q.x>q.y);
     return select(axis,safe_unit(c),length(c)>0.0001)*select(vec2f(-1.),vec2f(1.),local>=vec2f(0.));
 }
-// Compress the outer band of the scene into a rounded glass lip.
+// The last pass reuses the horizontal blur scratch space for the sharp scene.
+@group(0) @binding(2) var scene: texture_2d<f32>;
+fn raw_at(q:vec2f)->vec3f {
+    return textureLoad(scene,vec2i(clamp(q,p.sample_rect.xy,p.sample_rect.zw-vec2f(1.))),0).rgb;
+}
+fn clear_at(q:vec2f)->vec3f {
+    let a=floor(q);
+    let f=fract(q);
+    return mix(mix(raw_at(a),raw_at(a+vec2f(1.,0.)),f.x),
+        mix(raw_at(a+vec2f(0.,1.)),raw_at(a+vec2f(1.)),f.x),f.y);
+}
 // Keep the center diffuse, with no displacement beneath menu labels.
 @fragment fn fs_main(@builtin(position) pos:vec4f)->@location(0) vec4f {
     let halfsize=(p.rect.zw-p.rect.xy)*0.5;
@@ -70,36 +104,54 @@ fn shape_normal(local:vec2f,halfsize:vec2f,radius:f32)->vec2f {
     if depth<0. { discard; }
     let px=max(0.5,p.lens.w);
     let n=shape_normal(local,halfsize,radius);
-    let width=max(1.,min(8.*px,radius));
-    let t=1.-smoothstep(0.,width,depth);
+    // QWEA0 inverse-power bevel and press-dependent inward compression.
+    let bevel=max(1.,min(radius,14.*px));
+    let t=clamp(depth/bevel,0.,1.);
+    let falloff=1.32;
+    let tail=pow(5.,-falloff);
+    let slope=(pow(1.+4.*t,-falloff)-tail)/(1.-tail);
+    let press=p.tune.z;
+    let refr=min(19.*px,min(halfsize.x,halfsize.y)*0.56)*(1.+0.6*press);
+    let tp=pos.xy-p.tune.xy;
+    let sigma=max(max(halfsize.x,halfsize.y),1.);
+    let bump=press*exp(-dot(tp,tp)/(sigma*sigma*0.30));
+    let offset=-n*slope*refr-safe_unit(tp)*bump*refr*0.28;
     let base=pos.xy-vec2f(0.5);
-    let bend=n*(7.*px*t*t);
-    let sample_at=base+bend;
-    var color=subpixel(sample_at);
-    if t>0.01 {
-        color.r=subpixel(sample_at+bend*0.044).r;
-        color.b=subpixel(sample_at-bend*0.044).b;
+    let qg=base+offset;
+    var col=subpixel(qg);
+    if t<1. {
+        // Chromatic compression is confined to the lens lip.
+        let shift=offset*(0.067*slope);
+        let sharp=vec3f(clear_at(qg-shift).r,clear_at(qg).g,clear_at(qg+shift).b);
+        col=mix(col,sharp,0.78*(1.-smoothstep(0.12,1.,t)));
     }
-    let luma=dot(color,vec3f(0.2126,0.7152,0.0722));
-    let chroma=(color-vec3f(luma))*1.32;
+    let lum=dot(col,vec3f(0.2126,0.7152,0.0722));
+    let sat=max(col.r,max(col.g,col.b))-min(col.r,min(col.g,col.b));
+    let room=(1.-smoothstep(0.2,0.85,sat))*(1.-smoothstep(0.75,0.98,lum));
+    col=clamp(mix(vec3f(lum),col,1.+0.38*mix(0.3,1.,room)),vec3f(0.),vec3f(1.));
     let dark=p.optics.z>0.5;
-    // Cap transmitted luminance over bright sheets to preserve white text.
-    // On uniform sheets a shallow blue-grey gradient keeps the curvature visible.
     let uv=local/max(halfsize,vec2f(1.));
-    let tint=select(vec3f(0.92,0.95,0.99),vec3f(0.085,0.116,0.17),dark);
-    let tone=select(0.74+0.22*luma,0.10+0.21*luma,dark);
-    let wash=0.032*(-uv.y-0.55*uv.x)+0.035*exp(-6.*abs(uv.y+0.85));
-    let body=clamp(vec3f(tone+wash)+0.45*chroma+0.68*(tint-vec3f(tint.g)),vec3f(0.),vec3f(1.));
-    let light=dot(n,vec2f(-0.6,-0.8));
-    let lobes=pow(max(light,0.),3.)+0.85*pow(max(-light,0.),5.);
-    let shine=exp(-abs(depth/px-1.15)*1.7)*(0.22+0.78*lobes);
-    let inner=0.11*exp(-abs(depth/px-3.4)*0.75);
-    let glass=mix(body,color,t*0.39)*(1.-inner);
-    let result=mix(glass,vec3f(1.),shine);
-    return vec4f(mix(tap(pos.xy),clamp(result,vec3f(0.),vec3f(1.)),clamp(depth,0.,1.)),1.);
+    let veil=select(vec3f(0.955,0.976,1.),vec3f(0.055,0.079,0.112),dark);
+    let alpha=select(mix(0.72,0.32,smoothstep(0.12,0.73,lum)),
+                     mix(0.32,0.74,smoothstep(0.1,0.74,lum)),dark);
+    let wash=0.018*(-uv.y-0.5*uv.x)+0.023*bump;
+    col=mix(col,veil,alpha*(1.-0.72*sqrt(max(0.,slope))))+vec3f(wash);
+    // Two opposed specular lobes, a thin line and an inner glow.
+    let facing=dot(n,vec2f(-0.6,-0.8));
+    let front=pow(max(facing,0.),4.5);
+    let back=pow(max(-facing,0.),4.5);
+    let band=clamp(bevel*0.30,2.,7.*px);
+    let d=depth/max(1.,px*0.72);
+    let glow=clamp((d-1.)/2.,0.,1.)*pow(clamp(1.-(depth-3.)/band,0.,1.),1.5);
+    let hair=clamp(1.-abs(d-1.)/2.,0.,1.);
+    let spec=(hair*0.70*(front+back)+glow*0.10*front)*(1.-0.35*press);
+    let result=clamp(col+vec3f(spec+hair*0.09),vec3f(0.),vec3f(1.));
+    return vec4f(mix(raw_at(base),result,clamp(0.5+depth/1.5,0.,1.)),1.);
 }
 '''
 RUST = r'''
+#[used]
+static GLASS_NOTICE: [u8; include_bytes!("glass-license.txt").len()] = *include_bytes!("glass-license.txt");
 // GC_ANDROID_GPU_BACKDROP_V3: region-copy only; no CPU readback.
 use wgpu::util::DeviceExt as _;
 pub(crate) type Marker = (&'static str,f32,bool,bool);
@@ -132,7 +184,7 @@ impl GlassState {
     pub(crate) fn matches(&self,tex:&wgpu::Texture)->bool {
         self.snapshot.size()==tex.size() && self.snapshot.format()==tex.format()
     }
-    pub(crate) fn draw(&self,device:&wgpu::Device,encoder:&mut wgpu::CommandEncoder,target:&wgpu::Texture,view:&wgpu::TextureView,rect:epaint::Rect,clip:epaint::Rect,m:Marker,scale:f32) {
+    pub(crate) fn draw(&self,device:&wgpu::Device,encoder:&mut wgpu::CommandEncoder,target:&wgpu::Texture,view:&wgpu::TextureView,rect:epaint::Rect,clip:epaint::Rect,m:Marker,scale:f32,touch:[f32;3]) {
         let clip=rect.intersect(clip);
         let w=target.width(); let h=target.height();
         let x=(clip.min.x*scale).floor().clamp(0.,w as f32) as u32;
@@ -146,8 +198,8 @@ impl GlassState {
         let mut dst=self.snapshot.as_image_copy(); dst.origin=src.origin;
         encoder.copy_texture_to_texture(src,dst,wgpu::Extent3d{width:ex-sx,height:ey-sy,depth_or_array_layers:1});
         let data:[f32;20]=[rect.min.x*scale,rect.min.y*scale,rect.max.x*scale,rect.max.y*scale,
-            sx as f32,sy as f32,ex as f32,ey as f32,m.1*scale,(24.*scale).clamp(1.,42.),
-            if m.2{1.}else{0.},1.,0.,0.,0.,scale,0.,0.,0.,0.];
+            sx as f32,sy as f32,ex as f32,ey as f32,m.1*scale,(7.5*scale).clamp(1.,18.),
+            if m.2{1.}else{0.},1.,0.,0.,0.,scale,touch[0]*scale,touch[1]*scale,touch[2],0.];
         let params=device.create_buffer_init(&wgpu::util::BufferInitDescriptor{label:Some("glass_params"),contents:bytemuck::cast_slice(&data),usage:wgpu::BufferUsages::UNIFORM});
         let snapshot_view=self.snapshot.create_view(&Default::default());
         let scratch_view=self.scratch.create_view(&Default::default());
@@ -175,9 +227,16 @@ impl GlassState {
             pass.set_bind_group(0,&bind,&[]);
             pass.draw(0..3,0..1);
         }
+        // Blur Y has finished reading scratch. Reuse it without a third allocation.
+        let mut sharp=target.as_image_copy();
+        sharp.origin=wgpu::Origin3d{x:sx,y:sy,z:0};
+        let mut dest=self.scratch.as_image_copy();
+        dest.origin=sharp.origin;
+        encoder.copy_texture_to_texture(sharp,dest,wgpu::Extent3d{width:ex-sx,height:ey-sy,depth_or_array_layers:1});
         let bind=device.create_bind_group(&wgpu::BindGroupDescriptor{
             label:Some("glass_bind"),layout:&self.pipeline.get_bind_group_layout(0),
             entries:&[wgpu::BindGroupEntry{binding:0,resource:wgpu::BindingResource::TextureView(&snapshot_view)},
+            wgpu::BindGroupEntry{binding:2,resource:wgpu::BindingResource::TextureView(&scratch_view)},
             wgpu::BindGroupEntry{binding:1,resource:params.as_entire_binding()}],
         });
         let mut pass=encoder.begin_render_pass(&wgpu::RenderPassDescriptor{
@@ -228,7 +287,9 @@ SEGMENT = r'''
                     }
                     first=false; offset+=jobs.iter().filter(|p|matches!(&p.primitive,epaint::Primitive::Mesh(_))).count();
                     if let Some((rect,m))=mark {
-                        if count<6 {glass.draw(&render_state.device,&mut encoder,target_texture,&target_view,rect,clipped_primitives[end].clip_rect,m,screen_descriptor.pixels_per_point);count+=1;}
+                        if count<6 {
+                            let touch=self.context.input(|i| i.pointer.interact_pos().filter(|p| i.pointer.primary_down() && rect.contains(*p)).map_or([0.0;3],|p|[p.x,p.y,1.0]));
+                            glass.draw(&render_state.device,&mut encoder,target_texture,&target_view,rect,clipped_primitives[end].clip_rect,m,screen_descriptor.pixels_per_point,touch);count+=1;}
                     }
                     start=end+1;
                 }
@@ -268,6 +329,7 @@ def stage(builder):
     frame=egui/"crates/egui/src/containers/frame.rs"
     frame.write_text(once(frame.read_text(),"        if shadow == Default::default() {\n            frame_shape",FRAME+"\n        if shadow == Default::default() {\n            frame_shape"))
     wgpu=egui/"crates/egui-wgpu/src"
+    (wgpu/"glass-license.txt").write_text(Path(__file__).with_name("glass-license.txt").read_text())
     (wgpu/"artcraft_glass.rs").write_text(RUST);(wgpu/"artcraft_glass.wgsl").write_text(WGSL)
     p=wgpu/"lib.rs";p.write_text(once(p.read_text(),"pub mod winit;","mod artcraft_glass;\npub mod winit;"))
     p=wgpu/"renderer.rs";s=p.read_text()

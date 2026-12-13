@@ -21,10 +21,10 @@ pub(crate) fn gc_crystal(ctx: &egui::Context, frame: egui::Frame, radius: u8) ->
     let dark = frame.fill.g() < 128;
     let rim = if dark { egui::Color32::from_rgb(177,194,183) }
               else { egui::Color32::from_rgb(210,226,217) };
-    frame.fill(frame.fill.gamma_multiply(0.055))
+    frame.fill(frame.fill.gamma_multiply(0.032))
         .stroke(egui::Stroke::new(0.5,rim))
         .corner_radius(egui::CornerRadius::same(radius))
-        .shadow(egui::epaint::Shadow {offset:[0,5],blur:18,spread:0,color:egui::Color32::from_black_alpha(39)})
+        .shadow(egui::epaint::Shadow {offset:[0,5],blur:18,spread:0,color:egui::Color32::from_black_alpha(23)})
 }
 ''')
     p=ui/"dialogs/show.rs"
@@ -42,7 +42,7 @@ pub(crate) fn gc_crystal(ctx: &egui::Context, frame: egui::Frame, radius: u8) ->
     } else { window };
 '''+hook)
     s=once(s,'    let modal = egui::Modal::new','    let frame = crate::gc_crystal(ctx, frame, 22);\n    let modal = egui::Modal::new')
-    s=once(s,'backdrop_color(egui::Color32::from_black_alpha(145))','backdrop_color(egui::Color32::from_black_alpha(78))')
+    s=once(s,'backdrop_color(egui::Color32::from_black_alpha(145))','backdrop_color(egui::Color32::from_black_alpha(50))')
     s=once(s,'let shortcut = gridcraft_android_take_dcs(ui.ctx());','''let shortcut = gridcraft_android_take_dcs(ui.ctx());
                     ui.add_space(10.0);
                     ui.style_mut().spacing.item_spacing.x = 8.0;''')

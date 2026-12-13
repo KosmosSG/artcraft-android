@@ -107,7 +107,7 @@ fn android_save_as_modal(app: &mut SheetApp, ctx: &egui::Context, mut d: Dialog)
 fn android_compact_save_as(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog, open: &mut bool) {
     let t = crate::theme::Tokens::get(ui.ctx());
     let width = ui.available_width();
-    let field = if t.dark { egui::Color32::from_rgb(42, 42, 42) } else { egui::Color32::from_rgb(255, 255, 255) };
+    let field = if t.dark { egui::Color32::from_rgba_unmultiplied(24, 30, 38, 157) } else { egui::Color32::from_white_alpha(150) };
     let border = if t.dark { egui::Color32::from_rgb(75, 75, 75) } else { egui::Color32::from_rgb(197, 197, 197) };
     let gc_green = egui::Color32::from_rgb(0, 104, 24);
     let gc_lime = egui::Color32::from_rgb(171, 232, 128);

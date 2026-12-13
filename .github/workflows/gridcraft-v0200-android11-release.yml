@@ -1,0 +1,474 @@
+name: GridCraft v0.20.0-android.11 tested production signing and release
+
+on:
+  push:
+    branches:
+      - feature/gridcraft-menu-lens-20261213
+    paths:
+      - '.github/workflows/gridcraft-v0200-android11-release.yml'
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: gridcraft-v0200-android11-production-release
+  cancel-in-progress: false
+
+jobs:
+  build-sign-publish:
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/feature/gridcraft-menu-lens-20261213'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TEST_RUN: '49073571253'
+      TEST_SHA: 2afb17f83b8b85901dad5971282ef176841731ed
+      UPSTREAM_COMMIT: 44e40fd606f821a810d902dae104b74cb99406e0
+      BUILDER_COMMIT: ac54d62d9d2d6f663295a4afd8972a7a3e79f9af
+      TAG: gridcraft-v0.20.0-android.11
+      APK_NAME: GridCraft-v0.20.0-android.11-arm64-v8a.apk
+      CERT: 09d292709d4dcce84a65e828bdd8a2ce93de62fa4dc6c584bd6269839da8090d
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_RELEASE_DEBUG: '0'
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+
+    steps:
+      - name: Verify the exact owner-approved candidate run and protect the old release
+        shell: bash
+        run: |
+          set -euo pipefail
+          run="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TEST_RUN")"
+          test "$(jq -r '.status' <<<"$run")" = completed
+          test "$(jq -r '.conclusion' <<<"$run")" = success
+          test "$(jq -r '.head_sha' <<<"$run")" = "$TEST_SHA"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo "::error::Tag $TAG already exists; refusing to overwrite a release."
+            exit 1
+          fi
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release $TAG already exists; refusing to overwrite."
+            exit 1
+          fi
+          echo "PASS: tested v0.20.0 candidate run verified; existing GridCraft releases remain untouched."
+
+      - name: Checkout exact owner-approved Android integration source
+        uses: actions/checkout@v4
+        with:
+          ref: 2afb17f83b8b85901dad5971282ef176841731ed
+          persist-credentials: false
+
+      - name: Confirm tested source and protected release
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TEST_SHA"
+          gh release view gridcraft-v0.20.0-android.10 -R "$GITHUB_REPOSITORY" >/dev/null
+          test 16782346 -gt 16782345
+
+      - name: Checkout pinned Android builder
+        uses: actions/checkout@v4
+        with:
+          repository: MostafaXS1/artcraft-android
+          ref: ac54d62d9d2d6f663295a4afd8972a7a3e79f9af
+          path: builder
+          persist-credentials: false
+
+      - name: Checkout exact upstream GridCraft v0.20.0 source
+        uses: actions/checkout@v4
+        with:
+          repository: storytold/gridcraft
+          ref: 44e40fd606f821a810d902dae104b74cb99406e0
+          path: builder/source/gridcraft
+          persist-credentials: false
+
+      - name: Checkout pinned egui for approved GPU backdrop
+        uses: actions/checkout@v4
+        with:
+          repository: storytold/egui
+          ref: b9770908e0f304896f9658d239a7b29cf8af1564
+          path: builder/source/artcraft-glass-egui
+          persist-credentials: false
+
+      - name: Verify source pins and stage all Android-only ports
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C builder rev-parse HEAD)" = ac54d62d9d2d6f663295a4afd8972a7a3e79f9af
+          test "$(git -C builder/source/gridcraft rev-parse HEAD)" = 44e40fd606f821a810d902dae104b74cb99406e0
+          python3 -m pip install --disable-pip-version-check 'Pillow==11.3.0'
+          python3 -m py_compile tools/gridcraft/install_overlay.py tools/gridcraft/port_v0200_saveas.py tools/gridcraft/port_v0150_ui.py tools/gridcraft/port_v0150_save_dcs.py tools/gridcraft/port_v0150_touch_selection.py tools/gridcraft/port_v0150_builder_saf.py tools/gridcraft/android_addons/overlay.py tools/gridcraft/android_addons/font_catalog_patch.py
+          python3 tools/gridcraft/install_overlay.py builder
+          python3 tools/gridcraft/menu_lens.py builder
+          python3 tools/gridcraft/crystal_surfaces.py builder
+          grep -F 'gcGlassLight' builder/tools/gridcraft_android/GridCraftJavaMethods.java.inc
+          grep -F 'gc.panel.mode' builder/source/gridcraft/crates/ui-egui/src/ribbon/title_bar.rs
+          grep -F 'let primary = action == 3' builder/source/gridcraft/crates/ui-egui/src/dialogs/show.rs
+          grep -F 'gc.wheel.glass' builder/tools/gridcraft_android/gridcraft_stylus_wheel.rs
+          grep -F 'let ready = kind == PopupKind::Menu' builder/source/artcraft-glass-egui/crates/egui/src/containers/popup.rs
+          bash -n builder/lib/build-common.sh
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path("builder/source/gridcraft/crates/ui-egui/src")
+          title = (root / "ribbon/title_bar.rs").read_text()
+          show = (root / "grid/show.rs").read_text()
+          dialog = (root / "dialogs/show.rs").read_text()
+          fonts = (root / "fonts.rs").read_text()
+          native = Path("builder/tools/gridcraft_android/gridcraft_tools.rs").read_text()
+          assert "GRIDCRAFT_ANDROID_USER_ICON_V2" in title
+          assert "GRIDCRAFT_ANDROID_NATIVE_MENU_V1" in title
+          assert "GRIDCRAFT_ANDROID_TRACKPAD_DRAG_NO_SCROLL_V1" in show
+          assert "GC_TWO_FINGER_ONLY_PAN_V1" in show
+          assert "gridcraft_android_take_dcs" in dialog
+          assert "let light_panel = matches!" in dialog
+          assert (root / "grid/menus.rs").read_text().count("GC_GRID_LIGHT_MENU_V6")==5
+          popup=Path("builder/source/artcraft-glass-egui/crates/egui/src/containers/popup.rs").read_text()
+          assert popup.index("if ready {") < popup.index("style.apply(ui.style_mut());") < popup.index("GC_LIGHT_MENU_V6")
+          assert 'ui.ctx().theme() == egui::Theme::Dark' in title
+          assert "pub fn reload_catalog()" in fonts
+          assert "GC_ANDROID_COMPACT_SAVE_AS_V1" in dialog
+          assert "GC_ANDROID_CADCRAFT_SAVE_AS_STYLE_V2" in dialog
+          assert "egui::Modal::new" in dialog
+          assert "egui::Color32::from_rgb(0, 104, 24)" in dialog
+          assert "egui::Color32::from_rgb(171, 232, 128)" in dialog
+          assert "GC_FORMAT_ROWS_V6" in dialog
+          assert 'gc.panel.mode' in title and 'gc-panel-style.v1' in title
+          assert 'gc-panel-style.v1' in native
+          assert 'gc_uses_glass' in dialog
+          assert "if let Some(preview)" in dialog
+          assert "android_save_filename" in dialog
+          assert "NamedDownload(String)" in (root / "state.rs").read_text()
+          assert "android_download_named" in (root / "app/quit.rs").read_text()
+          assert "GC_ANDROID_DESKTOP_KEYS_V1" in (root / "app/input.rs").read_text()
+          assert "o.zoom_with_keyboard = false" in (root / "app/input.rs").read_text()
+          assert "Key::Plus | Key::Equals if !m.alt" in (root / "ribbon/shortcuts.rs").read_text()
+          assert "command: m.command || m.ctrl" in (root / "grid/keyboard.rs").read_text()
+          assert "rem_euclid(options.len() as isize)" in dialog
+          assert "GC_ANDROID_CTRL_Q_V1" in native
+          assert "GC_ANDROID_SAVE_AS_SHORTCUT_V1" in native
+          assert "GC_ANDROID_SAVE_AS_FORMAT_V1" in (root / "app/commands.rs").read_text()
+          assert "androidNativePicker" in (root / "backstage.rs").read_text()
+          assert "GC_EDGE_FALLBACK_V4" in Path("builder/tools/gridcraft_android/GridCraftJavaMethods.java.inc").read_text()
+          assert "GRIDCRAFT_PHOTO_WHEEL_V1" in native
+          assert "fonts::bind_faces(&mut definitions, family, &fonts::faces_of(family))" in native
+          wheel = Path("builder/tools/gridcraft_android/gridcraft_stylus_wheel.rs").read_text()
+          assert "PhotoCraft Default radial layout" in wheel
+          assert 'GC_WHEEL_SETTINGS_V7' in wheel
+          assert 'window.frame(panel).title_frame(title)' in wheel
+          assert 'gridcraft_ui_egui::gc_glass_frame(light,22)' in wheel
+          assert 'gc.wheel.effective' in wheel and 'Follow panel style' in wheel
+          assert 'self.opacity_percent, self.wheel_style' in wheel
+          assert 'Stroke::new(2.15 * scale, ink)' in wheel
+          assert 'Color32::WHITE' not in wheel[wheel.index('fn deck_style_curved_arrow('):wheel.index('const DARK:')]
+          for direction in ('true','false'):
+              assert f'deck_style_curved_arrow(p, rect, {direction}, ink)' in wheel
+          assert wheel.count('self.paint(') == 2
+          print("PASS: preview and live wheel share tinted Undo/Redo strokes and settings use the light dialog frame")
+          assert 'GC_WHEEL_GLASS_V6' in wheel and 'radius,false,true' in wheel
+          assert 'draw_icon(&painter,icon_box,self.slots[i],ink)' in wheel
+          android_project = Path("builder/lib/android_project.py").read_text()
+          assert "0.20.0-android.11-crystal7-test" in android_project
+          assert "com.artcraft.gridcraft.crystal7.candidate" in android_project
+          print("PASS: 0.20.0 Android menu, fonts, D/C/S, SAF, touch/trackpad, updater and stylus-wheel sources staged")
+          PY
+
+      - name: Promote only production package version metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("builder/lib/android_project.py")
+          s = p.read_text()
+          candidate = 'and android_meta["package"] == "com.artcraft.gridcraft.crystal7.candidate" else code,'
+          production = 'and android_meta["package"] in ("com.artcraft.gridcraft.crystal7.candidate", "com.artcraft.gridcraft") else code,'
+          assert s.count(candidate) == 1, "Expected tested versionCode anchor changed"
+          assert s.count('16782352 if app == "gridcraft" and version == "0.20.0"') == 1
+          s = s.replace('16782352 if app == "gridcraft" and version == "0.20.0"', '16782346 if app == "gridcraft" and version == "0.20.0"',1)
+          s = s.replace(candidate, production, 1)
+          version = '"0.20.0-android.11-crystal7-test" if app == "gridcraft"'
+          assert s.count(version) == 1, "Expected tested versionName anchor changed"
+          s = s.replace(version, '"0.20.0-android.11" if app == "gridcraft" and version == "0.20.0" and android_meta["package"] == "com.artcraft.gridcraft" else ' + version, 1)
+          assert 'android:enableOnBackInvokedCallback="true"' in s
+          compile(s, str(p), "exec")
+          p.write_text(s)
+          print("PASS: production revision 11, versionCode 16782346; candidate mapping and Back opt-in retained")
+          PY
+
+      - name: Set up Java 21 and Rust stable for ARM64 Android
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Validate optical WGSL with Naga before Android compilation
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/artcraft-glass-validator/src"
+          cat > "$RUNNER_TEMP/artcraft-glass-validator/Cargo.toml" <<'EOF'
+          [package]
+          name = "artcraft-glass-validator"
+          version = "0.1.0"
+          edition = "2024"
+          [dependencies]
+          naga = { version = "=30.0.1", features = ["wgsl-in"] }
+          EOF
+          cat > "$RUNNER_TEMP/artcraft-glass-validator/src/main.rs" <<'EOF'
+          fn main() {
+              let path = std::env::args().nth(1).expect("shader path");
+              let source = std::fs::read_to_string(path).expect("read shader");
+              let module = naga::front::wgsl::parse_str(&source).unwrap_or_else(|err| panic!("{}", err.emit_to_string(&source)));
+              naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+                  .validate(&module).expect("WGSL semantic validation");
+              assert!(module.entry_points.iter().any(|e| e.name == "vs_main"));
+              assert!(module.entry_points.iter().any(|e| e.name == "fs_main"));
+              assert!(module.entry_points.iter().any(|e| e.name == "fs_blur_x"));
+              assert!(module.entry_points.iter().any(|e| e.name == "fs_blur_y"));
+              assert!(module.entry_points.iter().any(|e| e.name == "fs_meter"));
+              println!("PASS: ArtCraft curved lens shader parsed and validated by Naga");
+          }
+          EOF
+          cargo run --quiet --manifest-path "$RUNNER_TEMP/artcraft-glass-validator/Cargo.toml" -- "$PWD/builder/source/artcraft-glass-egui/crates/egui-wgpu/src/artcraft_glass.wgsl"
+
+      - name: Run exact candidate Java syntax and updater regression guards
+        run: python3 tools/gridcraft/test_java_syntax.py
+
+      - name: Install Android NDK 27 and verify SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          test -d "$SDK/platforms/android-35"
+          NDK="$SDK/ndk/27.2.12479018"
+          if [ ! -d "$NDK" ]; then
+            SDKMANAGER="$(find "$SDK/cmdline-tools" -type f -name sdkmanager | head -1)"
+            "$SDKMANAGER" --install 'ndk;27.2.12479018'
+          fi
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+
+      - name: Cache public Gradle dependency downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: gridcraft-gradle-${{ runner.os }}-agp873-gradle8111-v1
+
+      - name: Build production-package ARM64 APK with native symbols stripped
+        shell: bash
+        timeout-minutes: 145
+        run: |
+          set -euo pipefail
+          ICON="$GITHUB_WORKSPACE/assets/gridcraft/launcher-user-20261103.png"
+          echo "e35af23c45ee75e1e026374c7b2458ac9f616cc82ffe39465f9c0ad3f3aeb7b2  $ICON" | sha256sum -c -
+          test ! -e builder/keys/artcraft-builder.jks
+          bash builder/build.sh -gridcraft -appicon="$ICON"
+          test -s builder/output/gridcraft-0.20.0.apk
+          mkdir -p output baseline
+          cp builder/output/gridcraft-0.20.0.apk "output/$APK_NAME"
+
+      - name: Retrieve exact tested candidate for size comparison
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh run download "$TEST_RUN" -R "$GITHUB_REPOSITORY" -n GridCraft-v0200-ANDROID11-CRYSTAL-BUILD7-ARM64-TEST-ONLY -D baseline
+          mapfile -d '' old_apks < <(find baseline -type f -name '*.apk' -print0)
+          test "${#old_apks[@]}" -eq 1
+          echo "e661a0492ef6b51eadb3c74afc0b12a7f9b0bedcd8faf3e41a7c9ce42b27a2cf  ${old_apks[0]}" | sha256sum -c -
+          stat -c '%s' "${old_apks[0]}" > tested-size.txt
+
+      - name: Verify package, version, ARM64 payload and align APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          echo "BUILD_TOOLS=$BUILD_TOOLS" >> "$GITHUB_ENV"
+          "$BUILD_TOOLS/aapt" dump badging "output/$APK_NAME" > badging.txt
+          grep -F "name='com.artcraft.gridcraft'" badging.txt
+          grep -F "versionCode='16782346'" badging.txt
+          grep -F "versionName='0.20.0-android.11'" badging.txt
+          "$BUILD_TOOLS/aapt" dump xmltree "output/$APK_NAME" AndroidManifest.xml > back-manifest.txt
+          grep -F "enableOnBackInvokedCallback" back-manifest.txt
+          python3 - "output/$APK_NAME" <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert z.testzip() is None
+              names = z.namelist()
+              libs = [n for n in names if n.startswith("lib/") and n.endswith(".so")]
+              assert libs and all(n.startswith("lib/arm64-v8a/") for n in libs), libs
+              assert "classes.dex" in names
+          print("PASS: valid ARM64-only production GridCraft APK")
+          PY
+          "$BUILD_TOOLS/zipalign" -f -p 4 "output/$APK_NAME" output/aligned.apk
+          mv output/aligned.apk "output/$APK_NAME"
+
+      - name: Sign with the original GridCraft production certificate
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.GRIDCRAFT_KEYSTORE_BASE64 }}
+          STOREPASS: ${{ secrets.GRIDCRAFT_KEYSTORE_PASSWORD }}
+          KEYPASS: ${{ secrets.GRIDCRAFT_KEY_PASSWORD }}
+          KEYALIAS: ${{ secrets.GRIDCRAFT_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/gridcraft-release.p12" "$RUNNER_TEMP/gridcraft-release.pem"' EXIT
+          for var in KEYSTORE_B64 STOREPASS KEYPASS KEYALIAS; do
+            test -n "${!var:-}" || { echo "::error::Missing GridCraft production signing secret: $var"; exit 1; }
+          done
+          test "$KEYALIAS" = gridcraft
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/gridcraft-release.p12"
+          keytool -exportcert -rfc -keystore "$RUNNER_TEMP/gridcraft-release.p12" \
+            -storetype PKCS12 -storepass:env STOREPASS -alias "$KEYALIAS" \
+            > "$RUNNER_TEMP/gridcraft-release.pem"
+          actual="$(openssl x509 -in "$RUNNER_TEMP/gridcraft-release.pem" -outform DER | sha256sum | cut -d' ' -f1)"
+          test "$actual" = "$CERT" || { echo "::error::GridCraft production certificate mismatch"; exit 1; }
+          "$BUILD_TOOLS/apksigner" sign --ks "$RUNNER_TEMP/gridcraft-release.p12" --ks-type PKCS12 \
+            --ks-key-alias "$KEYALIAS" --ks-pass env:STOREPASS --key-pass env:KEYPASS \
+            --min-sdk-version 24 --v1-signing-enabled false --v2-signing-enabled true \
+            --v3-signing-enabled true --v4-signing-enabled false --out "output/signed.apk" "output/$APK_NAME"
+          mv output/signed.apk "output/$APK_NAME"
+          # Verify each scheme against its applicable Android SDK range. These
+          # verifier overrides do not modify the APK manifest or runtime SDK floor.
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs --min-sdk-version 24 --max-sdk-version 27 "output/$APK_NAME" | tee signature-v2.txt
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs --min-sdk-version 28 "output/$APK_NAME" | tee signature-v3.txt
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "output/$APK_NAME" | tee signature.txt
+          grep -F "Verified using v2 scheme (APK Signature Scheme v2): true" signature-v2.txt
+          grep -F "Verified using v3 scheme (APK Signature Scheme v3): true" signature-v3.txt
+          "$BUILD_TOOLS/zipalign" -c -p 4 "output/$APK_NAME"
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          for report in ("signature.txt", "signature-v2.txt", "signature-v3.txt"):
+              certs = {re.sub(r"[^0-9a-f]", "", x.lower()) for x in re.findall(r"certificate SHA-256 digest:\s*([0-9a-fA-F:]{64,95})", Path(report).read_text(), re.I)}
+              assert certs == {"09d292709d4dcce84a65e828bdd8a2ce93de62fa4dc6c584bd6269839da8090d"}, (report, certs)
+          print("PASS: original GridCraft production signing certificate")
+          PY
+          "$BUILD_TOOLS/aapt" dump badging "output/$APK_NAME" | grep -F "name='com.artcraft.gridcraft'"
+          "$BUILD_TOOLS/aapt" dump badging "output/$APK_NAME" | grep -F "versionName='0.20.0-android.11'"
+          "$BUILD_TOOLS/aapt" dump badging "output/$APK_NAME" | grep -F "versionCode='16782346'"
+          python3 - "output/$APK_NAME" <<'PY'
+          import hashlib, sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert z.testzip() is None
+              libs = [n for n in z.namelist() if n.startswith("lib/") and n.endswith(".so")]
+              assert libs and all(n.startswith("lib/arm64-v8a/") for n in libs)
+              so=z.read('lib/arm64-v8a/libgridcraft_android.so')
+              for marker in (b'gc.panel.mode',b'gc.wheel.effective',b'gc.wheel.glass',b'Follow panel style',b'gcGlassLight',b'fs_meter',open('tools/gridcraft/glass-license.txt','rb').read()):
+                  assert marker in so, marker[:20]
+          print("PASS: signed APK integrity and ARM64-only native payload")
+          PY
+          "$BUILD_TOOLS/aapt" dump xmltree "output/$APK_NAME" AndroidManifest.xml > back-manifest.txt
+          grep -F "enableOnBackInvokedCallback" back-manifest.txt
+          cp back-manifest.txt output/android-manifest-verification.txt
+          (cd output && sha256sum "$APK_NAME" > SHA256SUMS.txt)
+          { echo "=== Manifest SDK verification ==="; cat signature.txt; echo "=== APK v2 verification (SDK 24-27) ==="; cat signature-v2.txt; echo "=== APK v3 verification (SDK 28+) ==="; cat signature-v3.txt; } > output/signing-verification.txt
+          python3 - "$APK_NAME" <<'PY'
+          from pathlib import Path
+          import sys, zipfile
+          p = Path("output") / sys.argv[1]
+          old = 64239926
+          tested = int(Path("tested-size.txt").read_text().strip())
+          new = p.stat().st_size
+          with zipfile.ZipFile(p) as z:
+              entries = sorted(z.infolist(), key=lambda e: e.compress_size, reverse=True)
+              assert not any(e.filename.endswith((".jks", ".keystore", ".p12")) for e in entries)
+              report = [f"Previous stable APK: {old} bytes", f"Tested candidate APK: {tested} bytes", f"Signed production APK: {new} bytes", f"Delta vs previous stable: {new-old:+d} bytes ({(new-old)*100/old:+.2f}%)", "Largest compressed entries:"]
+              report += [f"{e.compress_size:12d} {e.filename}" for e in entries[:30]]
+          Path("output/APK-SIZE-REPORT.txt").write_text("\n".join(report) + "\n")
+          print("\n".join(report))
+          # APK size is a best-effort review, not a publication gate; retain all features.
+          if new > max(old, tested) * 1.01:
+              print("::warning::APK size grew; recorded for review without blocking owner-approved release")
+          PY
+          printf "%s\n" "APK size: best effort; see APK-SIZE-REPORT.txt" "Code review: targeted source review, not exhaustive" "Owner approved Build 7 for publication. No independent device benchmark claimed" "Other assessments: see workflow results; unverified rules are not certified" > output/GOLDEN-RULES-REVIEW.txt
+          cp output/APK-SIZE-REPORT.txt size-report.txt
+          cat size-report.txt >> "$GITHUB_STEP_SUMMARY"
+          cp tools/gridcraft/glass-license.txt output/glass-license.txt
+          cat > output/RELEASE-NOTES.md <<'NOTES'
+          GridCraft v0.20.0-android.11 — Stable ARM64
+
+          - Choose Standard, Liquid Glass – Regular or Liquid Glass – Clear in Gc → Appearance. Standard is the default.
+          - Set a separate wheel style in Gc → Stylus Wheel → Customize Wheel. The wheel follows the panel style by default.
+          - Use light glass menus and Save As in a dark workspace. The live filename preview follows the selected format.
+          - Includes improved Undo and Redo contrast, a glass wheel settings window, tilt lighting on supported devices and clearer selection indicators.
+          - Glass rendering adapts QWEA0/Liquid-Glass-Android. See glass-license.txt for credits and licence.
+          - Requires ARM64. Existing production installs retain their package and signing identity. The isolated test app remains separate.
+
+          Approved Build 7 run 49073571253
+          Package: com.artcraft.gridcraft
+          Version: 0.20.0-android.11
+          Version code: 16782346
+          Approved source: 2afb17f83b8b85901dad5971282ef176841731ed
+          Upstream: storytold/gridcraft@44e40fd606f821a810d902dae104b74cb99406e0
+          Builder: MostafaXS1/artcraft-android@ac54d62d9d2d6f663295a4afd8972a7a3e79f9af
+          Rollback baseline: gridcraft-v0.20.0-android.10
+          NOTES
+
+      - name: Preserve the verified signed production APK for recovery without rebuilding
+        uses: actions/upload-artifact@v4
+        with:
+          name: GridCraft-v0200-android11-permanently-signed
+          path: output/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Publish the new version as a separate release (never replace the rollback baseline)
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" "output/$APK_NAME" output/SHA256SUMS.txt \
+            output/glass-license.txt output/APK-SIZE-REPORT.txt output/signing-verification.txt output/android-manifest-verification.txt output/GOLDEN-RULES-REVIEW.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "GridCraft v0.20.0-android.11 — Stable ARM64" \
+            --notes-file output/RELEASE-NOTES.md --latest=false
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets,url | jq -e --arg apk "$APK_NAME" '.isDraft == false and .isPrerelease == false and any(.assets[]; .name == $apk)'
+
+      - name: Verify anonymous download and checksum of stable APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/public-check"
+          cp output/SHA256SUMS.txt "$RUNNER_TEMP/public-check/"
+          cd "$RUNNER_TEMP/public-check"
+          curl --retry 5 --retry-all-errors --retry-delay 5 -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$APK_NAME" -o "$APK_NAME"
+          sha256sum -c SHA256SUMS.txt
+          cmp "$APK_NAME" "$GITHUB_WORKSPACE/output/$APK_NAME"
+
+      - name: Report release details
+        if: success()
+        shell: bash
+        run: |
+          {
+            echo "### GridCraft v0.20.0-android.11 published"
+            echo "- Release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
+            echo "- APK: $APK_NAME"
+            echo "- Original production certificate verified."
+            echo "- Protected rollback release gridcraft-v0.20.0-android.10 unchanged."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload build diagnostics if publication is blocked
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GridCraft-v0200-android11-production-build-diagnostics
+          path: |
+            builder/logs/
+            output/
+            size-report.txt
+            badging.txt
+            back-manifest.txt
+            signature.txt
+            signature-v2.txt
+            signature-v3.txt
+          if-no-files-found: ignore
+
+      - name: Remove builder and temporary signing material
+        if: always()
+        shell: bash
+        run: |
+          rm -rf builder/keys builder/output "$RUNNER_TEMP/gridcraft-release.p12" "$RUNNER_TEMP/gridcraft-release.pem"

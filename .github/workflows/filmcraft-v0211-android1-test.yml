@@ -27,19 +27,19 @@ jobs:
       with:
         path: suite
         persist-credentials: false
-    - name: Record Android.6 baseline and scoped changes
+    - name: Record Android.9 baseline and scoped changes
       id: android_scope
       shell: bash
       run: |
         set -euo pipefail
-        git -C suite fetch --no-tags --depth=1 origin 732fdaa4b33a4b6feb46be6d39807c0acf57f8b4
+        git -C suite fetch --no-tags --depth=1 origin 7ef56062cb5c1e0978bc19c26abf48d5da0da8a1
         mkdir -p golden-input
-        git -C suite diff --check 732fdaa4b33a4b6feb46be6d39807c0acf57f8b4 HEAD
-        git -C suite diff --name-only 732fdaa4b33a4b6feb46be6d39807c0acf57f8b4 HEAD > golden-input/changed-paths.txt
+        git -C suite diff --check 7ef56062cb5c1e0978bc19c26abf48d5da0da8a1 HEAD
+        git -C suite diff --name-only 7ef56062cb5c1e0978bc19c26abf48d5da0da8a1 HEAD > golden-input/changed-paths.txt
         if grep -Ev '^(tools/filmcraft/|docs/FILMCRAFT_UPSTREAM_V0211_PORT\.md$|\.github/workflows/filmcraft-v0211-android1-test\.yml$)' golden-input/changed-paths.txt; then
           echo 'Unexpected non-FilmCraft changes'; exit 1
         fi
-        git -C suite diff --stat 732fdaa4b33a4b6feb46be6d39807c0acf57f8b4 HEAD | tee golden-input/android-diff.txt
+        git -C suite diff --stat 7ef56062cb5c1e0978bc19c26abf48d5da0da8a1 HEAD | tee golden-input/android-diff.txt
     - name: Verify isolated v0.21.1 version staging and baseline preservation
       id: legacy
       continue-on-error: true

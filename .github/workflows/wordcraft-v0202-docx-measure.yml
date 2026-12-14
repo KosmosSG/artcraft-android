@@ -1,0 +1,110 @@
+name: WordCraft paired DOCX workload
+on:
+  workflow_dispatch:
+  push:
+    branches: [integration/wordcraft-v0201-clean-port-20261207]
+    paths: ['.github/workflows/wordcraft-v0202-docx-measure.yml', 'patches/wordcraft/measure_docx.rs', 'patches/wordcraft/v0.20.2-zip9-validate.patch']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_OPT_LEVEL: '2'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: storytold/wordcraft
+          ref: 5d658dc033f3139926839bffd6ae0eef558c210c
+          path: baseline
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: storytold/wordcraft
+          ref: 683cf4f8c89b7cad951f6189aa57696f8acd20a4
+          path: candidate
+          persist-credentials: false
+      - name: Prepare identical input and benchmark programs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          rustup toolchain install 1.95.0 --profile minimal
+          for root in baseline candidate; do
+            mkdir -p "$root/crates/docx/examples"
+            cp patches/wordcraft/measure_docx.rs "$root/crates/docx/examples/artcraft_docx_measure.rs"
+            git -C "$root" rev-parse HEAD > "evidence/$root-source.txt"
+          done
+          git -C candidate apply "$GITHUB_WORKSPACE/patches/wordcraft/v0.20.2-zip9-validate.patch"
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZIP_DEFLATED, ZipFile
+          path = Path("candidate/Cargo.toml")
+          old = 'zip = { version = "3", default-features = false, features = ["deflate"] }'
+          new = 'zip = { version = "=9.1.0", default-features = false, features = ["deflate-flate2"] }'
+          text = path.read_text()
+          assert text.count(old) == 1
+          path.write_text(text.replace(old, new))
+          with ZipFile("evidence/workload.docx", "w", ZIP_DEFLATED) as z:
+              z.writestr("[Content_Types].xml", '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+              z.writestr("_rels/.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+              body = "".join(f"<w:p><w:r><w:t>Section {i}. WordCraft document round trip.</w:t></w:r></w:p>" for i in range(2000))
+              z.writestr("word/document.xml", '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' + body + '</w:body></w:document>')
+          PY
+          cd candidate
+          cargo +1.95.0 update -p zip@3.0.0 --precise 9.1.0
+          cargo +1.95.0 update -p serde_json --precise 1.0.157
+          cargo +1.95.0 update -p url --precise 2.5.9
+      - name: Compile and run interleaved on the same runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          for root in baseline candidate; do
+            (cd "$root" && cargo +1.95.0 build --locked -p wordcraft-docx --example artcraft_docx_measure --target-dir "$GITHUB_WORKSPACE/target")
+            cp target/debug/examples/artcraft_docx_measure "$RUNNER_TEMP/$root-measure"
+          done
+          for root in baseline candidate candidate baseline baseline candidate; do
+            "$RUNNER_TEMP/$root-measure" evidence/workload.docx "evidence/$root-output.docx" >> "evidence/$root.csv"
+          done
+          python3 - <<'PY'
+          import csv, json, statistics
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+          from zipfile import ZipFile
+          evidence = Path("evidence")
+          def words(name):
+              with ZipFile(evidence / name) as z:
+                  root = ET.fromstring(z.read("word/document.xml"))
+                  return [e.text for e in root.iter("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t")]
+          expected = words("workload.docx")
+          assert len(expected) == 2000
+          summary = {}
+          for name in ("baseline", "candidate"):
+              assert words(name + "-output.docx") == expected
+              with (evidence / (name + ".csv")).open() as f:
+                  warm = [list(map(int, row)) for row in csv.reader(f) if row[0] != "0"]
+              assert len(warm) == 15
+              summary[name] = dict(zip(("open_us","save_us","post_close_rss_kib","peak_rss_kib"),
+                                       [statistics.median(values) for values in list(zip(*warm))[1:]]))
+          # Predeclared investigation threshold for a repeatable host proxy.
+          regressions = [k for k, value in summary["candidate"].items() if value > 1.20 * summary["baseline"][k]]
+          out = dict(results=summary, investigation_threshold_percent=20, findings=regressions,
+                     scope="Linux DOCX codec proxy; no Android renderer, startup, power or GPU measurements")
+          (evidence / "comparison.json").write_text(json.dumps(out, indent=2))
+          print(json.dumps(out, indent=2))
+          if regressions:
+              raise SystemExit("Investigate workload regressions: " + ", ".join(regressions))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: wordcraft-paired-docx-measurements
+          path: evidence/
+          retention-days: 14

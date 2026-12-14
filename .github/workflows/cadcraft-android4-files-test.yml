@@ -176,7 +176,7 @@ jobs:
       - name: Load reviewed ArtCraft glass sources
         uses: actions/checkout@v4
         with:
-          ref: 7fdaa8afda13a88d54e9a5ce291845ea5467d974
+          ref: abae3bcc46fda6000d1d7d56aaa2492c6e8a010d
           path: glass-source
           sparse-checkout: tools/artcraft_glass
           persist-credentials: false

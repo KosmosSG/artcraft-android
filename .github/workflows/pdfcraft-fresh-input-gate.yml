@@ -95,7 +95,7 @@ jobs:
         working-directory: upstream
         run: xvfb-run -a cargo test --locked -p pdfcraft-ui-egui --test it file_open_returns_at_once_and_opens_the_pick_when_preparation_finishes -- --test-threads=1
   candidate:
-    needs: upstream-input
+    # UI tests and disposable APK assembly run concurrently. Both must pass.
     if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/pdfcraft-glass-20261214'
     runs-on: ubuntu-24.04
     timeout-minutes: 150
@@ -270,7 +270,7 @@ jobs:
       - name: Load reviewed ArtCraft glass sources
         uses: actions/checkout@v4
         with:
-          ref: 7fdaa8afda13a88d54e9a5ce291845ea5467d974
+          ref: e43787ea706a6438dad53ffabd31d084534ad465
           path: glass-source
           sparse-checkout: tools/artcraft_glass
           persist-credentials: false

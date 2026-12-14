@@ -226,7 +226,7 @@ jobs:
       - name: Load reviewed ArtCraft glass sources
         uses: actions/checkout@v4
         with:
-          ref: ded7295e8818d8f4d967d2e489185ecbbbb3aa93
+          ref: 7fdaa8afda13a88d54e9a5ce291845ea5467d974
           path: glass-source
           sparse-checkout: tools/artcraft_glass
           persist-credentials: false
@@ -236,10 +236,6 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP/designcraft-builder"
           python3 "$GITHUB_WORKSPACE/glass-source/tools/artcraft_glass/install.py" . designcraft
-          mkdir -p "$RUNNER_TEMP/design-glass-cargo"
-          mkdir -p "$RUNNER_TEMP/design-glass-cargo/registry"
-          export CARGO_HOME="$RUNNER_TEMP/design-glass-cargo"
-          echo "CARGO_HOME=$CARGO_HOME" >> "$GITHUB_ENV"
           bash build-debug.sh -designcraft -designcraft-v017 \
             -packagename=com.artcraft.designcraft.test \
             -appname='DesignCraft'

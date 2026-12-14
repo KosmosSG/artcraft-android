@@ -69,7 +69,7 @@ def wheel(s,app):
         j=s.index('pub fn paint(' if word else 'fn draw(',i)
         s=s[:i]+s[i:j].replace(') {',', ink:Color32) {',1).replace('Color32::WHITE','ink')+s[j:]
     elif app=='cadcraft':
-        s=wrap(s,'// Identical compact 12-layer','for k in 0..8','painter,center,radius')
+        s=wrap(s,'// Identical compact 12-layer','let sector =','painter,center,radius')
         s=once(s,'mix(normal, BRAND, 0.76) } else { normal }','mix(normal, BRAND, 0.76) } else if glass {'+white+'} else { normal }')
         s=once(s,'tinted(Color32::from_rgb(208, 204, 207), opacity)','tinted(if glass && !active {'+ink+'} else {Color32::from_rgb(208,204,207)},opacity)')
     elif app in ('pdfcraft','photocraft','vectorcraft'):

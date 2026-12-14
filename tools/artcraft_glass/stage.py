@@ -109,7 +109,7 @@ def stage(root,app):
         assert git('rev-parse','HEAD')==pin
         # Keep app-specific Android JNI, IME and pointer edits in the local workspace.
         vendor=root/'vendor/egui-winit'
-        if 'vendor/egui-winit' in s and (vendor/'src').exists() and app not in ('effectcraft','photocraft'):
+        if 'vendor/egui-winit' in s and (vendor/'src').exists() and app not in ('effectcraft','photocraft','pdfcraft'):
             dest=egui/'crates/egui-winit'
             shutil.rmtree(dest/'src')
             shutil.copytree(vendor/'src',dest/'src')

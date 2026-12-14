@@ -147,7 +147,7 @@ def stage(root,app):
             for field in fields:
                 tail=once(tail,'old_state.'+field,'saved_'+field)
             w.write_text(code[:at]+''.join('let saved_'+k+'=old_state.'+k+';\n        ' for k in fields)+'drop(old_state);\n        '+tail)
-            s=once(s,'path = "vendor/egui-wgpu"','path = "../artcraft-glass-egui/crates/egui-wgpu"')
+            s=s.replace('path = "vendor/egui-wgpu"','path = "../artcraft-glass-egui/crates/egui-wgpu"')
         names=set()
         if '../artcraft-glass-egui/crates/egui-wgpu' in s:names.add('egui-wgpu')
         def local(match):

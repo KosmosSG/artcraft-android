@@ -226,7 +226,7 @@ jobs:
       - name: Load reviewed ArtCraft glass sources
         uses: actions/checkout@v4
         with:
-          ref: 7fdaa8afda13a88d54e9a5ce291845ea5467d974
+          ref: 6c14a78f23ba377eb5bb6343c315799a01e2c46c
           path: glass-source
           sparse-checkout: tools/artcraft_glass
           persist-credentials: false
@@ -271,7 +271,12 @@ jobs:
           grep -Fq 'application/x-designcraft' source/designcraft/apps/designcraft-android/java/com/artcraft/designcraft/test/DesignCraftActivity.java
           grep -Fq 'dcSaveAs' source/designcraft/crates/ui-egui/src/dialogs.rs
           grep -Fq 'dc_save_replies' source/designcraft/apps/designcraft-android/src/lib.rs
-          cmp tools/designcraft/dc_stylus_wheel.rs source/designcraft/apps/designcraft-android/src/v016_android/dc_stylus_wheel.rs
+          PYTHONPATH="$GITHUB_WORKSPACE/glass-source/tools/artcraft_glass" python3 - <<'PY' > "$RUNNER_TEMP/expected-wheel.rs"
+          from pathlib import Path
+          import stage
+          print(stage.wheel(Path('tools/designcraft/dc_stylus_wheel.rs').read_text(),'designcraft'),end='')
+          PY
+          cmp "$RUNNER_TEMP/expected-wheel.rs" source/designcraft/apps/designcraft-android/src/v016_android/dc_stylus_wheel.rs
           grep -Fq 'dc-wheel-hover-block' source/designcraft/crates/ui-egui/src/canvas/input.rs
           grep -Fq 'ImportRequest { purpose: "android-font".into(), target: None, wanted: Vec::new() }' source/designcraft/apps/designcraft-android/src/v016_android.rs
           grep -Fq 'dc_stylus_wheel::ui' source/designcraft/apps/designcraft-android/src/v016_android.rs

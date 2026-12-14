@@ -1,4 +1,4 @@
-name: VectorCraft v0.25.3-android.1 Upstream Integration ARM64 TEST ONLY
+name: vectorcraft Liquid Glass ARM64 isolated test
 
 # Reconstruct the immutable Android.16 production source, then port it to pinned v0.25.3.
 # Separate app ID, mandatory compiled gates, disposable signing only.
@@ -6,9 +6,9 @@ name: VectorCraft v0.25.3-android.1 Upstream Integration ARM64 TEST ONLY
 on:
   push:
     branches:
-      - integration/vectorcraft-v0252-android1-20261206
+      - integration/vectorcraft-glass-20261214
     paths:
-      - .github/vectorcraft-v0252-android1.trigger
+      - .github/workflows/vectorcraft-v0252-android1-test-apk.yml
   workflow_dispatch:
 
 permissions:
@@ -21,7 +21,7 @@ concurrency:
 jobs:
   behaviour-gates:
     name: Protected compiled behavioural gates
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/vectorcraft-v0252-android1-20261206'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/vectorcraft-glass-20261214'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
@@ -359,7 +359,7 @@ jobs:
 
   android-preflight:
     name: Android ARM64 source preflight
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/vectorcraft-v0252-android1-20261206'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/vectorcraft-glass-20261214'
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     env:
@@ -658,6 +658,30 @@ jobs:
           key: vc-cargo-downloads-linux-v0253-c390b24-22334cf-v1
           restore-keys: |
             vc-cargo-downloads-linux-v0252-b8e28a9-052344f-v1
+      - name: Prefer Google mirror for Maven Central during test packaging
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          echo 'org.gradle.workers.max=2' >> "$HOME/.gradle/gradle.properties"
+          cat > "$HOME/.gradle/init.d/central.gradle" <<'EOF'
+          def addMirror = { repos ->
+              repos.google()
+              repos.maven { url = uri('https://maven-central.storage-download.googleapis.com/maven2/') }
+          }
+          beforeSettings { s ->
+              addMirror(s.pluginManagement.repositories)
+              s.pluginManagement.repositories.gradlePluginPortal()
+              addMirror(s.dependencyResolutionManagement.repositories)
+              s.dependencyResolutionManagement.repositories.mavenCentral()
+          }
+          beforeProject { p -> addMirror(p.buildscript.repositories) }
+          EOF
+      - name: Load reviewed ArtCraft glass sources
+        uses: actions/checkout@v4
+        with:
+          ref: 3f2e4be88a8826f0c5725208c7cfebc1d985c1d0
+          path: glass-source
+          sparse-checkout: tools/artcraft_glass
+          persist-credentials: false
       - name: Check final staged Android ARM64 Rust source only
         shell: bash
         timeout-minutes: 105
@@ -701,6 +725,7 @@ jobs:
           # Finish inside the Actions deadline so a timeout still leaves
           # time for diagnostic upload and disposable-key cleanup.
           set +e
+          python3 "$GITHUB_WORKSPACE/glass-source/tools/artcraft_glass/install.py" builder vectorcraft
           timeout --signal=TERM --kill-after=30s 90m bash builder/build.sh -vectorcraft --noupdate "-appicon=$RUNNER_TEMP/vectorcraft-test-icon.png" 2>&1 | tee candidate-build-diagnostics/build.log
           build_status=${PIPESTATUS[0]}
           set -e
@@ -757,7 +782,7 @@ jobs:
   disposable-test-apk:
     name: Optimized ARM64 test APK
     needs: [behaviour-gates, android-preflight]
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/vectorcraft-v0252-android1-20261206'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/vectorcraft-glass-20261214'
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     env:

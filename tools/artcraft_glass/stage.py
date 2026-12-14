@@ -136,7 +136,21 @@ def stage(root,app):
             s=s.replace('path = "vendor/egui-winit"','path = "../artcraft-glass-egui/crates/egui-winit"')
         renderer.stage(egui)
         windows(egui)
+        # Match the builder's Vulkan recovery: release the native surface
+        # before recreating it after SAF or a background/resume transition.
+        if 'vendor/egui-wgpu' in s:
+            w=egui/'crates/egui-wgpu/src/winit.rs'
+            code=w.read_text()
+            start=code.index('let Some(old_state) = self.surfaces.remove(&viewport_id)')
+            at=code.index('let surface = self.instance.create_surface(',start)
+            tail=code[at:]
+            fields=['window_width','window_height','resizing']
+            for field in fields:
+                tail=once(tail,'old_state.'+field,'saved_'+field)
+            w.write_text(code[:at]+''.join('let saved_'+k+'=old_state.'+k+';\n        ' for k in fields)+'drop(old_state);\n        '+tail)
+            s=once(s,'path = "vendor/egui-wgpu"','path = "../artcraft-glass-egui/crates/egui-wgpu"')
         names=set()
+        if '../artcraft-glass-egui/crates/egui-wgpu' in s:names.add('egui-wgpu')
         def local(match):
             k=match[1]
             assert (egui/'crates'/k/'Cargo.toml').is_file(),k

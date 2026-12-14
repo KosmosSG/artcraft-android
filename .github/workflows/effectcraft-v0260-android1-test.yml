@@ -1,4 +1,4 @@
-name: EffectCraft v0.26.0-android.7 isolated ARM64 integration test
+name: effectcraft Liquid Glass ARM64 isolated test
 # CI is restricted to this integration branch; never signs or publishes a production release.
 # Fresh official upstream candidate based on the published Android.6 baseline.
 
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - feature/effectcraft-v0260-android7-save-as-saf-20261208
+      - integration/effectcraft-glass-20261214
     paths:
       - .github/workflows/effectcraft-v0260-android1-test.yml
       - tools/effectcraft/upstream-lock.json
@@ -44,7 +44,7 @@ concurrency:
 
 jobs:
   arm64-test:
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/feature/effectcraft-v0260-android7-save-as-saf-20261208' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/effectcraft-glass-20261214' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
@@ -263,6 +263,30 @@ jobs:
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=$SDK/ndk/27.2.12479018" >> "$GITHUB_ENV"
 
+      - name: Prefer Google mirror for Maven Central during test packaging
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          echo 'org.gradle.workers.max=2' >> "$HOME/.gradle/gradle.properties"
+          cat > "$HOME/.gradle/init.d/central.gradle" <<'EOF'
+          def addMirror = { repos ->
+              repos.google()
+              repos.maven { url = uri('https://maven-central.storage-download.googleapis.com/maven2/') }
+          }
+          beforeSettings { s ->
+              addMirror(s.pluginManagement.repositories)
+              s.pluginManagement.repositories.gradlePluginPortal()
+              addMirror(s.dependencyResolutionManagement.repositories)
+              s.dependencyResolutionManagement.repositories.mavenCentral()
+          }
+          beforeProject { p -> addMirror(p.buildscript.repositories) }
+          EOF
+      - name: Load reviewed ArtCraft glass sources
+        uses: actions/checkout@v4
+        with:
+          ref: 2a6137b51dfe0ee65d83ce188e90ba6618b71f8a
+          path: glass-source
+          sparse-checkout: tools/artcraft_glass
+          persist-credentials: false
       - name: Build disposable-key ARM64 test APK in a separate package
         shell: bash
         run: |
@@ -274,6 +298,7 @@ jobs:
           python3 tools/approved-branding/approved_branding.py check
           cp tools/effectcraft/icon/ec-approved-512.png source/effectcraft/ec-approved-512.png
           python3 tools/approved-branding/approved_branding.py install . effectcraft
+          python3 "$GITHUB_WORKSPACE/glass-source/tools/artcraft_glass/install.py" . effectcraft
           bash build.sh -effectcraft \
             -packagename=com.artcraft.effectcraft.candidate_v0260a7 \
             -appname=EffectCraft -appicon=source/effectcraft/ec-approved-512.png

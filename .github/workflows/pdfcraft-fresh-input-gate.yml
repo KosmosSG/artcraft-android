@@ -1,7 +1,7 @@
-name: PDFCraft Android.4 CAD-style Save As candidate
+name: pdfcraft Liquid Glass ARM64 isolated test
 on:
   push:
-    branches: [fix/pdfcraft-v0232-android4-save-as-style]
+    branches: [integration/pdfcraft-glass-20261214]
     paths:
       - '.github/workflows/pdfcraft-fresh-input-gate.yml'
       - 'tools/pdfcraft/fresh_home_input_tests.rs'
@@ -20,7 +20,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   upstream-input:
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/fix/pdfcraft-v0232-android4-save-as-style'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/pdfcraft-glass-20261214'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -96,7 +96,7 @@ jobs:
         run: xvfb-run -a cargo test --locked -p pdfcraft-ui-egui --test it file_open_returns_at_once_and_opens_the_pick_when_preparation_finishes -- --test-threads=1
   candidate:
     needs: upstream-input
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/fix/pdfcraft-v0232-android4-save-as-style'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/pdfcraft-glass-20261214'
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     env:
@@ -250,6 +250,30 @@ jobs:
       - name: Install pinned packager with Activity Back opt-in support
         run: python3 tools/pdfcraft/install_back_packager.py
 
+      - name: Prefer Google mirror for Maven Central during test packaging
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          echo 'org.gradle.workers.max=2' >> "$HOME/.gradle/gradle.properties"
+          cat > "$HOME/.gradle/init.d/central.gradle" <<'EOF'
+          def addMirror = { repos ->
+              repos.google()
+              repos.maven { url = uri('https://maven-central.storage-download.googleapis.com/maven2/') }
+          }
+          beforeSettings { s ->
+              addMirror(s.pluginManagement.repositories)
+              s.pluginManagement.repositories.gradlePluginPortal()
+              addMirror(s.dependencyResolutionManagement.repositories)
+              s.dependencyResolutionManagement.repositories.mavenCentral()
+          }
+          beforeProject { p -> addMirror(p.buildscript.repositories) }
+          EOF
+      - name: Load reviewed ArtCraft glass sources
+        uses: actions/checkout@v4
+        with:
+          ref: 3f2e4be88a8826f0c5725208c7cfebc1d985c1d0
+          path: glass-source
+          sparse-checkout: tools/artcraft_glass
+          persist-credentials: false
       - name: Build a side-by-side ARM64 APK with a fresh disposable key
         shell: bash
         run: |
@@ -258,6 +282,7 @@ jobs:
           test ! -e keys/.keystore-password
           test "$PDFCRAFT_ANDROID_TEST_PACKAGE" != "com.artcraft.pdfcraft"
           test "$PDFCRAFT_ANDROID_TEST_PACKAGE" = "com.artcraft.pdfcraft.v0232a4test"
+          python3 "$GITHUB_WORKSPACE/glass-source/tools/artcraft_glass/install.py" . pdfcraft
           PDFCRAFT_CANDIDATE_VERSION_CODE="$EXPECTED_EPHEMERAL_VERSION_CODE" CARGO_PROFILE_RELEASE_STRIP=symbols CARGO_PROFILE_RELEASE_OPT_LEVEL=s bash build.sh -pdfcraft -appname=PDFCraft "-packagename=$PDFCRAFT_ANDROID_TEST_PACKAGE" -appicon=tools/approved-branding/assets/PDFCraft.png
           test -f output/pdfcraft-0.23.2.apk
 

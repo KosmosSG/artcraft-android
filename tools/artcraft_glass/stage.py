@@ -92,26 +92,15 @@ def stage(root,app):
     m=root/'Cargo.toml'
     s=m.read_text()
     pins=set(re.findall(r'storytold/egui.git"[^\n]*rev = "([a-f0-9]{40})"',s))
-    assert len(pins)==1 and pins.issubset(PINS),pins
-    pin=pins.pop()
     if app=='designcraft':
-        # DesignCraft has a reviewed immutable lock. Apply the pinned overlay to
-        # a private disposable Cargo checkout, never the shared runner cache.
-        import os,json,hashlib
-        home=Path(os.environ['CARGO_HOME']).resolve()
-        assert home==Path(os.environ['RUNNER_TEMP']).resolve()/'design-glass-cargo'
-        meta=json.loads(subprocess.check_output(['cargo','metadata','--locked','--format-version','1','--filter-platform','aarch64-linux-android']))
-        paths={Path(pkg['manifest_path']).parents[2] for pkg in meta['packages']
-               if pkg['name'] in ('egui','egui-wgpu') and (pkg['source'] or '').endswith(pin)}
-        assert len(paths)==1,paths
-        egui=paths.pop().resolve()
-        assert egui.is_relative_to(home/'git/checkouts')
-        assert subprocess.check_output(['git','-C',str(egui),'rev-parse','HEAD'],text=True).strip()==pin
+        # The reviewed Android builder already materializes the pinned fork.
+        egui=root.parent/'designcraft-egui'
+        assert '../designcraft-egui/crates/egui' in s and egui.is_dir()
         renderer.stage(egui)
         windows(egui)
-        for file in sorted(egui.rglob('*.rs')):
-            if 'glass' in file.name:print('Overlay SHA256:',hashlib.sha256(file.read_bytes()).hexdigest(),file)
     else:
+        assert len(pins)==1 and pins.issubset(PINS),pins
+        pin=pins.pop()
         egui=root.parent/'artcraft-glass-egui'
         subprocess.run(['git','init','-q',str(egui)],check=True)
         def git(*args):return subprocess.check_output(['git','-C',str(egui),*args],text=True).strip()

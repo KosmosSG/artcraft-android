@@ -16,7 +16,7 @@ permissions:
 
 concurrency:
   group: vectorcraft-v0252-android1-upstream-test
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   behaviour-gates:
@@ -678,7 +678,7 @@ jobs:
       - name: Load reviewed ArtCraft glass sources
         uses: actions/checkout@v4
         with:
-          ref: abae3bcc46fda6000d1d7d56aaa2492c6e8a010d
+          ref: e43787ea706a6438dad53ffabd31d084534ad465
           path: glass-source
           sparse-checkout: tools/artcraft_glass
           persist-credentials: false
@@ -781,7 +781,7 @@ jobs:
 
   disposable-test-apk:
     name: Optimized ARM64 test APK
-    needs: [behaviour-gates, android-preflight]
+    # Run independent checks and candidate packaging concurrently. All jobs must pass.
     if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/vectorcraft-glass-20261214'
     runs-on: ubuntu-24.04
     timeout-minutes: 300
@@ -1129,6 +1129,30 @@ jobs:
           name: VectorCraft-runner-resource-baseline
           path: candidate-build-diagnostics/runner-limits.txt
           retention-days: 7
+      - name: Prefer Google mirror for Maven Central during test packaging
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          echo 'org.gradle.workers.max=2' >> "$HOME/.gradle/gradle.properties"
+          cat > "$HOME/.gradle/init.d/central.gradle" <<'EOF'
+          def addMirror = { repos ->
+              repos.google()
+              repos.maven { url = uri('https://maven-central.storage-download.googleapis.com/maven2/') }
+          }
+          beforeSettings { s ->
+              addMirror(s.pluginManagement.repositories)
+              s.pluginManagement.repositories.gradlePluginPortal()
+              addMirror(s.dependencyResolutionManagement.repositories)
+              s.dependencyResolutionManagement.repositories.mavenCentral()
+          }
+          beforeProject { p -> addMirror(p.buildscript.repositories) }
+          EOF
+      - name: Load reviewed ArtCraft glass sources
+        uses: actions/checkout@v4
+        with:
+          ref: e43787ea706a6438dad53ffabd31d084534ad465
+          path: glass-source
+          sparse-checkout: tools/artcraft_glass
+          persist-credentials: false
       - name: Compile optimized ARM64 VectorCraft Android test APK (disposable builder key)
         shell: bash
         timeout-minutes: 260
@@ -1179,6 +1203,7 @@ jobs:
           trap 'kill "$monitor_pid" 2>/dev/null || true; wait "$monitor_pid" 2>/dev/null || true' EXIT
           # Finish inside the Actions deadline, with time to upload diagnostics.
           set +e
+          python3 "$GITHUB_WORKSPACE/glass-source/tools/artcraft_glass/install.py" builder vectorcraft
           timeout --signal=TERM --kill-after=30s 240m /usr/bin/time -v -o candidate-build-diagnostics/build-time.txt bash builder/build.sh -vectorcraft --noupdate "-appicon=$RUNNER_TEMP/vectorcraft-test-icon.png" 2>&1 | tee candidate-build-diagnostics/build.log
           build_status=${PIPESTATUS[0]}
           set -e

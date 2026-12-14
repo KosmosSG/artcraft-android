@@ -1,8 +1,8 @@
-name: CADCraft v0.21.0 Android.7 DWG worker and Save As isolated ARM64 test
+name: cadcraft Liquid Glass ARM64 isolated test
 on:
   push:
     branches:
-      - feature/cadcraft-v0210-android4-files-escape-20261208
+      - integration/cadcraft-glass-20261214
     paths:
       - '.github/workflows/cadcraft-android4-files-test.yml'
       - 'tools/cadcraft_android_patch.py'
@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build-arm64-test:
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref_name == 'feature/cadcraft-v0210-android4-files-escape-20261208'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref_name == 'integration/cadcraft-glass-20261214'
     runs-on: ubuntu-24.04
     timeout-minutes: 125
     env:
@@ -156,11 +156,36 @@ jobs:
           set -Eeuo pipefail
           cargo test --manifest-path reference/source/cadcraft/Cargo.toml -p cadcraft-cli --test dwg_worker -- --nocapture
 
+      - name: Prefer Google mirror for Maven Central during test packaging
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          echo 'org.gradle.workers.max=2' >> "$HOME/.gradle/gradle.properties"
+          cat > "$HOME/.gradle/init.d/central.gradle" <<'EOF'
+          def addMirror = { repos ->
+              repos.google()
+              repos.maven { url = uri('https://maven-central.storage-download.googleapis.com/maven2/') }
+          }
+          beforeSettings { s ->
+              addMirror(s.pluginManagement.repositories)
+              s.pluginManagement.repositories.gradlePluginPortal()
+              addMirror(s.dependencyResolutionManagement.repositories)
+              s.dependencyResolutionManagement.repositories.mavenCentral()
+          }
+          beforeProject { p -> addMirror(p.buildscript.repositories) }
+          EOF
+      - name: Load reviewed ArtCraft glass sources
+        uses: actions/checkout@v4
+        with:
+          ref: 3f2e4be88a8826f0c5725208c7cfebc1d985c1d0
+          path: glass-source
+          sparse-checkout: tools/artcraft_glass
+          persist-credentials: false
       - name: Compile optimized isolated ARM64 candidate (no production signer)
         shell: bash
         run: |
           set -Eeuo pipefail
           test ! -e reference/keys/artcraft-builder.jks
+          python3 "$GITHUB_WORKSPACE/glass-source/tools/artcraft_glass/install.py" reference cadcraft
           bash reference/build.sh -cadcraft -tag=v0.21.0 --noupdate \
             -appname=CADCraft -packagename=com.artcraft.cadcraft.candidatev0210a8 \
             -appicon="$GITHUB_WORKSPACE/reference/assets/cadcraft/cc-icon-1024.png"

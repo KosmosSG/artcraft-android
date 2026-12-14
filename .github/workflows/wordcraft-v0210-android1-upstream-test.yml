@@ -1,10 +1,10 @@
-name: WordCraft v0.21.0 Android.1 desktop Save As and keyboard workflow
+name: wordcraft Liquid Glass ARM64 isolated test
 
 on:
   workflow_dispatch:
   push:
     branches:
-      - integration/wordcraft-v0210-android1-20261210
+      - integration/wordcraft-glass-20261214
     paths:
       - '.github/workflows/wordcraft-v0210-android1-upstream-test.yml'
 
@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   isolated-candidate:
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/wordcraft-v0210-android1-20261210'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/wordcraft-glass-20261214'
     runs-on: ubuntu-24.04
     timeout-minutes: 110
     env:
@@ -1617,6 +1617,30 @@ jobs:
           print("PASS: D/C/S labels and live filename preview markers")
           PY
 
+      - name: Prefer Google mirror for Maven Central during test packaging
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          echo 'org.gradle.workers.max=2' >> "$HOME/.gradle/gradle.properties"
+          cat > "$HOME/.gradle/init.d/central.gradle" <<'EOF'
+          def addMirror = { repos ->
+              repos.google()
+              repos.maven { url = uri('https://maven-central.storage-download.googleapis.com/maven2/') }
+          }
+          beforeSettings { s ->
+              addMirror(s.pluginManagement.repositories)
+              s.pluginManagement.repositories.gradlePluginPortal()
+              addMirror(s.dependencyResolutionManagement.repositories)
+              s.dependencyResolutionManagement.repositories.mavenCentral()
+          }
+          beforeProject { p -> addMirror(p.buildscript.repositories) }
+          EOF
+      - name: Load reviewed ArtCraft glass sources
+        uses: actions/checkout@v4
+        with:
+          ref: 2a6137b51dfe0ee65d83ce188e90ba6618b71f8a
+          path: glass-source
+          sparse-checkout: tools/artcraft_glass
+          persist-credentials: false
       - name: Compile candidate with per-run temporary builder key
         shell: bash
         timeout-minutes: 80
@@ -1630,6 +1654,7 @@ jobs:
           set -euo pipefail
           python3 wordcraft/android/adaptive_safe.py builder wordcraft
           cd builder
+          python3 "$GITHUB_WORKSPACE/glass-source/tools/artcraft_glass/install.py" . wordcraft
           bash build.sh -wordcraft -packagename=com.artcraft.wordcraft.v0210test1 -appicon="$GITHUB_WORKSPACE/wordcraft/android/icon/wordcraft-approved-192.png"
           test -s output/wordcraft-0.21.0-android.1.apk
 

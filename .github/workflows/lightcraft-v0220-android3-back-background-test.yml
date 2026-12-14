@@ -1,10 +1,10 @@
-name: LightCraft v0.22.0 Android.3 BACK TO BACKGROUND + UPDATER + GOLDEN RULES ARM64 TEST ONLY (DISPOSABLE SIGNING)
+name: lightcraft Liquid Glass ARM64 isolated test
 
 on:
   workflow_dispatch:
   push:
     branches:
-      - fix/lightcraft-v0220-android3-back-background-20261208
+      - integration/lightcraft-glass-20261214
     paths:
       - '.github/workflows/lightcraft-v0220-android3-back-background-test.yml'
       - 'tools/lightcraft/**'
@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   lightcraft-only:
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref_name == 'fix/lightcraft-v0220-android3-back-background-20261208'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref_name == 'integration/lightcraft-glass-20261214'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
@@ -180,6 +180,30 @@ jobs:
         run: |
           set -euo pipefail
           command -v cargo-ndk || cargo install cargo-ndk --locked
+      - name: Prefer Google mirror for Maven Central during test packaging
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          echo 'org.gradle.workers.max=2' >> "$HOME/.gradle/gradle.properties"
+          cat > "$HOME/.gradle/init.d/central.gradle" <<'EOF'
+          def addMirror = { repos ->
+              repos.google()
+              repos.maven { url = uri('https://maven-central.storage-download.googleapis.com/maven2/') }
+          }
+          beforeSettings { s ->
+              addMirror(s.pluginManagement.repositories)
+              s.pluginManagement.repositories.gradlePluginPortal()
+              addMirror(s.dependencyResolutionManagement.repositories)
+              s.dependencyResolutionManagement.repositories.mavenCentral()
+          }
+          beforeProject { p -> addMirror(p.buildscript.repositories) }
+          EOF
+      - name: Load reviewed ArtCraft glass sources
+        uses: actions/checkout@v4
+        with:
+          ref: 2a6137b51dfe0ee65d83ce188e90ba6618b71f8a
+          path: glass-source
+          sparse-checkout: tools/artcraft_glass
+          persist-credentials: false
       - name: Build LightCraft only — isolated test ID and disposable key
         shell: bash
         run: |
@@ -368,6 +392,7 @@ jobs:
           p.write_text(s)
           PY
           # No permanent-signing secrets, no production certificate, no release publishing.
+          python3 "$GITHUB_WORKSPACE/glass-source/tools/artcraft_glass/install.py" builder lightcraft
           bash builder/build.sh -lightcraft \
             -packagename=com.artcraft.lightcraft.candidate_v0220a3 \
             -appname='LightCraft 0.22.0 TEST' \

@@ -1,8 +1,8 @@
-name: "DesignCraft v0.22.0 Android.6 - Build 15: CADCraft system edge gesture navigation"
+name: designcraft Liquid Glass ARM64 isolated test
 # Engineering-only preflight; isolated package, no production signer or release.
 on:
   push:
-    branches: [integration/designcraft-v0220-android6-saveas-20261208]
+    branches: [integration/designcraft-glass-20261214]
     paths: [.github/workflows/designcraft-v0220-android6-saveas-test.yml]
   workflow_dispatch:
 permissions:
@@ -206,11 +206,40 @@ jobs:
           p.write_text(s.replace(anchor,staged+anchor,1))
           PY
           bash -n "$RUNNER_TEMP/designcraft-builder/lib/build-common.sh"
+      - name: Prefer Google mirror for Maven Central during test packaging
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          echo 'org.gradle.workers.max=2' >> "$HOME/.gradle/gradle.properties"
+          cat > "$HOME/.gradle/init.d/central.gradle" <<'EOF'
+          def addMirror = { repos ->
+              repos.google()
+              repos.maven { url = uri('https://maven-central.storage-download.googleapis.com/maven2/') }
+          }
+          beforeSettings { s ->
+              addMirror(s.pluginManagement.repositories)
+              s.pluginManagement.repositories.gradlePluginPortal()
+              addMirror(s.dependencyResolutionManagement.repositories)
+              s.dependencyResolutionManagement.repositories.mavenCentral()
+          }
+          beforeProject { p -> addMirror(p.buildscript.repositories) }
+          EOF
+      - name: Load reviewed ArtCraft glass sources
+        uses: actions/checkout@v4
+        with:
+          ref: 3f2e4be88a8826f0c5725208c7cfebc1d985c1d0
+          path: glass-source
+          sparse-checkout: tools/artcraft_glass
+          persist-credentials: false
       - name: Compile optimized isolated .test package with disposable signer
         timeout-minutes: 110
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/designcraft-builder"
+          python3 "$GITHUB_WORKSPACE/glass-source/tools/artcraft_glass/install.py" . designcraft
+          mkdir -p "$RUNNER_TEMP/design-glass-cargo"
+          ln -s "$HOME/.cargo/registry" "$RUNNER_TEMP/design-glass-cargo/registry"
+          export CARGO_HOME="$RUNNER_TEMP/design-glass-cargo"
+          echo "CARGO_HOME=$CARGO_HOME" >> "$GITHUB_ENV"
           bash build-debug.sh -designcraft -designcraft-v017 \
             -packagename=com.artcraft.designcraft.test \
             -appname='DesignCraft'

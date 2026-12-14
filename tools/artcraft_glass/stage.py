@@ -27,7 +27,7 @@ def windows(egui):
 def wheel(s,app):
     win=re.search(r'Window::new\("(?:Stylus Wheel[^"]*|Customize Stylus Wheel)"\)',s)
     if not win:raise ValueError('Missing wheel settings window')
-    match=re.search(r'\.show\(ctx,\s*\|ui\|\s*\{',s[win.end():])
+    match=re.search(r'\.show\(&?ctx,\s*\|ui\|\s*\{',s[win.end():])
     i=win.end()+match.end()
     s=s[:i]+'\n                egui::glass::settings(ui);'+s[i:]
     white='Color32::from_white_alpha(74)'
@@ -72,6 +72,19 @@ def wheel(s,app):
         s=wrap(s,'// Identical compact 12-layer','for k in 0..8','painter,center,radius')
         s=once(s,'mix(normal, BRAND, 0.76) } else { normal }','mix(normal, BRAND, 0.76) } else if glass {'+white+'} else { normal }')
         s=once(s,'tinted(Color32::from_rgb(208, 204, 207), opacity)','tinted(if glass && !active {'+ink+'} else {Color32::from_rgb(208,204,207)},opacity)')
+    elif app in ('pdfcraft','photocraft','vectorcraft'):
+        s=wrap(s,'// Close, feathered shadow','for i in 0..8','&painter,c,R*scale')
+        a=s.index('let glass=egui::glass::lens(')
+        i=s.index('let fill = if active',a)
+        j=s.index('painter.circle_stroke(c, R',i)
+        seg=s[i:j].replace('let fill = if active','let fill = if glass && !active {'+white+'} else if active')
+        if app=='pdfcraft':
+            seg=seg.replace('else { text }','else if glass {'+ink+'} else { text }').replace(', text_muted);',', if glass {'+ink+'} else {text_muted});')
+        if app=='photocraft':
+            seg=seg.replace('theme.text,','if glass {'+ink+'} else {theme.text},').replace('theme.text_dim);','if glass {'+ink+'} else {theme.text_dim});')
+        if app=='vectorcraft':
+            seg=seg.replace('(if active { Color32::from_rgb(255, 185, 79) }','(if glass && !active {'+ink+'} else if active { Color32::from_rgb(255, 185, 79) }').replace('(if dark { Color32::from_rgb(190, 190, 191) }','(if glass && !active {'+ink+'} else if dark { Color32::from_rgb(190, 190, 191) }')
+        s=s[:i]+seg+s[j:]
     else:raise ValueError(app)
     return s
 
@@ -81,44 +94,65 @@ def stage(root,app):
     pins=set(re.findall(r'storytold/egui.git"[^\n]*rev = "([a-f0-9]{40})"',s))
     assert len(pins)==1 and pins.issubset(PINS),pins
     pin=pins.pop()
-    egui=root.parent/'artcraft-glass-egui'
-    subprocess.run(['git','init','-q',str(egui)],check=True)
-    def git(*args):return subprocess.check_output(['git','-C',str(egui),*args],text=True).strip()
-    git('fetch','--depth=1','https://github.com/storytold/egui.git',pin)
-    git('checkout','--detach','FETCH_HEAD')
-    assert git('rev-parse','HEAD')==pin
-    # Keep app-specific Android JNI, IME and pointer edits in the local workspace.
-    vendor=root/'vendor/egui-winit'
-    if 'vendor/egui-winit' in s and (vendor/'src').exists():
-        dest=egui/'crates/egui-winit'
-        shutil.rmtree(dest/'src')
-        shutil.copytree(vendor/'src',dest/'src')
-        cfg=dest/'Cargo.toml'
-        if 'ndk-context' in (vendor/'Cargo.toml').read_text() and 'ndk-context' not in cfg.read_text():
-            with cfg.open('a') as out:
-                print("""
-[target.'cfg(target_os = "android")'.dependencies]
-jni = "0.22.4"
-ndk-context = "0.1.1"
-android-activity = {version="0.6.1",features=["game-activity"]}""",file=out)
-        tomllib.loads(cfg.read_text())
-        s=s.replace('path = "vendor/egui-winit"','path = "../artcraft-glass-egui/crates/egui-winit"')
-    renderer.stage(egui)
-    windows(egui)
-    names=set()
-    def local(match):
-        k=match[1]
-        assert (egui/'crates'/k/'Cargo.toml').is_file(),k
-        names.add(k)
-        return f'{k} = {{ path = "../artcraft-glass-egui/crates/{k}" }}'
-    s=re.sub(r'^([\w-]+) = \{ git = "https://github.com/storytold/egui.git", rev = "'+pin+r'" \}',local,s,flags=re.M)
-    assert {'egui','egui-wgpu','eframe'}<=names,names
-    tomllib.loads(s)
-    m.write_text(s)
+    if app=='designcraft':
+        # DesignCraft has a reviewed immutable lock. Apply the pinned overlay to
+        # a private disposable Cargo checkout, never the shared runner cache.
+        import os,json,hashlib
+        home=Path(os.environ['CARGO_HOME']).resolve()
+        assert home==Path(os.environ['RUNNER_TEMP']).resolve()/'design-glass-cargo'
+        meta=json.loads(subprocess.check_output(['cargo','metadata','--locked','--format-version','1','--filter-platform','aarch64-linux-android']))
+        paths={Path(pkg['manifest_path']).parents[2] for pkg in meta['packages']
+               if pkg['name'] in ('egui','egui-wgpu') and (pkg['source'] or '').endswith(pin)}
+        assert len(paths)==1,paths
+        egui=paths.pop().resolve()
+        assert egui.is_relative_to(home/'git/checkouts')
+        assert subprocess.check_output(['git','-C',str(egui),'rev-parse','HEAD'],text=True).strip()==pin
+        renderer.stage(egui)
+        windows(egui)
+        for file in sorted(egui.rglob('*.rs')):
+            if 'glass' in file.name:print('Overlay SHA256:',hashlib.sha256(file.read_bytes()).hexdigest(),file)
+    else:
+        egui=root.parent/'artcraft-glass-egui'
+        subprocess.run(['git','init','-q',str(egui)],check=True)
+        def git(*args):return subprocess.check_output(['git','-C',str(egui),*args],text=True).strip()
+        git('fetch','--depth=1','https://github.com/storytold/egui.git',pin)
+        git('checkout','--detach','FETCH_HEAD')
+        assert git('rev-parse','HEAD')==pin
+        # Keep app-specific Android JNI, IME and pointer edits in the local workspace.
+        vendor=root/'vendor/egui-winit'
+        if 'vendor/egui-winit' in s and (vendor/'src').exists():
+            dest=egui/'crates/egui-winit'
+            shutil.rmtree(dest/'src')
+            shutil.copytree(vendor/'src',dest/'src')
+            cfg=dest/'Cargo.toml'
+            if 'ndk-context' in (vendor/'Cargo.toml').read_text() and 'ndk-context' not in cfg.read_text():
+                with cfg.open('a') as out:
+                    print("""
+    [target.'cfg(target_os = "android")'.dependencies]
+    jni = "0.22.4"
+    ndk-context = "0.1.1"
+    android-activity = {version="0.6.1",features=["game-activity"]}""",file=out)
+            tomllib.loads(cfg.read_text())
+            s=s.replace('path = "vendor/egui-winit"','path = "../artcraft-glass-egui/crates/egui-winit"')
+        renderer.stage(egui)
+        windows(egui)
+        names=set()
+        def local(match):
+            k=match[1]
+            assert (egui/'crates'/k/'Cargo.toml').is_file(),k
+            names.add(k)
+            return f'{k} = {{ path = "../artcraft-glass-egui/crates/{k}" }}'
+        s=re.sub(r'^([\w-]+) = \{ git = "https://github.com/storytold/egui.git", rev = "'+pin+r'" \}',local,s,flags=re.M)
+        assert {'egui','egui-wgpu','eframe'}<=names,names
+        tomllib.loads(s)
+        m.write_text(s)
     found=[]
     menus=[]
-    for p in root.rglob('*.rs'):
-        if any(k in p.relative_to(root).parts for k in ['vendor','target','.git']): continue
+    paths=[root]
+    adapter=root.parent.parent/'adapters'/app
+    if adapter.is_dir() and app in ('photocraft','vectorcraft'):paths.append(adapter)
+    for p in (file for directory in paths for file in directory.rglob('*.rs')):
+        if any(k in p.relative_to(root.parent.parent).parts for k in ['vendor','target','.git']): continue
         src=p.read_text()
         new,n=re.subn(r'(\.menu_button\("Appearance",\s*\|ui\|\s*\{)',r'\1 egui::glass::panel_menu(ui);',src)
         if n:menus.append(str(p))

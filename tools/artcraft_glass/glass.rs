@@ -79,7 +79,7 @@ mod tests {
 }
 
 pub fn wheel_layer(id: Id)->bool {
-    ["effectcraft-stylus-customize","filmcraft.stylus.settings","wc_stylus_wheel_settings","lightcraft.android.wheel.settings.window","dc-wheel-customize-dialog","cadcraft_android_wheel_customize"].iter().any(|s|Id::new(*s)==id)
+    ["pc-wheel-customize","vc-wheel-settings","pdf-wheel-settings","effectcraft-stylus-customize","filmcraft.stylus.settings","wc_stylus_wheel_settings","lightcraft.android.wheel.settings.window","dc-wheel-customize-dialog","cadcraft_android_wheel_customize"].iter().any(|s|Id::new(*s)==id)
 }
 fn wheel_choice(ctx:&Context)->u8 {
     ensure(ctx);

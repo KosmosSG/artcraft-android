@@ -1,8 +1,8 @@
-name: FilmCraft v0.21.1 Android.9 CADCraft-style system edge swipes + preserved Fc branding TEST (DISPOSABLE)
+name: filmcraft Liquid Glass ARM64 isolated test
 'on':
   push:
     branches:
-    - integration/filmcraft-v0211-android1-20261208
+    - integration/filmcraft-glass-20261214
   workflow_dispatch: {}
 permissions:
   contents: read
@@ -275,6 +275,30 @@ jobs:
         python3 suite/tools/filmcraft/stage_upstream_v0210.py suite
         python3 -m py_compile suite/tools/filmcraft/stage_upstream_v0210.py suite/tools/filmcraft/stage_upstream_v0210_variant.py
         python3 suite/tools/approved-branding/approved_branding.py check
+    - name: Prefer Google mirror for Maven Central during test packaging
+      run: |
+        mkdir -p "$HOME/.gradle/init.d"
+        echo 'org.gradle.workers.max=2' >> "$HOME/.gradle/gradle.properties"
+        cat > "$HOME/.gradle/init.d/central.gradle" <<'EOF'
+        def addMirror = { repos ->
+            repos.google()
+            repos.maven { url = uri('https://maven-central.storage-download.googleapis.com/maven2/') }
+        }
+        beforeSettings { s ->
+            addMirror(s.pluginManagement.repositories)
+            s.pluginManagement.repositories.gradlePluginPortal()
+            addMirror(s.dependencyResolutionManagement.repositories)
+            s.dependencyResolutionManagement.repositories.mavenCentral()
+        }
+        beforeProject { p -> addMirror(p.buildscript.repositories) }
+        EOF
+    - name: Load reviewed ArtCraft glass sources
+      uses: actions/checkout@v4
+      with:
+        ref: 2a6137b51dfe0ee65d83ce188e90ba6618b71f8a
+        path: glass-source
+        sparse-checkout: tools/artcraft_glass
+        persist-credentials: false
     - name: Build separate-install FilmCraft ARM64 TEST APK with disposable signer
       shell: bash
       env:
@@ -291,6 +315,7 @@ jobs:
         python3 suite/tools/filmcraft/stage_v0210_gradle_retry.py filmcraft-builder/lib/build-common.sh
         bash -n filmcraft-builder/lib/build-common.sh
         cd filmcraft-builder
+        python3 "$GITHUB_WORKSPACE/glass-source/tools/artcraft_glass/install.py" . filmcraft
         bash build.sh -filmcraft -packagename=com.artcraft.filmcraft.candidate_v0211a9 -appicon="$GITHUB_WORKSPACE/suite/assets/filmcraft/fc-user-approved.png"
         test -s output/filmcraft-0.21.1.apk
         mv -- output/filmcraft-0.21.1.apk output/filmcraft-0.21.1-android.9-test.apk

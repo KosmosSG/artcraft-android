@@ -125,13 +125,23 @@ def stage(root,app):
             shutil.rmtree(dest/'src')
             shutil.copytree(vendor/'src',dest/'src')
             cfg=dest/'Cargo.toml'
-            if 'ndk-context' in (vendor/'Cargo.toml').read_text() and 'ndk-context' not in cfg.read_text():
-                with cfg.open('a') as out:
-                    print("""
-    [target.'cfg(target_os = "android")'.dependencies]
-    jni = "0.22.4"
-    ndk-context = "0.1.1"
-    android-activity = {version="0.6.1",features=["game-activity"]}""",file=out)
+            # The builder decides NativeActivity vs GameActivity. Import only
+            # actual Android bridge dependencies without selecting a backend.
+            import json
+            def bridge(path):
+                targets=tomllib.loads(path.read_text()).get('target',{})
+                return {k:v for t,d in targets.items() if t.replace(' ','')=='cfg(target_os="android")'
+                        for k,v in d.get('dependencies',{}).items() if k in ('jni','ndk-context','android-activity')}
+            def inline(v):
+                if isinstance(v,dict):return '{ '+', '.join(k+' = '+inline(val) for k,val in v.items())+' }'
+                return json.dumps(v)
+            existing=bridge(cfg)
+            import io
+            out=io.StringIO()
+            for k,v in bridge(vendor/'Cargo.toml').items():
+                if k not in existing:
+                    print("""\ntarget.'cfg(target_os = "android")'.dependencies."""+k+' = '+inline(v),file=out)
+            cfg.write_text(out.getvalue()+"\n"+cfg.read_text())
             tomllib.loads(cfg.read_text())
             s=s.replace('path = "vendor/egui-winit"','path = "../artcraft-glass-egui/crates/egui-winit"')
         renderer.stage(egui)

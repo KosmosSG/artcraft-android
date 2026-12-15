@@ -59,6 +59,13 @@ jobs:
           ref: 07c20531f89717e461c0f387dd1f9649553f9321
           path: builder/source/artcraft-glass-egui
           persist-credentials: false
+      - name: Checkout pinned Craft UI for menu and dialog surfaces
+        uses: actions/checkout@v4
+        with:
+          repository: storytold/craft-libs
+          ref: cbb530cb7ab92b65f4d9c684a4f9e82eeb1cd0f4
+          path: builder/source/lc-craft
+          persist-credentials: false
       - name: Run host JVM updater regression and Golden Rules checks
         shell: bash
         run: |
@@ -373,6 +380,7 @@ jobs:
               s=s.replace(old,new,1)
           p.write_text(s)
           PY
+          python3 suite/tools/lightcraft/craft_surfaces.py builder
           python3 suite/tools/lightcraft/glass.py builder
           bash -n builder/lib/build-common.sh
           grep -Fq 'gcGlassLight' builder/templates/android/lightcraft_updates.java.inc

@@ -45,19 +45,19 @@ jobs:
           ref: 4ddea79fae78d10b3d2b86ac108a26fa9ed01581
           path: source
           persist-credentials: false
-      - name: Checkout LightCraft's pinned egui fork
-        uses: actions/checkout@v4
-        with:
-          repository: storytold/egui
-          ref: 07c20531f89717e461c0f387dd1f9649553f9321
-          path: builder/source/artcraft-glass-egui
-          persist-credentials: false
       - name: Checkout reviewed Android reference builder
         uses: actions/checkout@v4
         with:
           repository: MostafaXS1/artcraft-android
           ref: fbb4f66fcc868afdd8303d5227aa81db6a21d7fa
           path: builder
+          persist-credentials: false
+      - name: Checkout LightCraft's pinned egui fork
+        uses: actions/checkout@v4
+        with:
+          repository: storytold/egui
+          ref: 07c20531f89717e461c0f387dd1f9649553f9321
+          path: builder/source/artcraft-glass-egui
           persist-credentials: false
       - name: Run host JVM updater regression and Golden Rules checks
         shell: bash

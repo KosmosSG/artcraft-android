@@ -212,8 +212,10 @@ jobs:
           assert "distributionUrl=file\:///" in updated
           print("PASS: official SHA-256 Gradle 8.11.1 ZIP; local wrapper URL; no late remote download")
           PY
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: "1.100.0"
+          components: rustfmt
           targets: aarch64-linux-android
       - name: Install Android 35, tools and NDK 27.2 once
         shell: bash
@@ -550,8 +552,10 @@ jobs:
           assert "distributionUrl=file\:///" in updated
           print("PASS: official SHA-256 Gradle 8.11.1 ZIP; local wrapper URL; no late remote download")
           PY
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: "1.100.0"
+          components: rustfmt
           targets: aarch64-linux-android
       - name: Install Android 35, tools and NDK 27.2 once
         shell: bash
@@ -952,8 +956,10 @@ jobs:
           assert "distributionUrl=file\:///" in updated
           print("PASS: official SHA-256 Gradle 8.11.1 ZIP; local wrapper URL; no late remote download")
           PY
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: "1.100.0"
+          components: rustfmt
           targets: aarch64-linux-android
       - name: Install Android 35, tools and NDK 27.2 once
         shell: bash

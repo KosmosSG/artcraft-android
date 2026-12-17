@@ -44,6 +44,14 @@ def patch(root):
     methods=extract(ui,"    /// Handles a window event and captures a token","    /// Call this when there is a new event.")
     code=once(code,"impl State {","impl State {\n"+methods)
     code=once(code,"        taskbar: _taskbar,", "        taskbar: _taskbar,\n        tool_window: _,")
+    code=once(code,"impl State {","""impl State {
+    /// Respect the app's hover gate while keeping continuous drag redraws.
+    pub fn mouse_motion_needs_repaint(&self) -> bool {
+        self.any_pointer_button_down || self.simulate_touch_screen ||
+            self.pointer_pos_in_points.is_none_or(|pos|
+                self.egui_ctx.pointer_move_needs_pass(self.viewport_id, Some(pos), pos))
+    }
+""")
     path.write_text(code)
     # Update the renderer and its screenshot queue as a unit. Drop the old
     # Surface before claiming another native Android window connection.

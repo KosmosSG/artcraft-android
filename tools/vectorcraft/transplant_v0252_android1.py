@@ -124,6 +124,18 @@ def ui(root, baseline):
         with tempfile.NamedTemporaryFile() as temp:
             temp.write(before); temp.flush()
             result = subprocess.run(["git","merge-file","-p",str(target),temp.name,str(baseline/rel)],capture_output=True)
+        # Both versions insert a branch at the start of checked(). Keep Android
+        # command checks first and keep the 0.26 dynamic-label rule for all other IDs.
+        if rel.endswith("/menus/state.rs") and result.returncode == 1:
+            merged = result.stdout.decode()
+            conflict = re.search(r"(?ms)^<<<<<<< [^\n]*\n(.*?)^=======\n(.*?)^>>>>>>> [^\n]*\n", merged)
+            if conflict and merged.count("<<<<<<< ") == 1:
+                upstream, android = conflict.groups()
+                assert upstream == '    if super::labels::flips_label(id) {\n        return None;\n'
+                assert android.startswith('    #[cfg(target_os = "android")]\n    match id {')
+                assert all("android.vectorcraft."+item in android for item in ("touchPad","stylusWheel","startupUpdates"))
+                target.write_text(merged[:conflict.start()] + android + "    }\n" + upstream + merged[conflict.end():])
+                continue
         if result.returncode != 0:
             # Keep conflicts visible rather than silently choosing an entire side.
             print(f"MERGE CONFLICT: {rel}", flush=True)
@@ -262,16 +274,23 @@ impl VectorcraftApp {
     s=p.read_text()
     oldtext=(baseline/"crates/tools/src/text.rs").read_text()
     start=oldtext.index('        #[cfg(target_os = "android")]\n        let top_hit_parent')
-    end=oldtext.index('        let lay = self.layout(t);',start)
-    block=oldtext[start:end]
-    start=s.index("    fn edit_at(")
-    end=s.index("\n    /// End the previous edit",start)
-    method=s[start:end]
-    method=once(method,"        let h = hit_test(cx.doc, p, opt)?;\n        let Some(NodeKind::Text(t)) = cx.doc.node(h.leaf).map(|n| &n.kind) else { return None };","        let h = hit_test(cx.doc, p, opt);\n"+block.rstrip())
-    # Only new upstream code after lookup: preserve font confirmation and new edit lifecycle.
-    i=method.index("        let lay = self.layout(t);")
-    method=method[:i]+method[i:].replace("h.leaf","text_id")
-    p.write_text(s[:start]+method+s[end:])
+    end=oldtext.index("        let lay = self.layout(t);",start)
+    block=oldtext[start:end].split("        let Some(NodeKind::Text(t))")[0]
+    assert "let text_id = h?.leaf" in block
+    # Keep the new type_under and layout_point abstractions. Only the editable
+    # imported-text hit fallback needs the mutable layout cache on Android.
+    s=once(s,"        let (id, t) = Self::type_under(cx, p)?;\n        let local = Self::layout_point(cx, id, t, p)?;", """
+        #[cfg(not(target_os = "android"))]
+        let (id, t) = Self::type_under(cx, p)?;
+        #[cfg(target_os = "android")]
+        let (id, t) = {
+        let opt = vectorcraft_doc::hit::HitOptions { type_path_only: false, area_type_interior: true, ..cx.hit_options() };
+        let h = hit_test(cx.doc, p, opt);
+""" + block + """
+            (text_id, Self::text(cx, text_id)?)
+        };
+        let local = Self::layout_point(cx, id, t, p)?;""")
+    p.write_text(s)
     print("PASS: baseline Vc menu, About update controls, native Save Changes and imported text lookup migrated")
 
 def native(root):

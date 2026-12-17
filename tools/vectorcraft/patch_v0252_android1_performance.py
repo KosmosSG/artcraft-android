@@ -51,8 +51,8 @@ CHANGES = json.loads(r'''[
   ],
   [
     "source/vectorcraft/crates/ui-egui/src/app.rs",
-    "                panel_docking::show(app, ui, cx.shell().is_some_and(|shell| shell.panels_hidden()));",
-    "                #[cfg(target_os = \"android\")]\n                let vc_panel_started = std::time::Instant::now();\n                panel_docking::show(app, ui, cx.shell().is_some_and(|shell| shell.panels_hidden()));\n                #[cfg(target_os = \"android\")]\n                if vc_panel_started.elapsed() >= std::time::Duration::from_millis(30) {\n                    log::warn!(\"VC_PERF_DOCKED_PANELS elapsed_ms={} (no document content)\", vc_panel_started.elapsed().as_millis());\n                }"
+    "                panel_docking::show(app, ui, cx.shell().as_ref());",
+    "                #[cfg(target_os = \"android\")]\n                let vc_panel_started = std::time::Instant::now();\n                panel_docking::show(app, ui, cx.shell().as_ref());\n                #[cfg(target_os = \"android\")]\n                if vc_panel_started.elapsed() >= std::time::Duration::from_millis(30) {\n                    log::warn!(\"VC_PERF_DOCKED_PANELS elapsed_ms={} (no document content)\", vc_panel_started.elapsed().as_millis());\n                }"
   ],
   [
     "source/vectorcraft/crates/ui-egui/src/canvas/raster.rs",

@@ -65,7 +65,7 @@ def host(root):
     print("PASS: protected adapter migrated, existing Java/JNI/IME/stylus and secure updater retained")
 
 def port_tooling_trace(root, baseline):
-    """Port diagnostic counters to v0.25.3's split preview pipeline.
+    """Port diagnostic counters to v0.26.0's split preview pipeline.
     Keep upstream sampled previews, panic handling and commit/cancel semantics.
     """
     p = root / "source/vectorcraft/crates/engine/src/tooling.rs"
@@ -109,7 +109,7 @@ def port_tooling_trace(root, baseline):
     s = s[:start] + part + s[stop:]
     assert "self.take_tool_panic()?;" in s and "self.sampled_preview" in s
     p.write_text(s)
-    print("PASS: v0.25.3 tooling trace explicitly ported; new sampled preview pipeline retained")
+    print("PASS: v0.26.0 tooling trace explicitly ported; new sampled preview pipeline retained")
 
 
 def ui(root, baseline):
@@ -294,7 +294,7 @@ def native(root):
     code = once(code, "        taskbar: _taskbar,\n",
                 "        taskbar: _taskbar,\n        tool_window: _, // Windows-only viewport hint; Android ignores it.\n")
     vendor.write_text(code)
-    print("PASS: egui v0.25.3 pinned viewport tool_window compatibility staged")
+    print("PASS: egui v0.26.0 pinned viewport tool_window compatibility staged")
     eframe_apis(root)
 
 def back_to_background(root):

@@ -1,4 +1,4 @@
-"""Port eframe-facing APIs from storytold/egui @ 6efc317490d9aaac118cd7a2bc9471b0a2eca96d.
+"""Port eframe-facing APIs from storytold/egui @ 2bb73d8a200c75634e547460124e6ed1b280547f.
 Upstream egui is MIT OR Apache-2.0. Keep the Android winit event backend,
 standalone vendor manifests, and lost-surface pause/resume behavior.
 """
@@ -59,7 +59,7 @@ pub fn create_winit_window_attributes_with_startup_notify(
         (gpu / name).write_text(source)
     report = root.parent / "candidate-build-diagnostics" / "eframe-api-port.json"
     report.parent.mkdir(parents=True, exist_ok=True)
-    report.write_text(json.dumps({"egui_pin": "6efc317490d9aaac118cd7a2bc9471b0a2eca96d",
+    report.write_text(json.dumps({"egui_pin": "2bb73d8a200c75634e547460124e6ed1b280547f",
         "winit_geometry": "upstream implementation plus tests",
         "winit_startup_notify": "Android wrapper; desktop tokens unsupported",
         "gpu_sources": list(DATA["gpuFiles"]),

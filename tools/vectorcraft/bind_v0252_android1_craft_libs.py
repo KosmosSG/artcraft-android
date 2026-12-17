@@ -1,4 +1,4 @@
-"""Bind pinned VectorCraft v0.25.3 dependencies to the staged craft-libs checkout.
+"""Bind pinned VectorCraft v0.26.0 dependencies to the staged craft-libs checkout.
 
 Without this step Cargo downloads the unmodified git dependency instead of
 building the reviewed local canvas overlay. Never run on a production tree.
@@ -11,10 +11,13 @@ import re
 import subprocess
 import tomllib
 
-UPSTREAM = "c390b247d77ec5ee50ac5e2bde6acb41c7fa8b9d"
-FRAMEWORK = "22334cf00f062aa4a34d8a4a26257e4397f46cb7"
+UPSTREAM = "8b3e132210d20a4a8fbeb26c6a13215ad2b0c005"
+FRAMEWORK = "a4363336e19f4bdace98c2a4ea05e420e02ebe1c"
 URL = "https://github.com/storytold/craft-libs"
 PATHS = {
+    "craft-geom": "crates/geom",
+    "craft-pathops": "crates/pathops",
+    "craft-testkit": "crates/testkit",
     "craft-cms": "crates/cms",
     "craft-docpath": "crates/docpath",
     "craft-pdf": "crates/pdf",
@@ -72,7 +75,7 @@ def bind(root: Path) -> None:
     doc = tomllib.loads(old)
     framework = tomllib.loads((craft / "Cargo.toml").read_text())
     # Validate the complete pinned allowlist before changing any dependency.
-    # v0.25.3's umbrella "craft" crate is a workspace member, but it is
+    # v0.26.0's umbrella "craft" crate is a workspace member, but it is
     # no longer listed as its own workspace dependency.
     workspace = framework["workspace"]
     verified = {}

@@ -1004,6 +1004,14 @@ def file_manager_associations(root):
 
 
 def main(root, baseline):
+    # nusb does not expose desktop device enumeration on Android. Use the
+    # upstream unsupported-USB path, leaving network, serial and file output intact.
+    cutter=root/"source/vectorcraft/crates/cut/src/device.rs"
+    code=cutter.read_text()
+    group='target_os = "linux", target_os = "android", target_os = "macos"'
+    assert code.count(group)==15 and 'fn no_usb()' in code
+    cutter.write_text(code.replace(group,'target_os = "linux", target_os = "macos"')
+                      .replace("Linux, Android,", "Linux,"))
     host(root)
     ui(root, baseline)
     canvas_input(root)

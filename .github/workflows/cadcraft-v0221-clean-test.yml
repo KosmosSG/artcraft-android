@@ -8,6 +8,7 @@ on:
       - 'tools/cadcraft_android_patch.py'
       - 'tools/cadcraft_android4_files.py'
       - 'tools/cadcraft_android5_dwg.py'
+      - 'tools/cadcraft_egui.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -297,6 +298,12 @@ jobs:
           PY
           grep -Fq 'CADCRAFT_V0210_IME_RETIREMENT' reference/vendor/egui-winit/src/lib.rs
 
+      - uses: actions/checkout@v4
+        with:
+          repository: storytold/egui
+          ref: c81dc5608eb54a4c3ab3894ac1bc4401a1c1befe
+          path: egui-source
+          persist-credentials: false
       - name: Compile optimized isolated ARM64 candidate (no production signer)
         shell: bash
         run: |
@@ -314,6 +321,7 @@ jobs:
           assert cleaned.count("[patch.crates-io]")==1
           p.write_text(cleaned)
           PY
+          python3 tools/cadcraft_egui.py
           bash reference/build.sh -cadcraft -tag=v0.22.1 --noupdate \
             -appname=CADCraft -packagename=com.artcraft.cadcraft.candidatev0221a1 \
             -appicon="$GITHUB_WORKSPACE/reference/assets/cadcraft/cc-icon-1024.png"

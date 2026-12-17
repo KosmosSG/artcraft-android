@@ -96,6 +96,16 @@ cadcraft-io = { path = "../../crates/io" }
         return lower.endsWith(".dwg") ? ".dwg" : lower.endsWith(".dxf") ? ".dxf" : "";
     }
 
+    private String cadSaveName(String input, int format) {
+        String raw = input.trim();
+        String suffix;
+        while (!(suffix = cadDrawingExtension(raw)).isEmpty()) {
+            raw = raw.substring(0, raw.length() - suffix.length()).trim();
+        }
+        if (raw.isEmpty() || raw.equals(".") || raw.equals("..") || !safeName(raw).equals(raw)) return "";
+        return raw + (format == 1 ? ".dxf" : ".dwg");
+    }
+
     private int cadDp(float value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
@@ -196,6 +206,26 @@ cadcraft-io = { path = "../../crates/io" }
         formats.setContentDescription("Drawing file format");
         body.addView(formats, new android.widget.LinearLayout.LayoutParams(-1, cadDp(40)));
 
+        android.widget.TextView preview = new android.widget.TextView(this);
+        preview.setTextColor(fg);
+        preview.setTextSize(13);
+        preview.setPadding(0, cadDp(8), 0, 0);
+        body.addView(preview);
+        Runnable refreshName = () -> {
+            String resolved = cadSaveName(filename.getText().toString(), formats.getSelectedItemPosition());
+            preview.setText(resolved.isEmpty() ? "Enter a valid drawing file name" : "File to save: " + resolved);
+        };
+        filename.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
+            public void onTextChanged(CharSequence s,int start,int before,int count) { refreshName.run(); }
+            public void afterTextChanged(android.text.Editable s) {}
+        });
+        formats.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            public void onItemSelected(android.widget.AdapterView<?> parent, android.view.View item, int position, long rowId) { refreshName.run(); }
+            public void onNothingSelected(android.widget.AdapterView<?> parent) { refreshName.run(); }
+        });
+        refreshName.run();
+
         android.widget.LinearLayout footer = new android.widget.LinearLayout(this);
         footer.setGravity(android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL);
         footer.setPadding(0, cadDp(18), 0, 0);
@@ -224,16 +254,13 @@ cadcraft-io = { path = "../../crates/io" }
         dialog.setCanceledOnTouchOutside(false);
         cancel.setOnClickListener(v -> dialog.cancel());
         choose.setOnClickListener(v -> {
-            String raw = filename.getText().toString().trim();
-            String suffix = cadDrawingExtension(raw);
-            if (!suffix.isEmpty()) raw = raw.substring(0, raw.length() - suffix.length()).trim();
-            if (raw.isEmpty() || raw.equals(".") || raw.equals("..") || !safeName(raw).equals(raw)) {
+            String resolved = cadSaveName(filename.getText().toString(), formats.getSelectedItemPosition());
+            if (resolved.isEmpty()) {
                 filename.setError("Enter a valid drawing file name");
                 return;
             }
-            String selected = formats.getSelectedItemPosition() == 1 ? ".dxf" : ".dwg";
             dialog.dismiss();
-            cadStartSave(id, raw + selected);
+            cadStartSave(id, resolved);
         });
         filename.setOnEditorActionListener((v, actionId, event) -> {
             if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
@@ -354,9 +381,9 @@ cadcraft-io = { path = "../../crates/io" }
     # Configure the shared craft-dwg worker from the Activity JNI entry point.
     bridge = source / "crates/cadcraft-android-updater-bridge/src/lib.rs"
     b = bridge.read_text()
-    marker = "#[unsafe(no_mangle)]\npub extern \"system\" fn Java_com_artcraft_cadcraft_candidatev0210a8_CadCraftActivity_cadWheelButtonNative("
+    marker = "#[unsafe(no_mangle)]\npub extern \"system\" fn Java_com_artcraft_cadcraft_candidatev0221a1_CadCraftActivity_cadWheelButtonNative("
     jni = '''#[unsafe(no_mangle)]
-pub extern "system" fn Java_com_artcraft_cadcraft_candidatev0210a8_CadCraftActivity_cadSetDwgWorkerPath(
+pub extern "system" fn Java_com_artcraft_cadcraft_candidatev0221a1_CadCraftActivity_cadSetDwgWorkerPath(
     mut env: jni::JNIEnv<'_>,
     _activity: JObject<'_>,
     path: JString<'_>,
@@ -436,6 +463,11 @@ fn install_cadcraft_io() {''', "native DWG initialization")
               '            self.back_pending = false;\n            log::info!("CADCraft: keyboard back mapped to Escape only");',
               "remove shell exit path")
 
+    # v0.22.1 requires the Craft context before the first pass, followed by per-frame input and UI.
+    sh = once(sh, '            install_cadcraft_io();', '            cadcraft_ui_egui::framework::install(&cc.egui_ctx, false, None)?;\\n            install_cadcraft_io();', 'install runtime')
+    sh = once(sh, '{persist_hook}        {inner_hook}', '{persist_hook}        {inner_hook}\n        self.inner.before_input(ctx);', 'prepare input')
+    sh = once(sh, '        {inner_ui}', '        cadcraft_ui_egui::framework::before_ui(ui.ctx(), &*frame);\n        {inner_ui}', 'prepare frame')
+    sh = once(sh, '{quit_check}    }}', '{quit_check}        self.inner.close_path(ctx);\n    }}', 'close lifecycle')
     shell.write_text(once(sh, anchor, block + anchor, "Android worker build step"))
 
 

@@ -74,6 +74,12 @@ jobs:
           ref: a4363336e19f4bdace98c2a4ea05e420e02ebe1c
           path: builder/source/craft-libs
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: storytold/egui
+          ref: 2bb73d8a200c75634e547460124e6ed1b280547f
+          path: egui-source
+          persist-credentials: false
       - name: Reconstruct protected Android.16 and transplant current official upstream
         shell: bash
         run: |
@@ -413,6 +419,12 @@ jobs:
           repository: storytold/craft-libs
           ref: a4363336e19f4bdace98c2a4ea05e420e02ebe1c
           path: builder/source/craft-libs
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: storytold/egui
+          ref: 2bb73d8a200c75634e547460124e6ed1b280547f
+          path: egui-source
           persist-credentials: false
       - name: Reconstruct protected Android.16 and transplant current official upstream
         shell: bash
@@ -817,6 +829,12 @@ jobs:
           repository: storytold/craft-libs
           ref: a4363336e19f4bdace98c2a4ea05e420e02ebe1c
           path: builder/source/craft-libs
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: storytold/egui
+          ref: 2bb73d8a200c75634e547460124e6ed1b280547f
+          path: egui-source
           persist-credentials: false
       - name: Reconstruct protected Android.16 and transplant current official upstream
         shell: bash

@@ -1,0 +1,110 @@
+name: VectorCraft staged input review
+
+# Reconstruct the immutable Android.16 production source, then port it to pinned v0.26.0.
+# Separate app ID, mandatory compiled gates, disposable signing only.
+# No production signing, release publication, or published APK replacement.
+on:
+  push:
+    branches:
+      - review/vectorcraft-native-pen-20261219
+    paths:
+      - .github/workflows/vectorcraft-input-inspect.yml
+      - tools/vectorcraft/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vectorcraft-input-inspect
+  cancel-in-progress: true
+
+jobs:
+  behaviour-gates:
+    name: Protected compiled behavioural gates
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/review/vectorcraft-native-pen-20261219'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      UPSTREAM_SHA: 8b3e132210d20a4a8fbeb26c6a13215ad2b0c005
+      BUILDER_SHA: 52308fbcb26d8d8625f35fc1f048813f8e1e12a8
+      VERSION_NAME: 0.26.0-android.1
+      VERSION_CODE: '16784925'
+      LAST_PUBLISHED_CODE: '16784924'
+      ORIGINAL_CERT: 7fc384231187a50f7ac3d6fe45e1f0c5b728e195ef24e783b087dce0d3af93f5
+      ARTCRAFT_TARGET_SDK: '35'
+      ARTCRAFT_BUILD_TOOLS_VERSION: 35.0.0
+      ARTCRAFT_NDK_VERSION: 27.2.12479018
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      # Strip native symbol tables but retain Release opt-level 3 / thin-LTO
+      # to avoid slowing startup, painting, font import or trackpad gestures.
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          ref: 615b313563043cacf0f3118e3d0b8c56d5c427b8
+          path: android-port
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: MostafaXS1/artcraft-android
+          ref: 52308fbcb26d8d8625f35fc1f048813f8e1e12a8
+          path: builder
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: storytold/vectorcraft
+          ref: f4922aa7ac99a4f6d56fc68a83a44945207ec610
+          path: builder/source/vectorcraft
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: storytold/vectorcraft
+          ref: 8b3e132210d20a4a8fbeb26c6a13215ad2b0c005
+          path: latest
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: storytold/craft-libs
+          ref: a4363336e19f4bdace98c2a4ea05e420e02ebe1c
+          path: builder/source/craft-libs
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: storytold/egui
+          ref: 2bb73d8a200c75634e547460124e6ed1b280547f
+          path: egui-source
+          persist-credentials: false
+      - name: Reconstruct protected Android.16 and transplant current official upstream
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C builder rev-parse HEAD)" = "$BUILDER_SHA"
+          test "$(git -C latest rev-parse HEAD)" = "$UPSTREAM_SHA"
+          test "$(git -C builder/source/craft-libs rev-parse HEAD)" = "a4363336e19f4bdace98c2a4ea05e420e02ebe1c"
+          test "$VERSION_CODE" -gt "$LAST_PUBLISHED_CODE"
+          test ! -e builder/keys/artcraft-builder.jks
+          test ! -e android-port/keys/artcraft-builder.jks
+          bash candidate/tools/vectorcraft/reconstruct_v0241_android16.sh
+          mv builder/source/vectorcraft builder/source/vectorcraft-v0241-reference
+          mv latest builder/source/vectorcraft
+          mkdir -p candidate-build-diagnostics
+          python3 -m py_compile candidate/tools/vectorcraft/transplant_v0252_android1.py
+          python3 candidate/tools/vectorcraft/transplant_v0252_android1.py builder builder/source/vectorcraft-v0241-reference 2>&1 | tee candidate-build-diagnostics/upstream-transplant.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: staged-input
+          retention-days: 1
+          path: |
+            builder/adapters/vectorcraft/src/*.rs
+            builder/adapters/vectorcraft/java/**/*.java
+            builder/vendor/android-activity/src/**/*.rs
+            builder/lib/build-common.sh
+            builder/tools/*stylus*.py
+            builder/tools/*wheel*.py
+            builder/vendor/winit/src/platform_impl/android/**/*.rs

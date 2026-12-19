@@ -9,6 +9,7 @@ on:
       - 'tools/cadcraft_android4_files.py'
       - 'tools/cadcraft_android5_dwg.py'
       - 'tools/cadcraft_egui.py'
+      - 'tools/cadcraft_offline_test.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -322,6 +323,7 @@ jobs:
           p.write_text(cleaned)
           PY
           python3 tools/cadcraft_egui.py
+          python3 tools/cadcraft_offline_test.py
           bash reference/build.sh -cadcraft -tag=v0.22.1 --noupdate \
             -appname=CADCraft -packagename=com.artcraft.cadcraft.candidatev0221a1 \
             -appicon="$GITHUB_WORKSPACE/reference/assets/cadcraft/cc-icon-1024.png"
@@ -337,6 +339,7 @@ jobs:
           apk="dist/CADCraft-v0.22.1-android.1-ARM64-TEST.apk"
           unzip -t "$apk" | tail -1
           aapt dump badging "$apk" | tee dist/apk-badging.txt
+          if grep -E 'uses-permission.*android\.permission\.' dist/apk-badging.txt; then exit 1; fi
           grep -Fq "package: name='com.artcraft.cadcraft.candidatev0221a1'" dist/apk-badging.txt
           grep -Fq "versionName='0.22.1-android.1'" dist/apk-badging.txt
           grep -Fxq "native-code: 'arm64-v8a'" dist/apk-badging.txt

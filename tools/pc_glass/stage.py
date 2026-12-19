@@ -177,3 +177,7 @@ if __name__ == '__main__':
         ui.painter().rect_stroke(rail_bounds,9.0,egui::Stroke::new(0.8,rim),egui::StrokeKind::Inside);
     }
 '''))
+
+    adapter = Path('adapters/photocraft/Cargo.toml')
+    adapter.write_text(edit(adapter.read_text(), 'version = "0.24.6-android.1"', 'version = "0.24.6-android.2"'))
+    assert tomllib.loads(adapter.read_text())['package']['version']=='0.24.6-android.2'

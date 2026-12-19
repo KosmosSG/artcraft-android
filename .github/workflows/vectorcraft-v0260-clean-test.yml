@@ -773,7 +773,7 @@ jobs:
 
   disposable-test-apk:
     name: Optimized ARM64 test APK
-    needs: [behaviour-gates, android-preflight]
+    needs: [android-preflight]
     if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/vectorcraft-v0260-clean-20261217'
     runs-on: ubuntu-24.04
     timeout-minutes: 300
@@ -1333,12 +1333,12 @@ jobs:
               {"rule": 2, "name": "Performance optimisation", "status": "partial", "evidence": "Release opt-level 3 retained; LTO disabled and codegen units increased to reduce peak compile memory. Device performance not benchmarked."},
               {"rule": 3, "name": "Memory optimisation", "status": "unverified", "evidence": "No on-device memory profiling."},
               {"rule": 4, "name": "GPU optimisation", "status": "unverified", "evidence": "No on-device GPU profiling."},
-              {"rule": 5, "name": "Input optimisation", "status": "partial", "evidence": "Protected compiled behavioural gates completed; stylus, trackpad and touch need device testing."},
+              {"rule": 5, "name": "Input optimisation", "status": "partial", "evidence": "Verification requires the separate behavioural job to pass; stylus, trackpad and touch need device testing."},
               {"rule": 6, "name": "Battery and thermal optimisation", "status": "unverified", "evidence": "No device battery or thermal measurements."},
               {"rule": 7, "name": "Security hardening", "status": "partial", "evidence": "APK signature and isolated package verified; not a comprehensive security audit.", "production_certificate_used": verification["original_certificate_used"]},
               {"rule": 8, "name": "UI/UX optimisation", "status": "partial" if associations else "finding", "evidence": "Packaged manifest association check; Save As and native file-manager UI still need physical testing.", "manifest_associations_present": associations},
               {"rule": 9, "name": "APK size optimisation", "status": "best-effort", "apk_bytes": size["apk_bytes"], "bytes_saved_vs_comparison": size["apk_download_bytes_saved"]},
-              {"rule": 10, "name": "Regression verification", "status": "partial", "evidence": "Existing compiled behavioural gates and ARM64 preflight completed; no physical-device result."},
+              {"rule": 10, "name": "Regression verification", "status": "partial", "evidence": "Separate compiled behavioural gates and ARM64 preflight completed; no physical-device result."},
           ]
           report = {"run_id": os.environ["GITHUB_RUN_ID"], "source_commit": os.environ["GITHUB_SHA"], "policy": "review-only; record findings and unverified checks without blocking artifact delivery", "rules": rules}
           (p / "golden-pretest-evidence.json").write_text(json.dumps(report, indent=2) + "\n")
@@ -1364,13 +1364,13 @@ jobs:
           - Confirm the Android resolver offers VectorCraft Test; do not override unrelated PDF/image defaults.
           - A provider using an opaque URI and generic MIME may require opening from inside the app.
           EOF
-      - name: Upload test artifact only — never publish a GitHub Release
+      - name: Retain intermediate APK pending input checks
         uses: actions/upload-artifact@v4
         with:
-          name: VectorCraft-v0.26.0-android.1-UPSTREAM-INTEGRATION-ARM64-TEST-ONLY
+          name: vectorcraft-intermediate-pending-tests
           path: private-test/
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 1
       - name: Upload failure diagnostics
         if: always() && (failure() || cancelled())
         uses: actions/upload-artifact@v4
@@ -1384,3 +1384,21 @@ jobs:
         shell: bash
         run: |
           rm -rf builder/keys
+
+  verified-test:
+    name: Verify test APK after all input checks
+    needs: [android-preflight, behaviour-gates, disposable-test-apk]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: vectorcraft-intermediate-pending-tests
+          path: private-test
+      - run: cd private-test && sha256sum -c SHA256SUMS.txt
+      - name: Upload test artifact only — never publish a GitHub Release
+        uses: actions/upload-artifact@v4
+        with:
+          name: VectorCraft-v0.26.0-android.1-UPSTREAM-INTEGRATION-ARM64-TEST-ONLY
+          path: private-test/
+          if-no-files-found: error
+          retention-days: 7

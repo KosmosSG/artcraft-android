@@ -1028,6 +1028,8 @@ def main(root, baseline):
     file_manager_associations(root)
     import pen_input
     pen_input.patch(root)
+    import pen_route
+    pen_route.patch(root)
     print("PASS: combined protected-baseline transplant source stage")
 
 if __name__ == "__main__":

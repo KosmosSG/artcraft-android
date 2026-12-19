@@ -44,6 +44,6 @@ pub(crate) fn pc_composite(items: &mut Vec<ClippedShape>,screen:Rect) {
         }
     }
     if let Some(index)=items.iter().position(|item| uses_glass(&item.shape)) {
-        items.insert(index,ClippedShape{clip_rect:screen,shape:pc_panel(screen,40.0,255)});
+        items.insert(index,ClippedShape::new(screen,pc_panel(screen,40.0,255)));
     }
 }

@@ -43,7 +43,7 @@ jobs:
           test "$(git rev-list -n 1 photocraft-v0.24.6-android.1)" = "55bacaea6f2d8bd05669319f3f7c872c4321a869"
           git merge-base --is-ancestor 55bacaea6f2d8bd05669319f3f7c872c4321a869 HEAD
           test "$(git rev-list -n 1 photocraft-v0.24.5-android.1)" = "2e38ac275ef1fb66d8c54c4a9c936f3b16e5a259"
-          git diff --name-only 55bacaea6f2d8bd05669319f3f7c872c4321a869 HEAD | python3 -c 'import sys; a=[x.strip() for x in sys.stdin if x.strip()]; assert all(x.startswith("tools/pc_glass/") or x==".github/workflows/photocraft-glass-test.yml" for x in a),a
+          git diff --name-only 55bacaea6f2d8bd05669319f3f7c872c4321a869 HEAD | python3 -c 'import sys; a=[x.strip() for x in sys.stdin if x.strip()]; assert all(x.startswith("tools/pc_glass/") or x==".github/workflows/photocraft-glass-test.yml" for x in a),a'
       - name: Reconstruct exact published Android.5 overlays and reconcile against v0.24.2
         shell: bash
         run: |

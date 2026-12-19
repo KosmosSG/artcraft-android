@@ -17,6 +17,7 @@ static PC_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool
 /// Initialize the appearance from Android private storage.
 pub fn pc_load_appearance(dir: &std::path::Path) {
     let path = PC_PATH.get_or_init(||dir.join("photocraft-glass-v1"));
+    PC_CLEAR.store(std::fs::read_to_string(path.with_extension("material")).is_ok_and(|s|s.trim()=="clear"),std::sync::atomic::Ordering::Release);
     let mode = std::fs::read_to_string(path.with_extension("cursor")).ok()
         .and_then(|s|s.trim().parse::<u8>().ok()).filter(|v| *v < 3).unwrap_or(2);
     PC_CURSOR.store(mode,std::sync::atomic::Ordering::Release);
@@ -39,14 +40,59 @@ pub fn pc_set_appearance(enabled:bool) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Called by menu containers at their reserved background slot only.
-pub fn pc_popup(rect:Rect, dark:bool) -> Shape {
-    pc_panel(rect,if dark {-32.0} else {-30.0},255)
+static PC_CLEAR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The alternate high-transmission glass material.
+pub fn pc_clear() -> bool { PC_CLEAR.load(std::sync::atomic::Ordering::Acquire) }
+
+/// Keep material independent of the master switch and pen preference.
+pub fn pc_set_clear(clear:bool) -> std::io::Result<()> {
+    if let Some(path)=PC_PATH.get() {
+        let tmp=path.with_extension("material.tmp");
+        std::fs::write(&tmp,if clear {"clear"} else {"regular"})?;
+        std::fs::rename(tmp,path.with_extension("material"))?;
+    }
+    PC_CLEAR.store(clear,std::sync::atomic::Ordering::Release);
+    Ok(())
 }
 
-/// A steadier blur and deeper tint keep multiline copy legible over artwork.
-pub fn pc_dialog(rect:Rect, dark:bool) -> Shape {
-    pc_panel(rect,if dark {-34.0} else {-30.0},255)
+// Carry per-surface touch position and pressure in otherwise unused vertex RGB.
+// No extra widgets or input consumption. Keep the last position through release.
+fn pc_interactive(painter:&crate::Painter,rect:Rect,band:f32) -> Shape {
+    if !rect.is_finite() || rect.width()<=0.0 || rect.height()<=0.0 { return Shape::Noop; }
+    let ctx=painter.ctx();
+    let key=painter.layer_id().id.with(("pc_glass_press",band as i32));
+    let touch=ctx.input(|i| if i.pointer.primary_down() {i.pointer.interact_pos()} else {None})
+        .filter(|pos|rect.contains(*pos));
+    let down=touch.is_some();
+    let pressure=ctx.animate_bool_with_time(key,down,if down {0.180} else {0.320});
+    let mut loc=crate::vec2(0.5,0.5);
+    if pressure>0.0 || down {
+        loc=ctx.data_mut(|data| {
+            if let Some(pos)=touch {
+                let delta=pos-rect.min;
+                let uv=crate::vec2(delta.x/rect.width(),delta.y/rect.height());
+                data.insert_temp(key,uv);
+                uv
+            } else { data.get_temp::<crate::Vec2>(key).unwrap_or(crate::vec2(0.5,0.5)) }
+        });
+    }
+    let byte=|v:f32| (v.clamp(0.0,1.0)*255.0).round() as u8;
+    let mut mesh=epaint::Mesh::with_texture(PC_GLASS);
+    let y=if pc_clear(){2.0}else{0.0};
+    mesh.add_rect_with_uv(rect,Rect::from_min_max(crate::pos2(band,y),crate::pos2(band+1.0,y+1.0)),
+        epaint::Color32::from_rgb(byte(loc.x),byte(loc.y),byte(pressure)));
+    Shape::mesh(mesh)
+}
+
+/// Glass menu or dropdown.
+pub fn pc_popup(rect:Rect,dark:bool,painter:&crate::Painter)->Shape {
+    pc_interactive(painter,rect,if dark {-32.0} else {-30.0})
+}
+
+/// Glass modal or tool window.
+pub fn pc_dialog(rect:Rect,dark:bool,painter:&crate::Painter)->Shape {
+    pc_interactive(painter,rect,if dark {-34.0} else {-30.0})
 }
 
 static PC_CURSOR: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);

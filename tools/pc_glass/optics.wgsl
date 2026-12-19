@@ -1,5 +1,6 @@
 // PhotoCraft WGSL port of the single-lens path in QWEA0/Liquid-Glass-Android
-// 09006632f03cd07eb5341a27b16175eee0fcd1ab / GlassLensRenderer.kt. Fixed light, no press.
+// 09006632f03cd07eb5341a27b16175eee0fcd1ab / GlassLensRenderer.kt. V2 fixed light and local press.
+// https://github.com/QWEA0/Liquid-Glass-Android/blob/main/docs/LIQUID_GLASS_V2.md
 // Backdrop prefilter replaces Android RenderEffect on the WGPU surface.
 // MIT License
 //
@@ -54,11 +55,13 @@ fn pc_glass_optics(v: VertexOutput, linear_target: bool, deriv: vec2<f32>) -> ve
     let light = uv.x > -31.0 || uv.x < -37.0;
     let dialog = uv.x < -32.5 && uv.x > -34.5;
     var unit = uv + vec2<f32>(select(select(select(32.0,34.0,dialog),30.0,light),select(select(36.0,38.0,light),40.0,pen),wheel),0.0);
+    let clear_material = uv.y > 1.5;
+    if clear_material { unit.y -= 2.0; }
     if compass { unit.x = uv.x+42.0; }
     if clear_lens { unit.x = uv.x+select(44.0,46.0,show_pinpoint); }
     let extent = vec2<f32>(0.5) / max(deriv,vec2<f32>(0.000001));
     let p = (unit * 2.0 - 1.0) * extent;
-    let radius = min(min(extent.x,extent.y),select(10.0*scale,extent.x,wheel));
+    let radius = min(min(extent.x,extent.y),select(14.0*scale,extent.x,wheel));
     let q = abs(p) - extent + vec2<f32>(radius);
     let outer = max(q,vec2<f32>(0.0));
     let dist = length(outer) + min(max(q.x,q.y),0.0) - radius;
@@ -109,19 +112,30 @@ fn pc_glass_optics(v: VertexOutput, linear_target: bool, deriv: vec2<f32>) -> ve
     // straight-edge normal where the rounded corner gradient is zero.
     let straight = select(vec2<f32>(0.0,sign(p.y)),vec2<f32>(sign(p.x),0.0),q.x>q.y);
     let n = select(straight,normal,length(outer)>0.001);
-    let bevel = min(min(extent.x,extent.y),select(13.0,19.0,wheel)*scale);
-    let t = clamp(-dist/max(bevel,1.0),0.0,1.0);
-    let falloff = 1.10;
-    let g_b = pow(5.0,-falloff);
-    let slope = (pow(1.0+4.0*t,-falloff)-g_b)/(1.0-g_b);
-    let offset = -n * slope * min(12.0*scale,bevel*0.88)/dim;
-    let lens = center+offset;
-    let level = min(i32(textureNumLevels(r_tex_color))-1,select(2,3,scale>1.15 || dialog));
+    // V2 adaptive scaling. Distances are framebuffer pixels, not dp.
+    let short_side = 2.0*min(extent.x,extent.y);
+    let bevel = clamp(short_side*0.30,2.0,48.0);
+    let reach = min(160.0,0.70*short_side*min(1.0,short_side/max(110.0*scale,1.0)));
+    let t = clamp(-dist/bevel,0.0,1.0);
+    let slope = (1.0/pow(1.0+4.0*t,2.0)-0.04)/0.96;
+    let params = clamp(v.color.rgb/max(v.color.a,0.001),vec3<f32>(0.0),vec3<f32>(1.0));
+    let press = select(params.b,0.0,wheel);
+    let refr = reach*(1.0+0.60*press);
+    var offset = -n*slope*refr;
+    if press>0.0 {
+        // Smooth the central singularity and confine the bump to the touched row.
+        let delta = (unit-params.xy)*2.0*extent;
+        let sigma = clamp(short_side*0.5,1.0,110.0*scale);
+        let bump = press*exp(-dot(delta,delta)/(0.30*sigma*sigma));
+        offset -= delta*(bump*min(0.18,refr/(sigma*5.0)));
+    }
+    let lens = center+offset/dim;
+    let level = min(i32(textureNumLevels(r_tex_color))-1,select(2,3,!clear_material && (scale>1.15 || dialog)));
     var rgb = pc_blurred(lens,level);
-    if slope > 0.001 {
-        // Separate the colour channels only in the bevel, softening across its normal.
-        let shift = offset * (0.16*slope);
-        let soften = n*(1.6*scale*slope)/dim;
+    if slope > 0.002 {
+        // Inward mirror band. Filter along the outward normal to avoid hard fringes.
+        let shift = offset*(0.10*slope)/dim;
+        let soften = n*(2.0*slope)/dim;
         let lod = f32(max(0,level-1));
         let red = lens-shift;
         let blue = lens+shift;
@@ -131,7 +145,7 @@ fn pc_glass_optics(v: VertexOutput, linear_target: bool, deriv: vec2<f32>) -> ve
             + textureSampleLevel(r_tex_color,r_tex_sampler,lens+soften,lod).g;
         let c = textureSampleLevel(r_tex_color,r_tex_sampler,blue-soften,lod).b
             + textureSampleLevel(r_tex_color,r_tex_sampler,blue+soften,lod).b;
-        rgb = mix(rgb,vec3<f32>(a,b,c)*0.5,0.65*slope);
+        rgb = mix(rgb,vec3<f32>(a,b,c)*0.5,0.74*slope);
     }
     if linear_target { rgb = gamma_from_linear_rgb(rgb); }
     let lum = dot(rgb,weights);
@@ -139,18 +153,23 @@ fn pc_glass_optics(v: VertexOutput, linear_target: bool, deriv: vec2<f32>) -> ve
     let room = 1.0-smoothstep(0.2,0.85,sat);
     let hl = 1.0-smoothstep(0.75,0.98,lum);
     let vivid = mix(vec3<f32>(lum),rgb,1.0+0.26*mix(0.3,1.0,room*hl));
-    let ink = mix(vivid,vec3<f32>(0.055,0.079,0.11),mix(0.20,0.64,smoothstep(0.15,0.91,lum)));
-    let paper = mix(vivid,vec3<f32>(0.96,0.98,1.0),mix(0.77,0.41,lum));
-    let facing = dot(n,vec2<f32>(-0.6,-0.8));
+    // Compress highlights smoothly to preserve foreground contrast on mixed artwork.
+    let e = smoothstep(0.35,0.75,lum);
+    let tint = mix(vec3<f32>(0.12,0.155,0.19),vec3<f32>(0.075,0.09,0.12),e);
+    let regular = mix(vivid/(1.0+1.20*lum),tint,0.29);
+    let transparent_ink = vivid*(0.76-0.35*e);
+    let ink = select(regular,transparent_ink,clear_material);
+    let paper = mix(vivid,vec3<f32>(0.96,0.98,1.0),select(0.74,0.57,clear_material)-0.24*lum);
+    let facing = dot(n,vec2<f32>(-0.8660254,-0.5));
     let front = pow(max(facing,0.0),4.5);
     let back = pow(max(-facing,0.0),4.5);
-    let band_w = clamp(bevel*0.30,2.0,8.0);
-    let d = dist/max(scale*0.68,1.0);
-    let cov = clamp(0.5-dist/1.5,0.0,1.0);
+    let band_w = clamp(bevel*0.30,2.0,clamp(short_side*0.05,2.0,6.0));
+    let d = dist;
+    let cov = clamp(0.5-d/1.5,0.0,1.0);
     let glow_in = clamp((-d-1.0)/2.0,0.0,1.0);
     let glow = glow_in*pow(clamp(1.0-(-d-3.0)/band_w,0.0,1.0),1.5)*cov;
     let hair = clamp(1.0-abs(d+1.0)/2.0,0.0,1.0)*cov;
-    let spec = hair*(0.13+0.70*(front+back))+glow*0.10*front;
+    let spec = (hair*0.70*(front+back)+glow*0.10*front)*(1.0-0.35*press);
     var result = clamp(select(ink,paper,light)+vec3<f32>(spec),vec3<f32>(0.0),vec3<f32>(1.0));
     if linear_target { result = linear_from_gamma_rgb(result); }
     let alpha = cov*v.color.a;

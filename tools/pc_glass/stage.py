@@ -45,9 +45,9 @@ if __name__ == '__main__':
         if matches!(kind, SurfaceKind::Popup | SurfaceKind::Dialog) && egui::layers::pc_glass_enabled() {
             let fill = surface_style(tokens,kind).fill;
             let shape = if matches!(kind, SurfaceKind::Dialog) {
-                egui::layers::pc_dialog(rect,fill.g() < 128)
+                egui::layers::pc_dialog(rect,fill.g() < 128,&self.painter)
             } else {
-                egui::layers::pc_popup(rect,fill.g() < 128)
+                egui::layers::pc_popup(rect,fill.g() < 128,&self.painter)
             };
             self.painter.set(self.slot,shape);
             return;
@@ -70,7 +70,7 @@ s = edit(p.read_text(),'            let inner = frame.show(ui, content).inner;',
                 clear.stroke.color = crate::Color32::TRANSPARENT;
                 let shown = clear.show(ui,content);
                 let bounds = shown.response.rect - clear.outer_margin;
-                ui.painter().set(slot,crate::layers::pc_popup(bounds,ui.visuals().dark_mode));
+                ui.painter().set(slot,crate::layers::pc_popup(bounds,ui.visuals().dark_mode,ui.painter()));
                 shown.inner
             } else { frame.show(ui,content).inner };''')
 p.write_text(s)
@@ -90,7 +90,7 @@ anchor = '            let outer_rect = outer_response.response.rect;'
 s = edit(s,anchor,anchor+'''
             if let Some(slot) = pc_slot {
                 let rect = outer_rect - window_frame.outer_margin;
-                area_content_ui.painter().set(slot,crate::layers::pc_dialog(rect, window_frame.fill.g() < 128));
+                area_content_ui.painter().set(slot,crate::layers::pc_dialog(rect, window_frame.fill.g() < 128,area_content_ui.painter()));
             }''')
 anchor = '        if expanded {\n            header_frame.corner_radius.sw = 0;'
 s = edit(s,anchor,'''        if crate::layers::pc_glass_enabled() && frame.fill.a() != 0 {
@@ -241,8 +241,9 @@ if __name__ == '__main__':
                 } else {
                 let mut disk = egui::epaint::Mesh::with_texture(egui::TextureId::User(u64::MAX-42));
                 let band = if dark { -36.0 } else { -38.0 };
+                let material = if egui::layers::pc_clear() {2.0} else {0.0};
                 disk.add_rect_with_uv(egui::Rect::from_center_size(c,vec2(2.0*R*scale,2.0*R*scale)),
-                    egui::Rect::from_min_max(egui::pos2(band,0.0),egui::pos2(band+1.0,1.0)),
+                    egui::Rect::from_min_max(egui::pos2(band,material),egui::pos2(band+1.0,material+1.0)),
                     Color32::from_white_alpha((255.0*self.opacity_percent/100.0) as u8));
                 painter.add(Shape::mesh(disk));\n                }
                 '''+s[j:]
@@ -332,6 +333,19 @@ if __name__ == '__main__':
                     }
                 }
                 if glass {
+                    ui.menu_button("Glass material", |ui| {
+                        let mut clear=egui::layers::pc_clear();
+                        for (value,name) in [(false,"Regular"),(true,"Clear")] {
+                            if ui.radio_value(&mut clear,value,name).changed() {
+                                if let Err(err)=egui::layers::pc_set_clear(clear) {
+                                    ui.label(format!("Could not save glass material ({err})"));
+                                } else {
+                                    ui.ctx().request_repaint();
+                                    ui.close();
+                                }
+                            }
+                        }
+                    });
                     ui.menu_button("Stylus hover cursor", |ui| {
                         let mut style = egui::layers::pc_cursor_style();
                         for (value,name) in [(0,"Clear"),(1,"Ice blue"),(2,"Clear + Precision")] {

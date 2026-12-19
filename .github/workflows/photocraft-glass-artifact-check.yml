@@ -1,0 +1,25 @@
+name: Verify downloaded PhotoCraft glass Build 4
+on:
+  push:
+    branches: [verify/photocraft-glass-build4-20261219]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  integrity:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50437835142
+          artifact-ids: 17289963039
+          merge-multiple: true
+          path: verified
+      - run: |
+          set -euo pipefail
+          grep -F 'commit=9de26c5db70dfc2aa16e8c8c8c813cfacecc682a' verified/SOURCE.txt
+          sha256sum -c verified/SHA256SUMS.txt
+          sha256sum verified/*.apk
+          stat -c '%s bytes' verified/*.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs verified/*.apk

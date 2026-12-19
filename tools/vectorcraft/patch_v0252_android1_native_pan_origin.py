@@ -55,7 +55,8 @@ def patch(winit: Path) -> None:
     # of the Java SurfaceView listener. Do not classify fingers or mice as pens.
     pen_anchor = "                let device = device_kind::classify("
     assert generated.count(pen_anchor) == 1
-    generated = generated.replace(pen_anchor, """                let vc_pen = matches!(tool_type, ToolType::Stylus | ToolType::Eraser);
+    generated = generated.replace(pen_anchor, """                let vc_pen = matches!(tool_type, ToolType::Stylus | ToolType::Eraser)
+                    || (matches!(tool_type, ToolType::Unknown) && u32::from(motion_event.source()) & 0x4002 == 0x4002);
                 let vc_action = motion_event.action();
                 let vc_pen_button = vc_pen && matches!(motion_event.action_button(),
                     Button::StylusPrimary | Button::StylusSecondary);
@@ -65,7 +66,12 @@ def patch(winit: Path) -> None:
                     let hover = matches!(vc_action, MotionAction::HoverEnter | MotionAction::HoverMove);
                     let edge = matches!(vc_action, MotionAction::ButtonPress | MotionAction::ButtonRelease);
                     if hover || edge {
-                        crate::platform::android::vc_pen_observe(hover, held || (vc_pen_button && vc_action == MotionAction::ButtonPress));
+                        if let Some(p) = motion_event.pointers().next() {
+                            let pt = pointer_position(&p);
+                            let pressed = vc_action != MotionAction::ButtonRelease &&
+                                (held || (vc_pen_button && vc_action == MotionAction::ButtonPress));
+                            crate::platform::android::vc_pen_observe(hover || vc_pen_button, pressed, pt.x as f32, pt.y as f32);
+                        }
                     } else if matches!(vc_action, MotionAction::HoverExit | MotionAction::Down | MotionAction::Cancel) {
                         crate::platform::android::vc_pen_clear();
                     }
@@ -78,6 +84,14 @@ def patch(winit: Path) -> None:
     generated = generated.replace(button_anchor, """                    MotionAction::ButtonPress | MotionAction::ButtonRelease
                         if vc_pen_button && crate::platform::android::vc_pen_hovering() && crate::platform::android::vc_pen_wheel_enabled() => {}
 """ + button_anchor, 1)
+    key_anchor = "                match key.key_code() {"
+    assert generated.count(key_anchor)==1
+    generated=generated.replace(key_anchor,key_anchor+"""
+                    code if matches!(u32::from(code), 308 | 309) && crate::platform::android::vc_pen_wheel_enabled() => {
+                        if matches!(key.action(), KeyAction::Down) && key.repeat_count() == 0 {
+                            crate::platform::android::vc_pen_key_press();
+                        }
+                    }""")
     pen_api = """
 // VectorCraft: native hover and side-button state (no synthetic key or click).
 static VC_PEN_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -88,16 +102,24 @@ pub fn vc_pen_set_enabled(enabled: bool) {
 pub fn vc_pen_wheel_enabled() -> bool {
     VC_PEN_ENABLED.load(std::sync::atomic::Ordering::Acquire)
 }
-static VC_PEN: std::sync::Mutex<(bool, bool, bool)> = std::sync::Mutex::new((false, false, false));
-pub(crate) fn vc_pen_observe(hover: bool, held: bool) {
+static VC_PEN: std::sync::Mutex<(bool, bool, bool, Option<(f32,f32)>)> = std::sync::Mutex::new((false,false,false,None));
+pub fn vc_pen_position() -> Option<(f32,f32)> {
+    VC_PEN.lock().ok().and_then(|state| state.3)
+}
+pub(crate) fn vc_pen_key_press() {
+    if let Ok(mut state) = VC_PEN.lock() { state.2 = true; }
+}
+pub(crate) fn vc_pen_observe(hover: bool, held: bool, x: f32, y: f32) {
     if let Ok(mut state) = VC_PEN.lock() {
         state.0 |= hover;
+        if state.0 && x.is_finite() && y.is_finite() { state.3 = Some((x,y)); }
         if state.0 && held && !state.1 && vc_pen_wheel_enabled() { state.2 = true; }
         state.1 = held;
     }
 }
 pub(crate) fn vc_pen_clear() {
     if let Ok(mut state) = VC_PEN.lock() {
+        state.3 = None;
         state.0 = false;
         state.1 = false;
     }

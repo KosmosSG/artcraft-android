@@ -1026,6 +1026,8 @@ def main(root, baseline):
     save_format_selector(root)
     save_preview_escape(root)
     file_manager_associations(root)
+    import pen_input
+    pen_input.patch(root)
     print("PASS: combined protected-baseline transplant source stage")
 
 if __name__ == "__main__":

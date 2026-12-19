@@ -242,7 +242,39 @@ if __name__ == '__main__':
                 '''+s[j:]
     s = edit(s,'} else { normal }.gamma_multiply(self.opacity_percent / 100.0);',
                 '} else { normal }.gamma_multiply((if !glass {1.0} else if active {0.78} else if i%2==0 {0.10} else {0.21}) * self.opacity_percent / 100.0);')
+
+    # Keep hit testing in the coordinate system of the last frame the user saw.
+    s = edit(s, 'opened_at: Instant,', 'opened_at: Instant,\n    shown_pose: (f32,f32),')
+    s = edit(s, 'action: None, opened_at: Instant::now(),','action: None, opened_at: Instant::now(), shown_pose: (1.0,0.0),')
+    s = edit(s,'self.opened_at = Instant::now();','self.opened_at = Instant::now();\n                    self.shown_pose = (self.scale(),0.0);')
+    s = edit(s,'fn hit(center: Pos2, pos: Pos2, scale: f32)', 'fn hit(center: Pos2, pos: Pos2, scale: f32, angle: f32)')
+    s = edit(s,'.atan2(vector.x).to_degrees() + 112.5','.atan2(vector.x).to_degrees() - angle + 112.5')
+    s = edit(s,'Self::hit(center, pos, self.scale())','Self::hit(center, pos, self.shown_pose.0, self.shown_pose.1)')
+    a = s.index('let t = (self.opened_at.elapsed()')
+    b = s.index('let size = SIZE * scale;',a)
+    s = s[:a]+'''let t = (self.opened_at.elapsed().as_secs_f32() / 0.22).clamp(0.0,1.0);
+        if t < 1.0 { ctx.request_repaint(); }
+        let remaining = (1.0 - t).powi(3);
+        let angle = -36.0 * remaining;
+        let scale = (1.0 - 0.14 * remaining) * self.scale();
+        self.shown_pose = (scale,angle);
+        '''+s[b:]
+    s = edit(s,'Self::hit(center, p, scale)', 'Self::hit(center, p, scale, angle)')
+    s = edit(s,'self.paint_wheel(ui, rect, self.scale(), None);','self.paint_wheel(ui, rect, self.scale(), None, 0.0);')
+    s = edit(s,'self.paint_wheel(ui, rect, scale, highlighted);','self.paint_wheel(ui, rect, scale, highlighted, angle);')
+    s = edit(s,'scale: f32, highlighted: Option<usize>)','scale: f32, highlighted: Option<usize>, rotation: f32)')
+    s = edit(s,'let degrees = -90.0 + i as f32 * 45.0;', 'let degrees = -90.0 + rotation + i as f32 * 45.0;')
+    s = edit(s,'FontId::proportional(11.0), theme.text_dim);','FontId::proportional(11.0), if glass {theme.text} else {theme.text_dim});')
     wheel.write_text(s)
+
+    pen = wheel.parent/'pen_input.rs'
+    anchor = '        // PhotoCraft supplies a custom bitmap'
+    pen.write_text(edit(pen.read_text(),anchor,'''        // Only a genuine hover sample gets the lens. Preserve bitmap hotspot and tool size.
+        if self.hover == Some(pos) && !self.down && egui::layers::pc_glass_enabled() {
+            painter.add(egui::layers::pc_pen_lens(pos));
+        }
+'''+anchor))
+
     bar = up/'crates/ui-egui/src/menus/bar.rs'
     s = bar.read_text()
     anchor = '    MenuBarUi::new(&model.bar)'
@@ -345,3 +377,25 @@ if __name__ == '__main__':
         'filename.setBackground(pcRounded(pcGlass ? 0x820c141f : Color.rgb(48, 48, 48), pcGlass ? 0x75deeeff : Color.rgb(82, 82, 82), 7));')
     activity.write_text(s[:start]+(here/'save_glass.java.inc').read_text()+d+s[end:])
     print('PASS native Save As and shared dialog and floating window glass, independent workspace copy')
+
+    s = brand.read_text()
+    i = s.index('            ui.menu_button("Stylus Wheel", |ui| {')
+    j = s.index('                    crate::menus::artcraft_queue_pc_menu_action(34);',i)
+    k = s.index('            });',s.index('action(ui, "Customization", 35);',j))+len('            });')
+    s = s[:i]+'''            let wheel_on = ui.ctx().data(|d|
+                d.get_temp::<bool>(egui::Id::new("pc_stylus_wheel_enabled")).unwrap_or(false));
+            let wheel_menu = ui.menu_button("Stylus Wheel", |ui| {
+                let mut enabled = wheel_on;
+                if ui.checkbox(&mut enabled, "Enable Stylus Wheel").changed() {
+'''+s[j:k]+'''
+            if wheel_on {
+                // Draw the tick next to the submenu arrow, independent of installed fonts.
+                let r = wheel_menu.response.rect;
+                let c = egui::pos2(r.right()-ui.spacing().icon_width-16.0, r.center().y);
+                let ink = if ui.visuals().dark_mode {egui::Color32::from_rgb(104,207,255)}
+                          else {egui::Color32::from_rgb(0,87,159)};
+                ui.painter().add(egui::Shape::line(vec![c+egui::vec2(-5.0,0.0),
+                    c+egui::vec2(-1.5,3.5),c+egui::vec2(5.0,-4.0)],egui::Stroke::new(2.0,ink)));
+            }'''+s[k:]
+    brand.write_text(s)
+    print('PASS wheel checkmark, animated hit geometry and pen hover lens staged')

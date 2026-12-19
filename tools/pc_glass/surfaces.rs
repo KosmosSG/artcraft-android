@@ -45,3 +45,8 @@ pub fn pc_popup(rect:Rect, dark:bool) -> Shape {
 pub fn pc_dialog(rect:Rect, dark:bool) -> Shape {
     pc_panel(rect,if dark {-34.0} else {-30.0},255)
 }
+
+/// A small optical ring. The inner opening leaves the actual stylus tip clear.
+pub fn pc_pen_lens(pos: crate::Pos2) -> Shape {
+    pc_panel(Rect::from_center_size(pos,crate::vec2(24.0,24.0)),-40.0,235)
+}

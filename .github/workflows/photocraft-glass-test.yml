@@ -1,4 +1,4 @@
-name: PhotoCraft v0.24.6 Android.2 Liquid Glass Build 1 isolated ARM64 candidate
+name: PhotoCraft v0.24.6 Android.2 Liquid Glass Build 2 isolated ARM64 candidate
 on:
   push:
     branches:
@@ -1704,12 +1704,12 @@ jobs:
           bash build.sh -photocraft -packagename=com.artcraft.photocraft.candidate_v0246glass
           test -s output/photocraft-0.24.6.apk
           mkdir -p verified
-          cp output/photocraft-0.24.6.apk verified/PhotoCraft-v0.24.6-android.2-Glass-Build1-ARM64-TEST.apk
+          cp output/photocraft-0.24.6.apk verified/PhotoCraft-v0.24.6-android.2-Glass-Build2-ARM64-TEST.apk
       - name: Verify candidate APK package, version, ABI and disposable signature
         shell: bash
         run: |
           set -euo pipefail
-          APK=verified/PhotoCraft-v0.24.6-android.2-Glass-Build1-ARM64-TEST.apk
+          APK=verified/PhotoCraft-v0.24.6-android.2-Glass-Build2-ARM64-TEST.apk
           AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
           APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           "$AAPT" dump badging "$APK" | tee verified/package.txt
@@ -1752,7 +1752,7 @@ jobs:
           python3 - <<'PY'
           import json
           from pathlib import Path
-          apk=Path("verified/PhotoCraft-v0.24.6-android.2-Glass-Build1-ARM64-TEST.apk")
+          apk=Path("verified/PhotoCraft-v0.24.6-android.2-Glass-Build2-ARM64-TEST.apk")
           review=Path("preservation-report/v0246-code-review-diff-check.txt")
           rules={
             "Code review":{"status":"reviewed_with_limits","detail":"Overlay whitespace check; semantic review and runtime verification not complete","diff_check":review.read_text()[:8000]},
@@ -1776,7 +1776,7 @@ jobs:
       - name: Upload verified isolated test APK to Actions only
         uses: actions/upload-artifact@v4
         with:
-          name: PhotoCraft-v0.24.6-android.2-Glass-Build1-ARM64-TEST
+          name: PhotoCraft-v0.24.6-android.2-Glass-Build2-ARM64-TEST
           path: verified/
           if-no-files-found: error
           retention-days: 14
@@ -1784,7 +1784,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: PhotoCraft-v0246-android2-glass-build1-evidence
+          name: PhotoCraft-v0246-android2-glass-build2-evidence
           path: |
             preservation-report/
             logs/photocraft*.log

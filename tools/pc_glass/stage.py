@@ -47,10 +47,25 @@ s = s[:end]+'''        self.pc_range(render_pass, paint_jobs, screen_descriptor,
     }
 
     pub(crate) fn pc_bind(&mut self, device: &wgpu::Device, view: &wgpu::TextureView) {
-        let id = self.register_native_texture(device, view, wgpu::FilterMode::Linear);
-        if let Some(t) = self.textures.remove(&id) {
-            self.textures.insert(epaint::TextureId::User(u64::MAX-42), t);
-        }
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let flags = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label:Some("pc_glass_optics"), contents:bytemuck::bytes_of(&[0u32,1,0,0]),
+            usage:wgpu::BufferUsages::UNIFORM,
+        });
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label:Some("pc_glass_optics"), layout:&self.texture_bind_group_layout,
+            entries:&[
+                wgpu::BindGroupEntry {binding:0,resource:wgpu::BindingResource::TextureView(view)},
+                wgpu::BindGroupEntry {binding:1,resource:wgpu::BindingResource::Sampler(&sampler)},
+                wgpu::BindGroupEntry {binding:2,resource:flags.as_entire_binding()},
+            ],
+        });
+        self.textures.insert(epaint::TextureId::User(u64::MAX-42), Texture {
+            texture:None,bind_group,options:None,
+        });
     }
 
 '''+sig.replace('pub fn render(', 'pub(crate) fn pc_range(').replace('    ) {','        skip: usize,\n    ) {')+s[end:]
@@ -76,10 +91,11 @@ s = edit(s,anchor,'''        let cut = clipped_primitives.iter().position(|job| 
                     usage:wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
                     view_formats:&[],
                 }));
+                let view = self.pc_target.as_ref().unwrap().create_view(&Default::default());
+                render_state.renderer.write().pc_bind(&render_state.device,&view);
+                return view;
             }
-            let view = self.pc_target.as_ref().unwrap().create_view(&Default::default());
-            render_state.renderer.write().pc_bind(&render_state.device,&view);
-            view
+            self.pc_target.as_ref().unwrap().create_view(&Default::default())
         });
 '''+anchor)
 start = s.index('            let render_pass = encoder.begin_render_pass',s.index('let target_view = target_texture'))
@@ -101,18 +117,16 @@ s = p.read_text()
 for mode in ('linear','gamma'):
     a = 'fn fs_main_'+mode+'_framebuffer(in: VertexOutput) -> @location(0) vec4<f32> {'
     i = s.index(a)
-    j = s.index('    var out_color_gamma',i)
-    s = s[:j]+'''    let deriv = fwidth(in.tex_coord);
-    if in.tex_coord.x < -28.0 && in.tex_coord.x >= -36.01 {
+    j = i+len(a)
+    s = s[:j]+'''
+    if r_tex_flags[1] == 1u {
+        let deriv = fwidth(in.tex_coord);
+        if in.tex_coord.x > 39.0 {
+            return textureSampleLevel(r_tex_color,r_tex_sampler,in.tex_coord-vec2<f32>(40.0,0.0),0.0);
+        }
         return pc_glass_optics(in, '''+('true' if mode=='linear' else 'false')+''', deriv);
     }
 '''+s[j:]
-    if mode in ('linear','gamma'):
-        a = '    let deriv = fwidth(in.tex_coord);'
-        s = s[:i]+s[i:].replace(a,a+'''
-    if in.tex_coord.x > 39.99 && in.tex_coord.x <= 41.01 {
-        return textureSampleLevel(r_tex_color,r_tex_sampler,in.tex_coord-vec2<f32>(40.0,0.0),0.0);
-    }''',1)
 p.write_text(s+(here/'optics.wgsl').read_text())
 
 if __name__ == '__main__':
@@ -147,3 +161,19 @@ if __name__ == '__main__':
     bar.write_text(s)
     run('git','-C',str(fork),'diff','--stat')
     print('Glass surfaces, wheel and WGPU renderer staged')
+
+    tools = up/'crates/ui-egui/src/panels/toolbar.rs'
+    anchor = 'pub fn toolbar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {'
+    tools.write_text(edit(tools.read_text(),anchor,anchor+'''
+    // The rail has its own layout slot. Avoid a second full canvas pass for docked UI.
+    let rail_bounds = ui.available_rect_before_wrap().shrink(1.0);
+    if rail_bounds.is_finite() && rail_bounds.width() < 180.0 && rail_bounds.height() > 48.0 {
+        let (tint,rim) = if ui.visuals().dark_mode {
+            (egui::Color32::from_rgba_unmultiplied(50,83,108,42), egui::Color32::from_white_alpha(42))
+        } else {
+            (egui::Color32::from_white_alpha(62), egui::Color32::from_black_alpha(28))
+        };
+        ui.painter().rect_filled(rail_bounds,9.0,tint);
+        ui.painter().rect_stroke(rail_bounds,9.0,egui::Stroke::new(0.8,rim),egui::StrokeKind::Inside);
+    }
+'''))

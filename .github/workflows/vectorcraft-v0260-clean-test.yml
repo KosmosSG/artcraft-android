@@ -347,6 +347,9 @@ jobs:
           grep -Fq 'vc_android_hoverless_pinch_never_routes_to_two_opted_in_canvases' "$RUNNER_TEMP/vc-wheel-tests.log"
           cargo test --manifest-path builder/source/vectorcraft/Cargo.toml -p vectorcraft-ui-egui --lib android14_inplace_pan --no-default-features | tee "$RUNNER_TEMP/vc-raster-tests.log"
           grep -Fq 'android14_inplace_pan_matches_original_pixels_in_every_direction' "$RUNNER_TEMP/vc-raster-tests.log"
+          cargo test --manifest-path builder/source/vectorcraft/Cargo.toml -p vectorcraft-ui-egui --lib android_pen_ --no-default-features | tee "$RUNNER_TEMP/vc-pen-panel.log"
+          grep -Fq 'android_pen_align_flyout_keeps_wheel_available ... ok' "$RUNNER_TEMP/vc-pen-panel.log"
+          grep -Fq 'android_pen_modal_still_blocks_wheel ... ok' "$RUNNER_TEMP/vc-pen-panel.log"
           cargo test --manifest-path builder/source/vectorcraft/Cargo.toml -p vectorcraft-ui-egui --lib unsaved::tests --no-default-features
           python3 android-port/tools/vectorcraft/run_staged_input_tests.py builder
           python3 android-port/tools/vectorcraft/run_staged_input_tests.py android-port

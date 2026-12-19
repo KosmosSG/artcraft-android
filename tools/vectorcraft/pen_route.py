@@ -80,10 +80,82 @@ def patch(root, test=True):
                 ctx.request_repaint();
                 continue;
             }
-            if wheel_blocked {
-                self.stylus_wheel.notify("Pen detected. Close menus or finish editing first.");
+            if let Some(reason) = wheel_block_reason {
+                self.stylus_wheel.notify(reason);
                 ctx.request_repaint();
             }''')
+    # Use the same last-pass overlay ownership as upstream keyboard shortcuts.
+    # A workspace panel in the icon column is modeless, even with a popup rank.
+    s=one(s,'''        let wheel_blocked = self.inner.session.active().is_none()
+            || self.inner.session.tool_wants_text() || ctx.text_edit_focused()
+            || self.inner.android_dialog_open() || self.inner.ui.palette_open
+            || egui::Popup::is_any_open(ctx);''','''        let wheel_block_reason = self.inner.android_pen_block_reason(ctx);
+        let wheel_blocked = wheel_block_reason.is_some();''')
+    ui=root/"source/vectorcraft/crates/ui-egui/src"
+    lib=ui/"lib.rs"
+    api=lib.read_text()
+    assert "self.dialog_open(OpenFilter::Modal, false)" in api
+    assert "flyouts || !panel_docking::panel_layer(self, e.id)" in api
+    api+='''
+impl VectorcraftApp {
+    /// Dock panel flyouts leave commands available. Real modal dialogs, command
+    /// palettes, active text fields and dropdowns keep exclusive input.
+    #[cfg(any(target_os = "android", test))]
+    #[doc(hidden)]
+    pub fn android_pen_block_reason(&self, ctx: &egui::Context) -> Option<&'static str> {
+        if self.session.active().is_none() {
+            Some("Open a document to use the stylus wheel.")
+        } else if self.dialog_has_keys() || self.ui.palette_open || egui::Popup::is_any_open(ctx) {
+            Some("Close the menu or dialog to use the stylus wheel.")
+        } else if self.session.tool_wants_text() || ctx.text_edit_focused() {
+            Some("Finish editing text to use the stylus wheel.")
+        } else {
+            None
+        }
+    }
+}
+'''
+    lib.write_text(api)
+    tests=ui/"panel_docking/tests.rs"
+    tests.write_text(tests.read_text()+'''
+#[test]
+fn android_pen_align_flyout_keeps_wheel_available() {
+    let mut h = Harness::new();
+    assert_eq!(h.app.android_pen_block_reason(&h.ctx), None);
+    h.click(h.icon("transform").expect("Transform icon").center());
+    h.frames(2);
+    h.click(h.tab("align").expect("Align tab").center());
+    h.frames(2);
+    assert_eq!(flyout_tab(&h.layout(), "transform").as_deref(), Some("align"));
+    assert!(h.app.ui.open_panel.is_some());
+    assert!(h.app.any_dialog_open(), "reproduce the previous broad popup check");
+    assert_eq!(h.app.android_pen_block_reason(&h.ctx), None);
+    h.app.ui.palette_open = true;
+    assert!(h.app.android_pen_block_reason(&h.ctx).is_some());
+}
+
+#[test]
+fn android_pen_text_field_blocks_wheel_until_canvas_focus() {
+    let mut h = Harness::new();
+    h.app.run("window.panel", json!({"panel": "layers"})).unwrap();
+    h.frames(3);
+    let field = h.text_field("Search layers").expect("Layers search");
+    h.click(field);
+    h.frames(2);
+    assert!(h.app.android_pen_block_reason(&h.ctx).is_some());
+    let canvas = h.canvas();
+    h.click(canvas.right_bottom() - vec2(20.0,20.0));
+    h.frames(2);
+    assert_eq!(h.app.android_pen_block_reason(&h.ctx),None);
+}
+
+#[test]
+fn android_pen_modal_still_blocks_wheel() {
+    let mut h = Harness::new();
+    crate::menus::invoke(&mut h.app, "view.rotate", json!({}));
+    assert!(h.app.android_pen_block_reason(&h.ctx).is_some());
+}
+''')
     host.write_text(s)
     wheel=app/"src/stylus_wheel.rs"
     w=one(wheel.read_text(),"    fn notify(&mut self,","    pub(crate) fn notify(&mut self,")

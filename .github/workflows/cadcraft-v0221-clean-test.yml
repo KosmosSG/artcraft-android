@@ -356,13 +356,14 @@ jobs:
             unzip -p "$apk" "$dex" > "$RUNNER_TEMP/cadcraft-native/current.dex"
             strings "$RUNNER_TEMP/cadcraft-native/current.dex" >> "$RUNNER_TEMP/cadcraft-native/dex-strings"
           done < <(unzip -Z1 "$apk" | grep -E '^classes[0-9]*[.]dex$')
-          for symbol in CADCRAFT_EDGE_BACK_CONFIRMED cadDwgWorkerPath cadSetDwgWorkerPath libcadcraft_dwg_worker.so cadWheelButtonNative cadStylusHoverNative cadStylusIntercept cadMoveTaskToBackground moveTaskToBack registerOnBackInvokedCallback cadCheckUpdates "Checking for CADCraft updates"; do
+          for symbol in CADCRAFT_EDGE_BACK_CONFIRMED cadDwgWorkerPath cadSetDwgWorkerPath libcadcraft_dwg_worker.so cadWheelButtonNative cadStylusHoverNative cadStylusIntercept cadMoveTaskToBackground moveTaskToBack registerOnBackInvokedCallback cadCheckUpdates "Updates are disabled in this offline test build."; do
             if ! grep -Fq "$symbol" "$RUNNER_TEMP/cadcraft-native/dex-strings"; then
               echo "Missing expected Android DEX marker: $symbol"
               exit 1
             fi
           done
-          echo "All required native DEX markers verified."
+          if grep -Fq "Checking for CADCraft updates" "$RUNNER_TEMP/cadcraft-native/dex-strings"; then exit 1; fi
+          echo "Offline test and native DEX markers verified."
           aapt dump xmltree "$apk" AndroidManifest.xml > dist/manifest.txt
           echo "Checking packaged local DWG native executable..."
           unzip -p "$apk" lib/arm64-v8a/libcadcraft_dwg_worker.so > "$RUNNER_TEMP/cadcraft-native/dwg-worker"

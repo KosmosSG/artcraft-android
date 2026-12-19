@@ -48,14 +48,14 @@ fn pc_glass_optics(v: VertexOutput, linear_target: bool, deriv: vec2<f32>) -> ve
     let uv = v.tex_coord;
     let compass = uv.x < -40.5 && uv.x > -42.5;
     let pen = uv.x < -38.5 && !compass;
-    let precise = uv.x < -44.5;
+    let show_pinpoint = uv.x < -44.5;
     let clear_lens = uv.x < -42.5;
     let wheel = uv.x < -35.0;
     let light = uv.x > -31.0 || uv.x < -37.0;
     let dialog = uv.x < -32.5 && uv.x > -34.5;
     var unit = uv + vec2<f32>(select(select(select(32.0,34.0,dialog),30.0,light),select(select(36.0,38.0,light),40.0,pen),wheel),0.0);
     if compass { unit.x = uv.x+42.0; }
-    if clear_lens { unit.x = uv.x+select(44.0,46.0,precise); }
+    if clear_lens { unit.x = uv.x+select(44.0,46.0,show_pinpoint); }
     let extent = vec2<f32>(0.5) / max(deriv,vec2<f32>(0.000001));
     let p = (unit * 2.0 - 1.0) * extent;
     let radius = min(min(extent.x,extent.y),select(10.0*scale,extent.x,wheel));
@@ -96,7 +96,7 @@ fn pc_glass_optics(v: VertexOutput, linear_target: bool, deriv: vec2<f32>) -> ve
         tone = mix(tone,select(ice,white,clear_lens),glint*0.20*smoothstep(0.60,0.97,radial));
         let rim = mix(select(contrast,ice,compass),white,gleam);
         tone = mix(tone,rim,hair*(0.54+0.39*max(gleam,glint)));
-        if precise {
+        if show_pinpoint {
             let dot_radius = max(1.15,scale*0.92);
             let dot_coverage = 1.0-smoothstep(dot_radius-0.52,dot_radius+0.52,length(p));
             tone = mix(tone,select(white,ink,bright>0.48),dot_coverage);

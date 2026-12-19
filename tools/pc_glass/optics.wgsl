@@ -71,9 +71,22 @@ fn pc_glass_optics(v: VertexOutput, linear_target: bool, deriv: vec2<f32>) -> ve
     // Compact optics use the sharp source, without requesting a full blur pyramid.
     if pen || compass {
         let radial = length(p)/max(extent.x,1.0);
+        // The full hover lens samples the live canvas. Use a curved surface
+        // and Snell refraction, retaining the centre and original tool scale.
+        let incident = vec3<f32>(0.0,0.0,-1.0);
+        let xy = p/max(extent.x,1.0)*0.91;
+        let surface_n = normalize(vec3<f32>(xy,sqrt(max(0.001,1.0-dot(xy,xy)))));
+        let ray = refract(incident,surface_n,1.0/1.48);
+        let optical_path = extent.x*(0.46+0.22*surface_n.z);
+        let shift_uv = ray.xy*optical_path/(max(0.01,-ray.z)*dim);
         let bend = radial*(0.04 + 0.13*smoothstep(0.62,1.0,radial));
-        let at = center-normal*bend*extent.x/dim;
+        let at = center+select(-normal*bend*extent.x/dim,shift_uv,pen);
         var tone = textureSampleLevel(r_tex_color,r_tex_sampler,at,0.0).rgb;
+        if pen {
+            let fringe=shift_uv*0.085*radial*radial;
+            tone.r=textureSampleLevel(r_tex_color,r_tex_sampler,at-fringe,0.0).r;
+            tone.b=textureSampleLevel(r_tex_color,r_tex_sampler,at+fringe,0.0).b;
+        }
         if linear_target { tone = gamma_from_linear_rgb(tone); }
         let bright = smoothstep(0.30,0.74,dot(tone,weights));
         let edge_dist = -dist;
@@ -99,6 +112,12 @@ fn pc_glass_optics(v: VertexOutput, linear_target: bool, deriv: vec2<f32>) -> ve
         tone = mix(tone,select(ice,white,clear_lens),glint*0.20*smoothstep(0.60,0.97,radial));
         let rim = mix(select(contrast,ice,compass),white,gleam);
         tone = mix(tone,rim,hair*(0.54+0.39*max(gleam,glint)));
+        if pen {
+            let reflected=reflect(incident,surface_n);
+            let highlight=pow(max(0.0,dot(reflected,normalize(vec3<f32>(-0.52,-0.73,0.44)))),24.0);
+            let fresnel=0.04+0.96*pow(1.0-surface_n.z,5.0);
+            tone=mix(tone,white,clamp(highlight*0.68+fresnel*0.55,0.0,1.0));
+        }
         if show_pinpoint {
             let dot_radius = max(1.15,scale*0.92);
             let dot_coverage = 1.0-smoothstep(dot_radius-0.52,dot_radius+0.52,length(p));

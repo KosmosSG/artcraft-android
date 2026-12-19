@@ -12,19 +12,19 @@ fn pc_panel(rect: Rect, band: f32, alpha:u8) -> Shape {
 
 // Read once at Android startup, never on a paint or hover event.
 static PC_PATH: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
-static PC_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static PC_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 /// Initialize the appearance from Android private storage.
 pub fn pc_load_appearance(dir: &std::path::Path) {
     let path = PC_PATH.get_or_init(||dir.join("photocraft-glass-v1"));
-    PC_CLEAR.store(std::fs::read_to_string(path.with_extension("material")).is_ok_and(|s|s.trim()=="clear"),std::sync::atomic::Ordering::Release);
+    PC_CLEAR.store(std::fs::read_to_string(path.with_extension("material")).map_or(true,|s|s.trim()!="regular"),std::sync::atomic::Ordering::Release);
     let mode = std::fs::read_to_string(path.with_extension("cursor")).ok()
         .and_then(|s|s.trim().parse::<u8>().ok()).filter(|v| *v < 3).unwrap_or(2);
     PC_CURSOR.store(mode,std::sync::atomic::Ordering::Release);
-    PC_ENABLED.store(std::fs::read_to_string(path).is_ok_and(|v|v.trim()=="on"), std::sync::atomic::Ordering::Release);
+    PC_ENABLED.store(std::fs::read_to_string(path).map_or(true,|v|v.trim()!="off"), std::sync::atomic::Ordering::Release);
 }
 
-/// Classic is the default for new installs.
+/// Clear Liquid Glass is the default for new installs.
 pub fn pc_glass_enabled() -> bool {
     PC_ENABLED.load(std::sync::atomic::Ordering::Acquire)
 }
@@ -40,7 +40,7 @@ pub fn pc_set_appearance(enabled:bool) -> std::io::Result<()> {
     Ok(())
 }
 
-static PC_CLEAR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static PC_CLEAR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 /// The alternate high-transmission glass material.
 pub fn pc_clear() -> bool { PC_CLEAR.load(std::sync::atomic::Ordering::Acquire) }
@@ -117,8 +117,47 @@ pub fn pc_set_cursor_style(value:u8) -> std::io::Result<()> {
 /// Compact glass disc with a fixed geometric centre.
 pub fn pc_pen_lens(pos: crate::Pos2) -> Shape {
     let band = match pc_cursor_style() {0 => -44.0, 2 => -46.0, _ => -40.0};
-    pc_panel(Rect::from_center_size(pos,crate::vec2(20.0,20.0)),band,255)
+    pc_panel(Rect::from_center_size(pos,crate::vec2(23.0,23.0)),band,255)
 }
 
 /// Dark glass dial, independent of the brush and cursor size.
 pub fn pc_compass(rect:Rect) -> Shape { pc_panel(rect,-42.0,255) }
+
+/// Restyle only the wheel editor's controls. Reuse their precise painted geometry
+/// so scrolling, focus, drag values, icons and hit targets remain untouched.
+pub fn pc_wheel_controls(ui:&crate::Ui, first:ShapeIdx) {
+    if !pc_glass_enabled() { return; }
+    let dark = ui.visuals().dark_mode;
+    let clear = pc_clear();
+    fn decorate(shape:&mut Shape,dark:bool,clear:bool) {
+        let (rect,round)=match shape {
+            Shape::Vec(group) => { for child in group {decorate(child,dark,clear);} return; }
+            Shape::Rect(f) if f.fill.a()>50 && f.rect.height()>=4.0 && f.rect.height()<42.0
+                && f.rect.width()>10.0 => {
+                f.fill=f.fill.gamma_multiply(if clear {0.22}else{0.38});
+                (f.rect,false)
+            }
+            Shape::Circle(c) if c.fill.a()>50 && c.radius>=4.0 => {
+                c.fill=c.fill.gamma_multiply(0.18);
+                (Rect::from_center_size(c.center,crate::Vec2::splat(c.radius*2.0)),true)
+            }
+            _ => return,
+        };
+        let band = match (round,dark) {(true,true)=>-36.0,(true,false)=>-38.0,
+            (false,true)=>-32.0,(false,false)=>-30.0};
+        let mut mesh=epaint::Mesh::with_texture(PC_GLASS);
+        let y=if clear {2.0}else{0.0};
+        mesh.add_rect_with_uv(rect,Rect::from_min_max(crate::pos2(band,y),crate::pos2(band+1.0,y+1.0)),
+            epaint::Color32::from_rgba_premultiplied(0,0,0,218));
+        let original=std::mem::replace(shape,Shape::Noop);
+        *shape=Shape::Vec(vec![Shape::mesh(mesh),original]);
+    }
+    let layer=ui.layer_id();
+    ui.ctx().graphics_mut(|g|{
+        let list=g.entry(layer);
+        let end=list.next_idx().0;
+        for idx in first.0..end {
+            list.mutate_shape(ShapeIdx(idx),|entry|decorate(&mut entry.shape,dark,clear));
+        }
+    });
+}

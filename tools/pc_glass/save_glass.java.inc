@@ -1,4 +1,5 @@
     private boolean pcGlassForSave() {
+        if (!new File(appStorageDir(), "photocraft-glass-v1").exists()) return true;
         try (java.io.FileInputStream in = new java.io.FileInputStream(
                 new File(appStorageDir(), "photocraft-glass-v1"))) {
             return in.read() == 'o' && in.read() == 'n' && in.read() == -1;
@@ -64,4 +65,76 @@
                 v.post(sampleAfterLayout);
             }
         });
+    }
+
+    private boolean pcClearMaterial() {
+        File path = new File(appStorageDir(), "photocraft-glass-v1.material");
+        try (java.io.FileInputStream in = new java.io.FileInputStream(path)) {
+            return in.read() != 'r';
+        } catch (java.io.IOException | SecurityException ignored) { return true; }
+    }
+
+    private GradientDrawable pcFormatTint(boolean clear) {
+        GradientDrawable tint = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                clear ? new int[]{0x98425b73,0xa30b1624,0x9122334b}
+                      : new int[]{0xc53a465a,0xd3131a26,0xc5293345});
+        tint.setCornerRadius(pcDp(12));
+        tint.setStroke(pcDp(1),0x87dff4ff);
+        return tint;
+    }
+
+    // Spinner owns a separate popup window. Sample the app surface once at its
+    // actual location after layout. Never include the keyboard or other apps.
+    private void pcFormatBackdrop(android.view.ViewGroup list, boolean clear) {
+        if (android.os.Build.VERSION.SDK_INT < 26 || !list.isAttachedToWindow()) return;
+        final int w=list.getWidth(), h=list.getHeight();
+        if (w<=0 || h<=0) return;
+        int[] xy=new int[2], origin=new int[2];
+        list.getLocationOnScreen(xy);
+        getWindow().getDecorView().getLocationOnScreen(origin);
+        int x=xy[0]-origin[0], y=xy[1]-origin[1];
+        if (x<0 || y<0) return;
+        int step=Math.max(2,pcDp(clear ? 4 : 8));
+        android.graphics.Bitmap bmp=android.graphics.Bitmap.createBitmap(Math.max(2,w/step),
+                Math.max(2,h/step),android.graphics.Bitmap.Config.ARGB_8888);
+        try {
+            android.view.PixelCopy.request(getWindow(),new android.graphics.Rect(x,y,x+w,y+h),bmp,
+                status -> {
+                    if (status!=android.view.PixelCopy.SUCCESS || !list.isAttachedToWindow()
+                            || list.getWidth()!=w || list.getHeight()!=h) return;
+                    android.graphics.BitmapShader photo=new android.graphics.BitmapShader(bmp,
+                            android.graphics.Shader.TileMode.CLAMP,android.graphics.Shader.TileMode.CLAMP);
+                    android.graphics.Matrix m=new android.graphics.Matrix();
+                    m.setScale((float)w/bmp.getWidth(),(float)h/bmp.getHeight());
+                    photo.setLocalMatrix(m);
+                    float[] corners=new float[8];
+                    java.util.Arrays.fill(corners,(float)pcDp(12));
+                    android.graphics.drawable.ShapeDrawable plate=new android.graphics.drawable.ShapeDrawable(
+                        new android.graphics.drawable.shapes.RoundRectShape(corners,null,null));
+                    plate.getPaint().setFilterBitmap(true);
+                    plate.getPaint().setAntiAlias(true);
+                    plate.getPaint().setShader(photo);
+                    if (android.os.Build.VERSION.SDK_INT>=33 && list.isHardwareAccelerated()) {
+                        try {
+                            android.graphics.RuntimeShader lens=new android.graphics.RuntimeShader(
+                                "uniform shader scene; uniform float2 size; uniform float rad;"+
+                                "half4 main(float2 p){float2 v=p-size*0.5;float2 q=abs(v)-size*0.5+rad;"+
+                                "float2 a=max(q,float2(0.0));float d=length(a)+min(max(q.x,q.y),0.0)-rad;"+
+                                "float2 n=length(a)>0.001?sign(v)*a/max(length(a),0.001):"+
+                                "(q.x>q.y?float2(sign(v.x),0.0):float2(0.0,sign(v.y)));"+
+                                "float t=clamp(-d/24.0,0.0,1.0);float k=(1.0/pow(1.0+4.0*t,2.0)-0.04)/0.96;"+
+                                "float2 off=-n*k*min(72.0,size.x*0.28);half4 c=scene.eval(p+off);"+
+                                "c.r=scene.eval(p+off*(1.0-0.1*k)).r;c.b=scene.eval(p+off*(1.0+0.1*k)).b;"+
+                                "float spec=pow(abs(dot(n,float2(0.866,0.5))),4.5)*max(0.0,1.0-abs(d+1.0)/2.0);"+
+                                "return half4(c.rgb+half3(spec*0.68),1.0);}");
+                            lens.setInputShader("scene",photo);
+                            lens.setFloatUniform("size",(float)w,(float)h);
+                            lens.setFloatUniform("rad",(float)pcDp(12));
+                            plate.getPaint().setShader(lens);
+                        } catch (RuntimeException unsupported) { /* retain filtered bitmap */ }
+                    }
+                    list.setBackground(new android.graphics.drawable.LayerDrawable(
+                        new android.graphics.drawable.Drawable[]{plate,pcFormatTint(clear)}));
+                },new android.os.Handler(android.os.Looper.getMainLooper()));
+        } catch (IllegalArgumentException | IllegalStateException ignored) { /* retain tint */ }
     }

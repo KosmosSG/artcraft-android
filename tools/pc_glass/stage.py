@@ -272,6 +272,13 @@ if __name__ == '__main__':
     s = edit(s,'scale: f32, highlighted: Option<usize>)','scale: f32, highlighted: Option<usize>, rotation: f32)')
     s = edit(s,'let degrees = -90.0 + i as f32 * 45.0;', 'let degrees = -90.0 + rotation + i as f32 * 45.0;')
     s = edit(s,'FontId::proportional(11.0), theme.text_dim);','FontId::proportional(11.0), if glass {theme.text} else {theme.text_dim});')
+    anchor='                for slot in 0..8 {'
+    i=s.index(anchor,s.index('let customize_response = egui::Window::new'))
+    s=s[:i]+'''                let wheel_layer = ui.layer_id();
+                let first_control = ui.ctx().graphics_mut(|g|g.entry(wheel_layer).next_idx());
+'''+s[i:]
+    anchor='                ui.label("Actual-size preview appears beside this window.");'
+    s=edit(s,anchor,'                egui::layers::pc_wheel_controls(ui,first_control);\n'+anchor)
     wheel.write_text(s)
 
     pen = wheel.parent/'pen_input.rs'
@@ -410,6 +417,29 @@ if __name__ == '__main__':
     d = edit(d,'field.setColor(Color.rgb(48, 48, 48));','field.setColor(pcGlass ? 0x820c141f : Color.rgb(48, 48, 48));')
     d = edit(d,'filename.setBackground(pcRounded(Color.rgb(48, 48, 48), Color.rgb(82, 82, 82), 7));',
         'filename.setBackground(pcRounded(pcGlass ? 0x820c141f : Color.rgb(48, 48, 48), pcGlass ? 0x75deeeff : Color.rgb(82, 82, 82), 7));')
+    a='format.setPopupBackgroundDrawable(pcRounded(Color.rgb(39, 39, 39), Color.rgb(79, 79, 79), 8));'
+    d=edit(d,a,'''final boolean pcClear = pcGlass && pcClearMaterial();
+        if (pcGlass) format.setPopupBackgroundDrawable(pcFormatTint(pcClear));
+        else '''+a)
+    a='if (dropdown) {\n                    item.setBackgroundColor(position == format.getSelectedItemPosition()'
+    d=edit(d,a,'''if (dropdown && pcGlass) {
+                    boolean chosen = position == format.getSelectedItemPosition();
+                    item.setBackground(chosen ? pcRounded(0x853d93f3,0xaaabdfff,9) : null);
+                    item.setTextColor(Color.WHITE);
+                } else '''+a)
+    a='@Override public View getDropDownView(int position, View convertView, android.view.ViewGroup parent) {'
+    d=edit(d,a,'''private android.view.ViewGroup pcList;
+            '''+a+'''
+                if (pcGlass && parent instanceof android.widget.ListView && pcList!=parent) {
+                    pcList=parent;
+                    parent.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                        @Override public void onViewAttachedToWindow(View v) {
+                            v.post(() -> pcFormatBackdrop(parent,pcClear));
+                        }
+                        @Override public void onViewDetachedFromWindow(View v) { v.setBackground(null); }
+                    });
+                    if (parent.isAttachedToWindow()) parent.post(() -> pcFormatBackdrop(parent,pcClear));
+                }''')
     activity.write_text(s[:start]+(here/'save_glass.java.inc').read_text()+d+s[end:])
     print('PASS native Save As and shared dialog and floating window glass, independent workspace copy')
 
@@ -419,21 +449,12 @@ if __name__ == '__main__':
     k = s.index('            });',s.index('action(ui, "Customization", 35);',j))+len('            });')
     s = s[:i]+'''            let wheel_on = ui.ctx().data(|d|
                 d.get_temp::<bool>(egui::Id::new("pc_stylus_wheel_enabled")).unwrap_or(false));
-            let wheel_menu = ui.menu_button("Stylus Wheel", |ui| {
+            ui.menu_button("Stylus Wheel", |ui| {
                 let mut enabled = wheel_on;
                 if ui.checkbox(&mut enabled, "Enable Stylus Wheel").changed() {
-'''+s[j:k]+'''
-            if wheel_on {
-                // Draw the tick next to the submenu arrow, independent of installed fonts.
-                let r = wheel_menu.response.rect;
-                let c = egui::pos2(r.right()-ui.spacing().icon_width-16.0, r.center().y);
-                let ink = if ui.visuals().dark_mode {egui::Color32::from_rgb(104,207,255)}
-                          else {egui::Color32::from_rgb(0,87,159)};
-                ui.painter().add(egui::Shape::line(vec![c+egui::vec2(-5.0,0.0),
-                    c+egui::vec2(-1.5,3.5),c+egui::vec2(5.0,-4.0)],egui::Stroke::new(2.0,ink)));
-            }'''+s[k:]
+'''+s[j:k]+s[k:]
     brand.write_text(s)
-    print('PASS wheel checkmark, animated hit geometry and pen hover lens staged')
+    print('PASS wheel submenu checkbox only, animated hit geometry and pen hover lens staged')
 
     # Keep the tool-specific image (including the brush outline) and remove only
     # the generic double black/white circle on actual glass pen hover.

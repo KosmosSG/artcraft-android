@@ -7,6 +7,31 @@ permissions:
   contents: read
   actions: read
 jobs:
+  shaders:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate assembled WGSL using Naga
+        run: |
+          set -euo pipefail
+          mkdir -p source/photocraft
+          git init -q source/pc-egui
+          git -C source/pc-egui fetch --depth=1 https://github.com/storytold/egui.git c4550042e06a4bb43b2c453464b21e247e295dff
+          git -C source/pc-egui checkout -q FETCH_HEAD
+          PYTHONPATH=tools/pc_glass python3 -c 'import stage'
+          cargo new --quiet --name pc_check /tmp/pc-check
+          echo 'naga = { version = "=30.0.1", features = ["wgsl-in"] }' >> /tmp/pc-check/Cargo.toml
+          cat > /tmp/pc-check/src/main.rs <<'RS'
+          fn main() {
+              let s=std::fs::read_to_string("source/pc-egui/crates/egui-wgpu/src/egui.wgsl").unwrap();
+              let m=naga::front::wgsl::parse_str(&s).unwrap_or_else(|e|panic!("{}",e.emit_to_string(&s)));
+              naga::valid::Validator::new(naga::valid::ValidationFlags::all(),naga::valid::Capabilities::empty()).validate(&m).unwrap();
+              println!("PhotoCraft glass WGSL validated");
+          }
+          RS
+          cargo run --manifest-path /tmp/pc-check/Cargo.toml
   reconcile:
     runs-on: ubuntu-24.04
     timeout-minutes: 100
@@ -1573,11 +1598,195 @@ jobs:
           git -C "$UP" diff --cached --check > "$REPORT/v0246-code-review-diff-check.txt" 2>&1 || true
           git -C "$UP" diff --cached --stat > "$REPORT/v0246-overlay-stat.txt"
           printf 'baseline=%s\nupstream=%s\n' "$LATEST_UPSTREAM" "$RELEASE_UPSTREAM" > "$REPORT/v0246-pins.txt"
-      - name: Inspect restored menu and renderer
+      - name: Stage glass renderer
         run: |
-          cd source/photocraft
-          grep -E 'egui.*git|egui.*path|wgpu =' Cargo.toml | head -20
-          grep -nE 'circle|fill|color|paint' ../../adapters/photocraft/src/stylus_wheel.rs | head -50
-          grep -nE 'pc_menu|popup|Frame|fill|rect' crates/ui-egui/src/menus.rs | head -40
-          grep -nE 'wgpu|Renderer|glow' ../../adapters/photocraft/src/lib.rs
-          grep -nE 'egui|patch' ../../adapters/photocraft/prepare.sh
+          set -euo pipefail
+          python3 tools/pc_glass/stage.py
+      - name: Compile all reconstructed Android Java sources before ARM64 Rust build
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
+          test -s "$SDK_JAR"
+          # Stage with the same adapter prepare script as build-common.sh,
+          # then javac the entire staged Java tree, not merely the helper.
+          bash adapters/photocraft/prepare.sh photocraft PhotoCraft source/photocraft release "com.artcraft.photocraft.candidate_v0246glass"
+          JAVA_ROOT=source/photocraft/apps/photocraft-android/java
+          ACTIVITY="$JAVA_ROOT/com/artcraft/photocraft/PhotoCraftActivity.java"
+          cmp "$ACTIVITY" adapters/photocraft/java/com/artcraft/photocraft/PhotoCraftActivity.java
+          python3 - "$ACTIVITY" <<'PY'
+          import re,sys
+          from pathlib import Path
+          s=Path(sys.argv[1]).read_text()
+          pattern=r'\bpublic\s+boolean\s+dispatchTouchEvent\s*\(\s*(?:android\.view\.)?MotionEvent\s+([A-Za-z_$][\w$]*)\s*\)\s*\{'
+          matches=list(re.finditer(pattern,s))
+          assert len(matches)==1,len(matches)
+          arg=matches[0].group(1)
+          assert s.count("if (pcHandleEdgeTouch("+arg+")) return true;")==1
+          assert s.count("private boolean pcHandleEdgeTouch(")==1
+          assert 'return super.dispatchTouchEvent('+arg+');' in s
+          assert 'pcEdgeBackGate.keyboard();' in s
+          assert 'pcDp(448)' in s and 'pcStyleSaveAction(cancel, false)' in s
+          print("PASS single merged override, ordinary trackpad delegation, ESC gate, and compact Save As")
+          PY
+          mkdir -p "$RUNNER_TEMP/pc-java-full-preflight"
+          find "$JAVA_ROOT" -name '*.java' -type f | sort > preservation-report/android7-build2-java-files.txt
+          test -s preservation-report/android7-build2-java-files.txt
+          javac -d "$RUNNER_TEMP/pc-java-full-preflight" -classpath "$SDK_JAR" @preservation-report/android7-build2-java-files.txt 2>&1 | tee preservation-report/android7-build2-java-preflight.txt
+          echo "PASS: all staged Android Java sources compiled against API 35" | tee -a preservation-report/android7-build2-java-preflight.txt
+      - name: Install Android toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.100.0"
+          targets: aarch64-linux-android,wasm32-unknown-unknown
+      - name: Enable predictive Back in the actual cargo-apk2 generated manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Android.4 used these exact crate versions; cargo-apk2 has no
+          # Cargo.toml field for enableOnBackInvokedCallback in this version.
+          cargo install cargo-apk2 --version 1.5.0 --locked
+          ROOT="${CARGO_HOME:-$HOME/.cargo}/registry/src"
+          APK2="$(find "$ROOT" -mindepth 2 -maxdepth 2 -type d -name cargo-apk2-1.5.0 -print -quit)"
+          NDK2="$(find "$ROOT" -mindepth 2 -maxdepth 2 -type d -name ndk-build2-1.5.0 -print -quit)"
+          test -n "$APK2" && test -n "$NDK2"
+          mkdir -p "$RUNNER_TEMP/pc-apk2"
+          cp -a "$APK2" "$RUNNER_TEMP/pc-apk2/cargo-apk2"
+          cp -a "$NDK2" "$RUNNER_TEMP/pc-apk2/ndk-build2"
+          python3 - "$RUNNER_TEMP/pc-apk2" <<'PY'
+          import pathlib, sys, tomllib
+          root=pathlib.Path(sys.argv[1])
+          manifest=root/"ndk-build2/src/manifest.rs"
+          s=manifest.read_text()
+          old='        quick_xml::se::to_writer(&mut buf, &self).map_err(NdkError::Serialize)?;'
+          assert s.count(old)==1,"Unexpected ndk-build2 1.5.0 serializer"
+          new=old+'''
+                  // PhotoCraft test candidate only; preserve generated content.
+                  if self.package == "com.artcraft.photocraft.candidate_v0246glass" {
+                      assert!(buf.matches("<application").count() == 1);
+                      assert!(!buf.contains("android:enableOnBackInvokedCallback="));
+                      let filter = r#"<intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="content"/><data android:scheme="file"/><data android:mimeType="image/*"/><data android:mimeType="application/x-photocraft"/><data android:mimeType="application/vnd.adobe.photoshop"/><data android:mimeType="application/octet-stream"/><data android:mimeType="application/pdf"/></intent-filter>"#;
+                      assert_eq!(buf.matches("</activity>").count(), 1, "expected one PhotoCraft activity");
+                      buf = buf.replacen("</activity>", &format!("{}</activity>", filter), 1);
+                      buf = buf.replacen("<application",
+                          "<application android:enableOnBackInvokedCallback=\\"true\\"", 1);
+                  }'''
+          manifest.write_text(s.replace(old,new,1))
+          p=root/"cargo-apk2/Cargo.toml"
+          s=p.read_text()
+          assert "patch" not in tomllib.loads(s)
+          s+='\n[patch.crates-io]\nndk-build2 = { path = "../ndk-build2" }\n'
+          tomllib.loads(s)
+          p.write_text(s)
+          print("PASS: cargo-apk2 serializer patched for isolated package, predictive Back and file associations")
+          PY
+          cargo install --path "$RUNNER_TEMP/pc-apk2/cargo-apk2" --offline --force
+          cargo apk2 --version
+      - name: Compile Android.2 candidate with disposable signer only
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ARTCRAFT_TARGET_SDK=35 ARTCRAFT_BUILD_TOOLS_VERSION=35.0.0
+          export CARGO_BUILD_JOBS=2 CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_STRIP=symbols
+          export PHOTOCRAFT_OVERRIDE_VERSION=0.24.6-android.2
+          mkdir -p keys
+          test ! -e keys/artcraft-builder.jks
+          python3 - <<'PY' > keys/.keystore-password
+          import secrets
+          print(secrets.token_urlsafe(32))
+          PY
+          chmod 600 keys/.keystore-password
+          TEST_KEY_PASSWORD="$(<keys/.keystore-password)"
+          keytool -genkeypair -noprompt -keystore keys/artcraft-builder.jks -storetype JKS -storepass "$TEST_KEY_PASSWORD" -keypass "$TEST_KEY_PASSWORD" -alias artcraftbuilder -keyalg RSA -keysize 2048 -validity 30 -dname "CN=PhotoCraft CI Disposable Test, OU=CI, O=ArtCraft, C=US"
+          chmod 600 keys/artcraft-builder.jks
+          EXPECTED_CERT="$(keytool -exportcert -keystore keys/artcraft-builder.jks -alias artcraftbuilder -storepass "$TEST_KEY_PASSWORD" | sha256sum | awk '{print tolower($1)}')"
+          echo "EXPECTED_CERT=$EXPECTED_CERT" >> "$GITHUB_ENV"
+          bash build.sh -photocraft -packagename=com.artcraft.photocraft.candidate_v0246glass
+          test -s output/photocraft-0.24.6.apk
+          mkdir -p verified
+          cp output/photocraft-0.24.6.apk verified/PhotoCraft-v0.24.6-android.2-Glass-Build1-ARM64-TEST.apk
+      - name: Verify candidate APK package, version, ABI and disposable signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=verified/PhotoCraft-v0.24.6-android.2-Glass-Build1-ARM64-TEST.apk
+          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$AAPT" dump badging "$APK" | tee verified/package.txt
+          "$AAPT" dump xmltree "$APK" AndroidManifest.xml > verified/manifest.txt
+          grep -E 'enableOnBackInvokedCallback.*(0xffffffff|0x1|true)[[:space:]]*$' verified/manifest.txt
+          # Verify the patched Java handler is present in the actual packaged DEX.
+          python3 - "$APK" <<'PY'
+          import sys,zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              dex=b"".join(z.read(n) for n in z.namelist() if n.startswith("classes") and n.endswith(".dex"))
+              for marker in (b"pcMoveTaskToBackground", b"pcCreateGestureBackCallback", b"pcFinishSystemBack", b"pcHandleEdgeTouch", b"PcEdgeBackGate", b"PhotoCraft confirmed touch edge Back", b"pcRouteUnconfirmedBack", b"pcStyleSaveAction", b"moveTaskToBack", b"registerOnBackInvokedCallback", b"PhotoCraft system Back: task backgrounded=", b"PhotoCraft keyboard Escape routed", b"artcraftHardwareKeys", b"Save As", b"File format", b"File name", b"Choose location", b"File to save: ", b"pcSaveNameStem", b"pcOpenExternalUrl", b"Photoshop Large Document PSB"):
+                  assert marker in dex,marker
+          print("PASS: packaged Back handling, Save As formats and native browser bridge verified")
+          PY
+          grep -Fq "name='com.artcraft.photocraft.candidate_v0246glass'" verified/package.txt
+          grep -Fq "versionName='0.24.6-android.2'" verified/package.txt
+          grep -Eq "versionCode='[0-9]+'" verified/package.txt
+          grep -Fq 'android.permission.INTERNET' verified/manifest.txt
+          grep -Fq 'android.intent.action.VIEW' verified/manifest.txt
+          grep -Fq 'application/x-photocraft' verified/manifest.txt
+          grep -Fq 'application/vnd.adobe.photoshop' verified/manifest.txt
+          "$APKSIGNER" verify --verbose --print-certs "$APK" > verified/signer.txt
+          ACTUAL_CERT="$(awk -F': ' '/Signer #1 certificate SHA-256 digest/ {print tolower($2)}' verified/signer.txt | tr -d ':')"
+          test "$ACTUAL_CERT" = "$EXPECTED_CERT"
+          test "$ACTUAL_CERT" != "edda8ab30390e383e10450193b8ae5864312a6ff80e9d6c7f3437816524e6936"
+          unzip -tq "$APK"
+          python3 - "$APK" <<'PY'
+          import sys,zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              libs=[n for n in z.namelist() if n.startswith("lib/") and n.endswith(".so")]
+              assert libs and all(n.startswith("lib/arm64-v8a/") for n in libs),libs
+              assert any("ic_launcher" in n for n in z.namelist())
+              assert any(b"pc_glass_optics" in z.read(n) for n in libs), "Missing glass shader"
+          PY
+          sha256sum "$APK" > verified/SHA256SUMS.txt
+          printf 'upstream=%s\nbaseline=%s\ncommit=%s\n' "$RELEASE_UPSTREAM" "55bacaea6f2d8bd05669319f3f7c872c4321a869" "$GITHUB_SHA" > verified/SOURCE.txt
+      - name: Best-effort Golden Rules review evidence
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          apk=Path("verified/PhotoCraft-v0.24.6-android.2-Glass-Build1-ARM64-TEST.apk")
+          review=Path("preservation-report/v0246-code-review-diff-check.txt")
+          rules={
+            "Code review":{"status":"reviewed_with_limits","detail":"Overlay whitespace check; semantic review and runtime verification not complete","diff_check":review.read_text()[:8000]},
+            "APK size optimization":{"status":"measured","bytes":apk.stat().st_size,"detail":"Retained existing release strip and cold-path optimization settings; no size gate"},
+            "Performance optimization":{"status":"not_measured"},
+            "Memory optimization":{"status":"not_measured"},
+            "GPU optimization":{"status":"not_measured"},
+            "Input optimization":{"status":"partial","detail":"Merged single touch override, full staged Java preflight and edge classifier regression; HONOR runtime verification pending"},
+            "Battery and thermal optimization":{"status":"not_measured"},
+            "Security hardening":{"status":"partial","detail":"Isolated package and disposable signer verified; dependency audit not completed"},
+            "UI/UX optimization":{"status":"partial","detail":"Compact filename dropdown and saved shortcut search source checks; visual/device validation pending"},
+            "Regression and feature verification":{"status":"partial","detail":"Overlay applied and ARM64 compiled; behavioral/device checks pending"}
+          }
+          Path("verified/golden-pretest-evidence.json").write_text(json.dumps({"rules":rules,"device_tested":False},indent=2)+"\n")
+          Path("verified/android5-desktop-source.json").write_text(Path("preservation-report/android5-desktop-source.json").read_text())
+          PY
+      - name: Delete disposable signing materials
+        if: always()
+        shell: bash
+        run: rm -f keys/artcraft-builder.jks keys/.keystore-password
+      - name: Upload verified isolated test APK to Actions only
+        uses: actions/upload-artifact@v4
+        with:
+          name: PhotoCraft-v0.24.6-android.2-Glass-Build1-ARM64-TEST
+          path: verified/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload preservation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PhotoCraft-v0246-android2-glass-build1-evidence
+          path: |
+            preservation-report/
+            logs/photocraft*.log
+          if-no-files-found: warn
+          retention-days: 14

@@ -7,7 +7,8 @@ fn pc_glass_optics(v: VertexOutput, linear_target: bool, deriv: vec2<f32>) -> ve
     let uv = v.tex_coord;
     let wheel = uv.x < -35.0;
     let light = uv.x > -31.0 || uv.x < -37.0;
-    let unit = uv + vec2<f32>(select(select(32.0,30.0,light),select(36.0,38.0,light),wheel),0.0);
+    let dialog = uv.x < -32.5 && uv.x > -34.5;
+    let unit = uv + vec2<f32>(select(select(select(32.0,34.0,dialog),30.0,light),select(36.0,38.0,light),wheel),0.0);
     let extent = vec2<f32>(0.5) / max(deriv,vec2<f32>(0.000001));
     let p = (unit * 2.0 - 1.0) * extent;
     let radius = min(min(extent.x,extent.y),select(10.0*scale,extent.x,wheel));
@@ -21,7 +22,7 @@ fn pc_glass_optics(v: VertexOutput, linear_target: bool, deriv: vec2<f32>) -> ve
     let weights = vec3<f32>(0.2126,0.7152,0.0722);
     let base = textureSampleLevel(r_tex_color,r_tex_sampler,lens,0.0).rgb;
     let lum = dot(base,weights);
-    let spread = mix(3.0,10.0,smoothstep(0.05,0.88,lum))*scale;
+    let spread = select(mix(3.0,10.0,smoothstep(0.05,0.88,lum)),12.0,dialog)*scale;
     var rgb = base;
     // Low-discrepancy disk around the refracted sample.
     var dir = vec2<f32>(1.0,0.0);
@@ -37,7 +38,7 @@ fn pc_glass_optics(v: VertexOutput, linear_target: bool, deriv: vec2<f32>) -> ve
     let paper = mix(vivid,vec3<f32>(0.96,0.98,1.0),mix(0.78,0.45,y));
     let shine = pow(abs(dot(normal,vec2<f32>(0.7071,0.7071))),3.0);
     let edge = 1.0-smoothstep(0.25,max(1.5,scale),abs(dist+0.55*scale));
-    var result = mix(select(ink,paper,light),vec3<f32>(1.0),edge*(0.16+0.48*shine));
+    var result = mix(select(select(ink,mix(ink,vec3<f32>(0.10,0.13,0.17),0.28),dialog),paper,light),vec3<f32>(1.0),edge*(0.16+0.48*shine));
     result = clamp(result,vec3<f32>(0.0),vec3<f32>(1.0));
     if linear_target { result = linear_from_gamma_rgb(result); }
     let alpha = (1.0-smoothstep(-1.0,0.0,dist))*v.color.a;

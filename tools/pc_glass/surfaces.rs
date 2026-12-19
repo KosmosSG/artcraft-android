@@ -41,19 +41,7 @@ pub fn pc_popup(rect:Rect, dark:bool) -> Shape {
     pc_panel(rect,if dark {-32.0} else {-30.0},255)
 }
 
-std::thread_local! {
-    static PC_QUESTION: std::cell::Cell<bool> = const {std::cell::Cell::new(false)};
+/// A steadier blur and deeper tint keep multiline copy legible over artwork.
+pub fn pc_dialog(rect:Rect, dark:bool) -> Shape {
+    pc_panel(rect,if dark {-34.0} else {-30.0},255)
 }
-
-/// Limit the extra modal material to the Android close confirmation.
-pub fn pc_question<T>(run: impl FnOnce() -> T) -> T {
-    struct Reset(bool);
-    impl Drop for Reset {
-        fn drop(&mut self) { PC_QUESTION.set(self.0); }
-    }
-    let _reset = Reset(PC_QUESTION.replace(true));
-    run()
-}
-
-/// True while the confirmation host is painting on this thread.
-pub fn pc_question_active() -> bool { PC_QUESTION.get() }

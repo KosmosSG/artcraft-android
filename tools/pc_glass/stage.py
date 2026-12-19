@@ -42,13 +42,18 @@ if __name__ == '__main__':
     p = shared/'crates/ui-contract/src/primitives/surface.rs'
     hook = '        let mut shapes = Surface::shapes(&surface_style(tokens, kind), None, rect, Corners::All, direction, self.painter.pixels_per_point());'
     p.write_text(edit(p.read_text(),hook,'''        // Keep the same material while scrolling, at rest and during submenu transitions.
-        if (matches!(kind, SurfaceKind::Popup) || (matches!(kind, SurfaceKind::Dialog) && egui::layers::pc_question_active())) && egui::layers::pc_glass_enabled() {
+        if matches!(kind, SurfaceKind::Popup | SurfaceKind::Dialog) && egui::layers::pc_glass_enabled() {
             let fill = surface_style(tokens,kind).fill;
-            self.painter.set(self.slot,egui::layers::pc_popup(rect,fill.g() < 128));
+            let shape = if matches!(kind, SurfaceKind::Dialog) {
+                egui::layers::pc_dialog(rect,fill.g() < 128)
+            } else {
+                egui::layers::pc_popup(rect,fill.g() < 128)
+            };
+            self.painter.set(self.slot,shape);
             return;
         }
 '''+hook))
-    print('Bound Liquid Glass to SurfaceKind::Popup')
+    print('Bound Liquid Glass to shared popup and dialog backgrounds')
 
 eg = fork/'crates/egui/src'
 gpu = fork/'crates/egui-wgpu/src'
@@ -57,7 +62,7 @@ s = p.read_text()
 s += (here/'surfaces.rs').read_text()
 p.write_text(s)
 p = eg/'containers/popup.rs'
-s = edit(p.read_text(),'            let inner = frame.show(ui, content).inner;','''            let inner = if kind == PopupKind::Menu && crate::layers::pc_glass_enabled() {
+s = edit(p.read_text(),'            let inner = frame.show(ui, content).inner;','''            let inner = if matches!(kind, PopupKind::Menu | PopupKind::Popup) && frame.fill.a() != 0 && crate::layers::pc_glass_enabled() {
                 let slot = ui.painter().add(crate::Shape::Noop);
                 let mut clear = frame;
                 clear.fill = crate::Color32::TRANSPARENT;
@@ -69,6 +74,34 @@ s = edit(p.read_text(),'            let inner = frame.show(ui, content).inner;',
                 shown.inner
             } else { frame.show(ui,content).inner };''')
 p.write_text(s)
+# egui::Window hosts the wheel settings, pad settings and other floating tools.
+# Reserve the material before controls, using the final drag/resize bounds.
+p = eg/'containers/window.rs'
+anchor = '            let outer_response = window_frame.show(&mut area_content_ui, |ui| {'
+s = edit(p.read_text(),anchor,'''            let mut pc_frame = window_frame;
+            let pc_slot = if crate::layers::pc_glass_enabled() && window_frame.fill.a() != 0 {
+                pc_frame.fill = crate::Color32::TRANSPARENT;
+                pc_frame.stroke.color = crate::Color32::TRANSPARENT;
+                pc_frame.shadow = Default::default();
+                Some(area_content_ui.painter().add(crate::Shape::Noop))
+            } else { None };
+            let outer_response = pc_frame.show(&mut area_content_ui, |ui| {''')
+anchor = '            let outer_rect = outer_response.response.rect;'
+s = edit(s,anchor,anchor+'''
+            if let Some(slot) = pc_slot {
+                let rect = outer_rect - window_frame.outer_margin;
+                area_content_ui.painter().set(slot,crate::layers::pc_dialog(rect, window_frame.fill.g() < 128));
+            }''')
+anchor = '        if expanded {\n            header_frame.corner_radius.sw = 0;'
+s = edit(s,anchor,'''        if crate::layers::pc_glass_enabled() && frame.fill.a() != 0 {
+            header_frame.fill = if frame.fill.g() < 128 {
+                crate::Color32::from_white_alpha(if active {22} else {10})
+            } else { crate::Color32::from_black_alpha(if active {18} else {8}) };
+            header_frame.stroke.color = crate::Color32::TRANSPARENT;
+        }
+'''+anchor)
+p.write_text(s)
+
 p = gpu/'renderer.rs'
 s = p.read_text()
 start = s.index('    pub fn render(')
@@ -298,9 +331,6 @@ if __name__ == '__main__':
     pad.write_text(s)
     print('Enabled classic/glass switch, saved preference and compact shortcut pad')
 
-    dcs = up/'crates/ui-egui/src/dialogs/discard_ui.rs'
-    dcs.write_text(edit(dcs.read_text(),'|ui| app.framework.dialogs.run(ui));',
-        '|ui| egui::layers::pc_question(|| app.framework.dialogs.run(ui)));'))
     activity = Path('adapters/photocraft/java/com/artcraft/photocraft/PhotoCraftActivity.java')
     s = activity.read_text()
     start = s.index('    private void showSaveFormatPicker(long id, String suggestedName) {')
@@ -314,4 +344,4 @@ if __name__ == '__main__':
     d = edit(d,'filename.setBackground(pcRounded(Color.rgb(48, 48, 48), Color.rgb(82, 82, 82), 7));',
         'filename.setBackground(pcRounded(pcGlass ? 0x820c141f : Color.rgb(48, 48, 48), pcGlass ? 0x75deeeff : Color.rgb(82, 82, 82), 7));')
     activity.write_text(s[:start]+(here/'save_glass.java.inc').read_text()+d+s[end:])
-    print('PASS native Save As and scoped Unsaved changes glass, independent workspace copy')
+    print('PASS native Save As and shared dialog and floating window glass, independent workspace copy')

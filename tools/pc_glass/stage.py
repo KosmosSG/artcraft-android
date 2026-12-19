@@ -42,7 +42,7 @@ if __name__ == '__main__':
     p = shared/'crates/ui-contract/src/primitives/surface.rs'
     hook = '        let mut shapes = Surface::shapes(&surface_style(tokens, kind), None, rect, Corners::All, direction, self.painter.pixels_per_point());'
     p.write_text(edit(p.read_text(),hook,'''        // Keep the same material while scrolling, at rest and during submenu transitions.
-        if matches!(kind, SurfaceKind::Popup) && egui::layers::pc_glass_enabled() {
+        if (matches!(kind, SurfaceKind::Popup) || (matches!(kind, SurfaceKind::Dialog) && egui::layers::pc_question_active())) && egui::layers::pc_glass_enabled() {
             let fill = surface_style(tokens,kind).fill;
             self.painter.set(self.slot,egui::layers::pc_popup(rect,fill.g() < 128));
             return;
@@ -69,12 +69,6 @@ s = edit(p.read_text(),'            let inner = frame.show(ui, content).inner;',
                 shown.inner
             } else { frame.show(ui,content).inner };''')
 p.write_text(s)
-p = eg/'context.rs'
-s = edit(p.read_text(),'let shapes = viewport\n            .graphics','let mut shapes = viewport\n            .graphics')
-anchor = '.drain(self.memory.areas().order(), &self.memory.to_global);'
-s = edit(s,anchor,anchor+'\n        crate::layers::pc_composite(&mut shapes, viewport.input.viewport_rect());')
-p.write_text(s)
-
 p = gpu/'renderer.rs'
 s = p.read_text()
 start = s.index('    pub fn render(')
@@ -109,6 +103,17 @@ s = s[:end]+'''        self.pc_range(render_pass, paint_jobs, screen_descriptor,
 for k in ['index','vertex']:
     a = 'self.'+k+'_buffer.slices.iter()'
     s = edit(s,a,a+'.skip(skip)')
+# Build the workspace copy after tessellation. It must never inherit popup
+# clipping, opacity, transforms, or egui's visibility culling.
+start = s.index('    pub fn update_buffers(')
+end = s.index('        profiling::function_scope!();',start)
+sig = s[start:end]
+s = s[:end]+'''        self.pc_upload(device,queue,encoder,paint_jobs,screen_descriptor,&[])
+    }
+
+'''+sig.replace('pub fn update_buffers(', 'pub(crate) fn pc_upload(').replace('    ) -> Vec','        restore: &[epaint::ClippedPrimitive],\n    ) -> Vec')+s[end:]
+s = edit(s,'paint_jobs.iter().fold((0, 0)', 'paint_jobs.iter().chain(restore).fold((0, 0)')
+s = edit(s,'} in paint_jobs {','} in paint_jobs.iter().chain(restore) {',2)
 p.write_text(s)
 
 p = gpu/'winit.rs'
@@ -134,7 +139,17 @@ s = edit(s,anchor,'''        let cut = clipped_primitives.iter().position(|job| 
             }
             self.pc_target.as_ref().unwrap().create_view(&Default::default())
         });
+        let restore = cut.map(|_| {
+            let [w,h] = screen_descriptor.size_in_pixels;
+            let rect = egui::Rect::from_min_size(egui::Pos2::ZERO,
+                egui::vec2(w as f32,h as f32)/screen_descriptor.pixels_per_point);
+            let mut quad = epaint::Mesh::with_texture(epaint::TextureId::User(u64::MAX-42));
+            quad.add_rect_with_uv(rect,egui::Rect::from_min_max(egui::pos2(40.0,0.0),egui::pos2(41.0,1.0)),egui::Color32::WHITE);
+            epaint::ClippedPrimitive {clip_rect:rect,primitive:epaint::Primitive::Mesh(quad)}
+        });
 '''+anchor)
+s = edit(s,'renderer.update_buffers(', 'renderer.pc_upload(')
+s = edit(s,'                &screen_descriptor,\n            )\n        };','                &screen_descriptor,\n                restore.as_slice(),\n            )\n        };')
 start = s.index('            let render_pass = encoder.begin_render_pass',s.index('let target_view = target_texture'))
 end = s.index('            if capture && let Some(capture_state)',start)
 block = s[start:end]
@@ -142,6 +157,14 @@ assert block.count('renderer.render(')==1
 # Draw each callback exactly once. Prefix goes to an offscreen render attachment.
 pre = block.replace('clipped_primitives,','&clipped_primitives[..split],')
 post = block.replace('renderer.render(', 'renderer.pc_range(').replace('clipped_primitives,','&clipped_primitives[split..],').replace('&screen_descriptor,','&screen_descriptor,\n                skip,')
+post = edit(post, '            renderer.pc_range(\n                &mut render_pass.forget_lifetime(),','''            let mut pass = render_pass.forget_lifetime();
+            if restore.is_some() {
+                let offset = skip + clipped_primitives[split..].iter().filter(|j|
+                    matches!(&j.primitive,epaint::Primitive::Mesh(_))).count();
+                renderer.pc_range(&mut pass,restore.as_slice(),&screen_descriptor,offset);
+            }
+            renderer.pc_range(
+                &mut pass,''')
 s = s[:start]+'''            let split = cut.unwrap_or(0);
             let skip = clipped_primitives[..split].iter().filter(|job|
                 matches!(&job.primitive,epaint::Primitive::Mesh(_))).count();
@@ -159,7 +182,7 @@ for mode in ('linear','gamma'):
     if r_tex_flags[1] == 1u {
         let deriv = fwidth(in.tex_coord);
         if in.tex_coord.x > 39.0 {
-            return textureSampleLevel(r_tex_color,r_tex_sampler,in.tex_coord-vec2<f32>(40.0,0.0),0.0);
+            return vec4<f32>(textureLoad(r_tex_color,vec2<i32>(in.position.xy),0).rgb,1.0);
         }
         return pc_glass_optics(in, '''+('true' if mode=='linear' else 'false')+''', deriv);
     }
@@ -274,3 +297,21 @@ if __name__ == '__main__':
             }''')
     pad.write_text(s)
     print('Enabled classic/glass switch, saved preference and compact shortcut pad')
+
+    dcs = up/'crates/ui-egui/src/dialogs/discard_ui.rs'
+    dcs.write_text(edit(dcs.read_text(),'|ui| app.framework.dialogs.run(ui));',
+        '|ui| egui::layers::pc_question(|| app.framework.dialogs.run(ui)));'))
+    activity = Path('adapters/photocraft/java/com/artcraft/photocraft/PhotoCraftActivity.java')
+    s = activity.read_text()
+    start = s.index('    private void showSaveFormatPicker(long id, String suggestedName) {')
+    end = s.index('    private int pcDp(float value)',start)
+    d = s[start:end]
+    d = edit(d,'String current = extensionOf(suggestedName);',
+        'final boolean pcGlass = pcGlassForSave();\n        String current = extensionOf(suggestedName);')
+    a = 'window.setBackgroundDrawable(pcRounded(Color.rgb(31, 31, 31), Color.rgb(70, 70, 70), 12));'
+    d = edit(d,a,'if (pcGlass) pcSaveGlass(dialog,window); else '+a)
+    d = edit(d,'field.setColor(Color.rgb(48, 48, 48));','field.setColor(pcGlass ? 0x820c141f : Color.rgb(48, 48, 48));')
+    d = edit(d,'filename.setBackground(pcRounded(Color.rgb(48, 48, 48), Color.rgb(82, 82, 82), 7));',
+        'filename.setBackground(pcRounded(pcGlass ? 0x820c141f : Color.rgb(48, 48, 48), pcGlass ? 0x75deeeff : Color.rgb(82, 82, 82), 7));')
+    activity.write_text(s[:start]+(here/'save_glass.java.inc').read_text()+d+s[end:])
+    print('PASS native Save As and scoped Unsaved changes glass, independent workspace copy')

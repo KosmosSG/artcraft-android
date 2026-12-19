@@ -41,15 +41,19 @@ pub fn pc_popup(rect:Rect, dark:bool) -> Shape {
     pc_panel(rect,if dark {-32.0} else {-30.0},255)
 }
 
-pub(crate) fn pc_composite(items: &mut Vec<ClippedShape>,screen:Rect) {
-    fn uses_glass(shape:&Shape)->bool {
-        match shape {
-            Shape::Mesh(m)=>m.texture_id==PC_GLASS,
-            Shape::Vec(v)=>v.iter().any(uses_glass),
-            _=>false,
-        }
-    }
-    if let Some(index)=items.iter().position(|item| uses_glass(&item.shape)) {
-        items.insert(index,ClippedShape::new(screen,pc_panel(screen,40.0,255)));
-    }
+std::thread_local! {
+    static PC_QUESTION: std::cell::Cell<bool> = const {std::cell::Cell::new(false)};
 }
+
+/// Limit the extra modal material to the Android close confirmation.
+pub fn pc_question<T>(run: impl FnOnce() -> T) -> T {
+    struct Reset(bool);
+    impl Drop for Reset {
+        fn drop(&mut self) { PC_QUESTION.set(self.0); }
+    }
+    let _reset = Reset(PC_QUESTION.replace(true));
+    run()
+}
+
+/// True while the confirmation host is painting on this thread.
+pub fn pc_question_active() -> bool { PC_QUESTION.get() }

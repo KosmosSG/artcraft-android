@@ -1,0 +1,39 @@
+name: Check PhotoCraft menu appearance persistence
+on:
+  push:
+    branches: [verify/photocraft-glass5-preferences-20261219]
+permissions:
+  contents: read
+jobs:
+  saved-setting:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run the actual Rust setting functions across fresh processes
+        run: |
+          set -eu
+          python3 - <<'PY'
+          from pathlib import Path
+          s = Path('tools/pc_glass/surfaces.rs').read_text()
+          Path('/tmp/appearance.rs').write_text(s[s.index('static PC_PATH'):s.index('/// Called by menu containers')])
+          PY
+          cat >> /tmp/appearance.rs <<'RS'
+          fn main() {
+              let args:Vec<_>=std::env::args().collect();
+              pc_load_appearance(std::path::Path::new(&args[1]));
+              assert_eq!(pc_glass_enabled(),args[2]=="on");
+              if let Some(v)=args.get(3) {
+                  pc_set_appearance(v=="on").unwrap();
+                  assert_eq!(pc_glass_enabled(),v=="on");
+              }
+          }
+          RS
+          rustc --edition=2024 /tmp/appearance.rs -o /tmp/check
+          dir=$(mktemp -d)
+          /tmp/check "$dir" off on
+          /tmp/check "$dir" on off
+          /tmp/check "$dir" off
+          echo garbage > "$dir/photocraft-glass-v1"
+          /tmp/check "$dir" off

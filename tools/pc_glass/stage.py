@@ -23,14 +23,51 @@ if __name__ == '__main__':
             src = edit(src, name+' = { git = "https://github.com/storytold/egui.git", rev = "'+rev+'" }',
                        name+' = { path = "'+str(packages[name].resolve())+'" }')
     assert rev not in src
+    # Patch the exact framework checkout, including its internal path dependencies.
+    shared = Path('source/pc-craft')
+    pin = '5645472602bd6021c93542c3706c83d58ee1795d'
+    run('git','init','-q',str(shared))
+    run('git','-C',str(shared),'fetch','--depth=1','https://github.com/storytold/craft-libs',pin)
+    run('git','-C',str(shared),'checkout','-q','--detach',pin)
+    needed = {pkg['name'] for pkg in tomllib.loads((up/'Cargo.lock').read_text())['package']
+              if pkg.get('source','').startswith('git+https://github.com/storytold/craft-libs?rev='+pin)}
+    src += '\n[patch."https://github.com/storytold/craft-libs"]\n'
+    for cargo in sorted((shared/'crates').glob('*/Cargo.toml')):
+        name = tomllib.loads(cargo.read_text()).get('package',{}).get('name')
+        if name in needed:
+            src += f'{name} = {{ path = "{cargo.parent.resolve()}" }}\n'
+            needed.remove(name)
+    assert 'craft-ui-contract' not in needed and 'craft-ui-contract = { path' in src
     manifest.write_text(src)
+    p = shared/'crates/ui-contract/src/primitives/surface.rs'
+    hook = '        let mut shapes = Surface::shapes(&surface_style(tokens, kind), None, rect, Corners::All, direction, self.painter.pixels_per_point());'
+    p.write_text(edit(p.read_text(),hook,'''        // Keep the same material while scrolling, at rest and during submenu transitions.
+        if matches!(kind, SurfaceKind::Popup) && egui::layers::pc_glass_enabled() {
+            let fill = surface_style(tokens,kind).fill;
+            self.painter.set(self.slot,egui::layers::pc_popup(rect,fill.g() < 128));
+            return;
+        }
+'''+hook))
+    print('Bound Liquid Glass to SurfaceKind::Popup')
 
 eg = fork/'crates/egui/src'
 gpu = fork/'crates/egui-wgpu/src'
 p = eg/'layers.rs'
 s = p.read_text()
-s = edit(s,'all_shapes.append(&mut list.0);','pc_style_layer(order, &mut list.0);\n                    all_shapes.append(&mut list.0);',2)
 s += (here/'surfaces.rs').read_text()
+p.write_text(s)
+p = eg/'containers/popup.rs'
+s = edit(p.read_text(),'            let inner = frame.show(ui, content).inner;','''            let inner = if kind == PopupKind::Menu && crate::layers::pc_glass_enabled() {
+                let slot = ui.painter().add(crate::Shape::Noop);
+                let mut clear = frame;
+                clear.fill = crate::Color32::TRANSPARENT;
+                clear.shadow = Default::default();
+                clear.stroke.color = crate::Color32::TRANSPARENT;
+                let shown = clear.show(ui,content);
+                let bounds = shown.response.rect - clear.outer_margin;
+                ui.painter().set(slot,crate::layers::pc_popup(bounds,ui.visuals().dark_mode));
+                shown.inner
+            } else { frame.show(ui,content).inner };''')
 p.write_text(s)
 p = eg/'context.rs'
 s = edit(p.read_text(),'let shapes = viewport\n            .graphics','let mut shapes = viewport\n            .graphics')
@@ -132,17 +169,23 @@ p.write_text(s+(here/'optics.wgsl').read_text())
 if __name__ == '__main__':
     wheel = Path('adapters/photocraft/src/stylus_wheel.rs')
     s = wheel.read_text()
+    anchor = 'let settings_path = files_dir.map('
+    s = edit(s,anchor,'if let Some(dir) = files_dir.as_deref() { egui::layers::pc_load_appearance(dir); }\n        '+anchor)
     i = s.index('painter.circle_filled(c, R * scale,')
     j = s.index('for i in 0..8 {',i)
-    s = s[:i]+'''let mut disk = egui::epaint::Mesh::with_texture(egui::TextureId::User(u64::MAX-42));
+    s = s[:i]+'''let glass = egui::layers::pc_glass_enabled();
+                if !glass {
+                    '''+s[i:j]+'''
+                } else {
+                let mut disk = egui::epaint::Mesh::with_texture(egui::TextureId::User(u64::MAX-42));
                 let band = if dark { -36.0 } else { -38.0 };
                 disk.add_rect_with_uv(egui::Rect::from_center_size(c,vec2(2.0*R*scale,2.0*R*scale)),
                     egui::Rect::from_min_max(egui::pos2(band,0.0),egui::pos2(band+1.0,1.0)),
                     Color32::from_white_alpha((255.0*self.opacity_percent/100.0) as u8));
-                painter.add(Shape::mesh(disk));
+                painter.add(Shape::mesh(disk));\n                }
                 '''+s[j:]
     s = edit(s,'} else { normal }.gamma_multiply(self.opacity_percent / 100.0);',
-                '} else { normal }.gamma_multiply((if active {0.78} else if i%2==0 {0.10} else {0.21}) * self.opacity_percent / 100.0);')
+                '} else { normal }.gamma_multiply((if !glass {1.0} else if active {0.78} else if i%2==0 {0.10} else {0.21}) * self.opacity_percent / 100.0);')
     wheel.write_text(s)
     bar = up/'crates/ui-egui/src/menus/bar.rs'
     s = bar.read_text()
@@ -150,7 +193,7 @@ if __name__ == '__main__':
     s = edit(s,anchor,'''    // Preserve the reserved dock and existing title positions.
     let bounds = ui.available_rect_before_wrap();
     let h = ui.spacing().interact_size.y.min(bounds.height());
-    if bounds.is_finite() && bounds.width() > 1.0 && h > 0.0 {
+    if egui::layers::pc_glass_enabled() && bounds.is_finite() && bounds.width() > 1.0 && h > 0.0 {
         let strip = egui::Rect::from_min_size(bounds.min,egui::vec2(bounds.width(),h));
         let ink = if ui.visuals().dark_mode {egui::Color32::from_white_alpha(14)}
                   else {egui::Color32::from_black_alpha(10)};
@@ -167,7 +210,7 @@ if __name__ == '__main__':
     tools.write_text(edit(tools.read_text(),anchor,anchor+'''
     // The rail has its own layout slot. Avoid a second full canvas pass for docked UI.
     let rail_bounds = ui.available_rect_before_wrap().shrink(1.0);
-    if rail_bounds.is_finite() && rail_bounds.width() < 180.0 && rail_bounds.height() > 48.0 {
+    if egui::layers::pc_glass_enabled() && rail_bounds.is_finite() && rail_bounds.width() < 180.0 && rail_bounds.height() > 48.0 {
         let (tint,rim) = if ui.visuals().dark_mode {
             (egui::Color32::from_rgba_unmultiplied(50,83,108,42), egui::Color32::from_white_alpha(42))
         } else {
@@ -181,3 +224,53 @@ if __name__ == '__main__':
     adapter = Path('adapters/photocraft/Cargo.toml')
     adapter.write_text(edit(adapter.read_text(), 'version = "0.24.6-android.1"', 'version = "0.24.6-android.2"'))
     assert tomllib.loads(adapter.read_text())['package']['version']=='0.24.6-android.2'
+
+    brand = up/'crates/ui-egui/src/panels/brand.rs'
+    anchor = 'ui.menu_button("Appearance", |ui| {'
+    brand.write_text(edit(brand.read_text(),anchor,anchor+'''
+                let mut glass = egui::layers::pc_glass_enabled();
+                if ui.checkbox(&mut glass, "Liquid Glass menus").changed() {
+                    if let Err(err) = egui::layers::pc_set_appearance(glass) {
+                        ui.label(format!("Could not save appearance ({err})"));
+                    } else {
+                        ui.ctx().request_repaint();
+                        ui.close();
+                    }
+                }
+                ui.separator();
+'''))
+    pads = [p for p in wheel.parent.rglob('*.rs') if 'artcraft_android_edge_pad_left' in p.read_text()]
+    assert len(pads)==1,pads
+    pad = pads[0]
+    s = pad.read_text()
+    s = edit(s,'panel.exact_size(layout::WIDTH).show(ui, |ui| {','''let glass = egui::layers::pc_glass_enabled();
+        let panel = if glass {panel.frame(egui::Frame::NONE)} else {panel};
+        panel.exact_size(if glass {56.0} else {layout::WIDTH}).show(ui, |ui| {''')
+    s = edit(s,'let r = ui.max_rect();','''let mut r = ui.max_rect();
+            if glass && r.height() > 380.0 {
+                r.max.y -= 18.0;
+            }''')
+    s = edit(s,'        painter.rect_filled(full, 0.0, tk.chrome);','''        let glass = egui::layers::pc_glass_enabled();
+        if !glass { painter.rect_filled(full,0.0,tk.chrome); }''')
+    anchor = 'self.paint(&painter, &layout, &config, mode, tk);'
+    s = edit(s,anchor,'''if glass {
+            // Preserve the native pad hit region. Group controls without a full-height cover.
+            let mut bank = egui::Rect::from_center_size(layout.center, egui::vec2(2.0,2.0)*layout.ring_outer);
+            for key in &layout.keys { bank = bank.union(*key); }
+            let line = if ctx.global_style().visuals.dark_mode {egui::Color32::from_white_alpha(48)}
+                       else {egui::Color32::from_black_alpha(44)};
+            for rect in [bank,layout.screen_mode.union(layout.keyboard)] {
+                painter.rect(rect.expand(4.0),12.0,tk.card.gamma_multiply(0.88),
+                    Stroke::new(0.8,line),egui::StrokeKind::Inside);
+            }
+        }
+        '''+anchor)
+    s = edit(s,'p.rect(*rect, tk.radius, fill, Stroke::new(if down { 2.0 } else { 1.0 }, tk.field_border), egui::StrokeKind::Inside);',
+        '''if egui::layers::pc_glass_enabled() {
+                let face = if down || key_color.is_some() {fill} else {fill.gamma_multiply(0.65)};
+                p.rect(*rect,8.0,face,Stroke::new(if down {1.5} else {0.6},tk.field_border),egui::StrokeKind::Inside);
+            } else {
+                p.rect(*rect, tk.radius, fill, Stroke::new(if down {2.0} else {1.0}, tk.field_border), egui::StrokeKind::Inside);
+            }''')
+    pad.write_text(s)
+    print('Enabled classic/glass switch, saved preference and compact shortcut pad')

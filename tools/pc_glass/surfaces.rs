@@ -9,30 +9,36 @@ fn pc_panel(rect: Rect, band: f32, alpha:u8) -> Shape {
     Shape::mesh(mesh)
 }
 
-fn pc_style_layer(order: Order, items: &mut [ClippedShape]) {
-    if !matches!(order,Order::Foreground | Order::Middle | Order::Tooltip) { return; }
-    let mut surface = None;
-    fn style(shape: &mut Shape, surface: &mut Option<Rect>, order:Order) {
-        match shape {
-            Shape::Vec(group) => for child in group { style(child,surface,order); },
-            Shape::Rect(r) if r.brush.is_none() && r.blur_width == 0.0 && r.angle == 0.0 => {
-                let rect = r.rect;
-                let [red,green,blue,alpha] = r.fill.to_array();
-                let neutral = red.max(green).max(blue)-red.min(green).min(blue)<52;
-                if surface.is_none() && neutral && alpha>=154 && rect.width()>=82.0 && rect.height()>=44.0
-                    && (order!=Order::Middle || r.corner_radius.nw>=3) {
-                    *surface = Some(rect);
-                    *shape = pc_panel(rect,if green>alpha/2 {-30.0} else {-32.0},alpha);
-                } else if order==Order::Foreground && surface.is_some_and(|s| s.contains(rect.center()))
-                    && rect.width()>64.0 && (16.0..=42.0).contains(&rect.height()) && alpha>18 && blue>red.saturating_add(15) {
-                    r.corner_radius = 6.into();
-                    r.fill = epaint::Color32::from_rgba_unmultiplied(38,145,230,126);
-                }
-            },
-            _=>{}
-        }
+
+// Read once at Android startup, never on a paint or hover event.
+static PC_PATH: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+static PC_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Initialize the appearance from Android private storage.
+pub fn pc_load_appearance(dir: &std::path::Path) {
+    let path = PC_PATH.get_or_init(||dir.join("photocraft-glass-v1"));
+    PC_ENABLED.store(std::fs::read_to_string(path).is_ok_and(|v|v.trim()=="on"), std::sync::atomic::Ordering::Release);
+}
+
+/// Classic is the default for new installs.
+pub fn pc_glass_enabled() -> bool {
+    PC_ENABLED.load(std::sync::atomic::Ordering::Acquire)
+}
+
+/// Persist atomically and apply without restarting.
+pub fn pc_set_appearance(enabled:bool) -> std::io::Result<()> {
+    if let Some(path) = PC_PATH.get() {
+        let temp = path.with_extension("tmp");
+        std::fs::write(&temp, if enabled {"on"} else {"off"})?;
+        std::fs::rename(temp,path)?;
     }
-    for item in items {style(&mut item.shape,&mut surface,order);}
+    PC_ENABLED.store(enabled,std::sync::atomic::Ordering::Release);
+    Ok(())
+}
+
+/// Called by menu containers at their reserved background slot only.
+pub fn pc_popup(rect:Rect, dark:bool) -> Shape {
+    pc_panel(rect,if dark {-32.0} else {-30.0},255)
 }
 
 pub(crate) fn pc_composite(items: &mut Vec<ClippedShape>,screen:Rect) {

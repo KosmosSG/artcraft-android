@@ -150,27 +150,28 @@ s = edit(s,'} in paint_jobs {','} in paint_jobs.iter().chain(restore) {',2)
 p.write_text(s)
 
 p = gpu/'winit.rs'
-s = edit(p.read_text(),'    screen_capture_state: Option<CaptureState>,','    pc_target: Option<wgpu::Texture>,\n    screen_capture_state: Option<CaptureState>,')
-s = edit(s,'            screen_capture_state: None,','            pc_target: None,\n            screen_capture_state: None,')
+s = edit(p.read_text(),'    screen_capture_state: Option<CaptureState>,','    pc_target: Option<wgpu::Texture>,\n    pc_pyramid: Option<PcPyramid>,\n    screen_capture_state: Option<CaptureState>,')
+s = edit(s,'            screen_capture_state: None,','            pc_target: None,\n            pc_pyramid: None,\n            screen_capture_state: None,')
 anchor = '        let user_cmd_bufs = {'
 s = edit(s,anchor,'''        let cut = clipped_primitives.iter().position(|job| matches!(&job.primitive,
             epaint::Primitive::Mesh(m) if m.texture_id == epaint::TextureId::User(u64::MAX-42)));
+        let need_blur = cut.is_some_and(|start| clipped_primitives[start..].iter().any(|job| matches!(&job.primitive,\n            epaint::Primitive::Mesh(m) if m.texture_id == epaint::TextureId::User(u64::MAX-42) && m.vertices.iter().any(|v| v.uv.x > -38.5))));
         let pc_view = cut.map(|_| {
             let [width,height] = screen_descriptor.size_in_pixels;
             let size = wgpu::Extent3d {width,height,depth_or_array_layers:1};
             let format = render_state.target_format;
             if self.pc_target.as_ref().is_none_or(|t| t.size()!=size || t.format()!=format) {
                 self.pc_target = Some(render_state.device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("pc_glass_optics"), size, format, mip_level_count:1, sample_count:1,
+                    label: Some("pc_glass_optics"), size, format, mip_level_count:if width.max(height) >= 8 {4} else {1}, sample_count:1,
                     dimension:wgpu::TextureDimension::D2,
                     usage:wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
                     view_formats:&[],
                 }));
                 let view = self.pc_target.as_ref().unwrap().create_view(&Default::default());
                 render_state.renderer.write().pc_bind(&render_state.device,&view);
-                return view;
+                self.pc_pyramid = Some(PcPyramid::new(&render_state.device,self.pc_target.as_ref().unwrap()));
             }
-            self.pc_target.as_ref().unwrap().create_view(&Default::default())
+            self.pc_pyramid.as_ref().unwrap().views[0].clone()
         });
         let restore = cut.map(|_| {
             let [w,h] = screen_descriptor.size_in_pixels;
@@ -203,8 +204,13 @@ s = s[:start]+'''            let split = cut.unwrap_or(0);
                 matches!(&job.primitive,epaint::Primitive::Mesh(_))).count();
             if let Some(back) = pc_view.as_ref() {
                 let (view,resolve_target) = if resolve_target.is_some() { (view,Some(back)) } else { (back,None) };
-'''+pre+'            }\n'+post+s[end:]
-p.write_text(s)
+'''+pre+'''                if need_blur {
+                    self.pc_pyramid.as_ref().unwrap().encode(&mut encoder);
+                }
+            }
+'''+post+s[end:]
+p.write_text(s+'\n'+(here/'pyramid.rs').read_text())
+(gpu/'pc_down.wgsl').write_text((here/'pc_down.wgsl').read_text())
 p = gpu/'egui.wgsl'
 s = p.read_text()
 for mode in ('linear','gamma'):

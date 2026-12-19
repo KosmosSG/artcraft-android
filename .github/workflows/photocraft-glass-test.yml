@@ -1,4 +1,4 @@
-name: PhotoCraft v0.24.6 Android.2 Liquid Glass Build 8 isolated ARM64 candidate
+name: PhotoCraft v0.24.6 Android.2 Liquid Glass Build 9 isolated ARM64 candidate
 on:
   push:
     branches:
@@ -25,10 +25,11 @@ jobs:
           echo 'naga = { version = "=30.0.1", features = ["wgsl-in"] }' >> /tmp/pc-check/Cargo.toml
           cat > /tmp/pc-check/src/main.rs <<'RS'
           fn main() {
-              let s=std::fs::read_to_string("source/pc-egui/crates/egui-wgpu/src/egui.wgsl").unwrap();
+              for file in ["egui.wgsl","pc_down.wgsl"] {
+              let s=std::fs::read_to_string(format!("source/pc-egui/crates/egui-wgpu/src/{file}")).unwrap();
               let m=naga::front::wgsl::parse_str(&s).unwrap_or_else(|e|panic!("{}",e.emit_to_string(&s)));
               naga::valid::Validator::new(naga::valid::ValidationFlags::all(),naga::valid::Capabilities::empty()).validate(&m).unwrap();
-              println!("PhotoCraft glass WGSL validated");
+              println!("PhotoCraft glass WGSL validated {file}"); }
           }
           RS
           cargo run --manifest-path /tmp/pc-check/Cargo.toml
@@ -1614,7 +1615,7 @@ jobs:
           test -s "$SDK_JAR"
           # Stage with the same adapter prepare script as build-common.sh,
           # then javac the entire staged Java tree, not merely the helper.
-          bash adapters/photocraft/prepare.sh photocraft PhotoCraft source/photocraft release "com.artcraft.photocraft.candidate_v0246glass8"
+          bash adapters/photocraft/prepare.sh photocraft PhotoCraft source/photocraft release "com.artcraft.photocraft.candidate_v0246glass9"
           grep -F 'version = "0.24.6-android.2"' source/photocraft/apps/photocraft-android/Cargo.toml
           JAVA_ROOT=source/photocraft/apps/photocraft-android/java
           ACTIVITY="$JAVA_ROOT/com/artcraft/photocraft/PhotoCraftActivity.java"
@@ -1667,7 +1668,7 @@ jobs:
           assert s.count(old)==1,"Unexpected ndk-build2 1.5.0 serializer"
           new=old+'''
                   // PhotoCraft test candidate only; preserve generated content.
-                  if self.package == "com.artcraft.photocraft.candidate_v0246glass8" {
+                  if self.package == "com.artcraft.photocraft.candidate_v0246glass9" {
                       assert!(buf.matches("<application").count() == 1);
                       assert!(!buf.contains("android:enableOnBackInvokedCallback="));
                       let filter = r#"<intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="content"/><data android:scheme="file"/><data android:mimeType="image/*"/><data android:mimeType="application/x-photocraft"/><data android:mimeType="application/vnd.adobe.photoshop"/><data android:mimeType="application/octet-stream"/><data android:mimeType="application/pdf"/></intent-filter>"#;
@@ -1706,15 +1707,15 @@ jobs:
           chmod 600 keys/artcraft-builder.jks
           EXPECTED_CERT="$(keytool -exportcert -keystore keys/artcraft-builder.jks -alias artcraftbuilder -storepass "$TEST_KEY_PASSWORD" | sha256sum | awk '{print tolower($1)}')"
           echo "EXPECTED_CERT=$EXPECTED_CERT" >> "$GITHUB_ENV"
-          bash build.sh -photocraft -packagename=com.artcraft.photocraft.candidate_v0246glass8
+          bash build.sh -photocraft -packagename=com.artcraft.photocraft.candidate_v0246glass9
           test -s output/photocraft-0.24.6.apk
           mkdir -p verified
-          cp output/photocraft-0.24.6.apk verified/PhotoCraft-v0.24.6-android.2-Glass-Build8-ARM64-TEST.apk
+          cp output/photocraft-0.24.6.apk verified/PhotoCraft-v0.24.6-android.2-Glass-Build9-ARM64-TEST.apk
       - name: Verify candidate APK package, version, ABI and disposable signature
         shell: bash
         run: |
           set -euo pipefail
-          APK=verified/PhotoCraft-v0.24.6-android.2-Glass-Build8-ARM64-TEST.apk
+          APK=verified/PhotoCraft-v0.24.6-android.2-Glass-Build9-ARM64-TEST.apk
           AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
           APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           "$AAPT" dump badging "$APK" | tee verified/package.txt
@@ -1729,7 +1730,7 @@ jobs:
                   assert marker in dex,marker
           print("PASS: packaged Back handling, Save As formats and native browser bridge verified")
           PY
-          grep -Fq "name='com.artcraft.photocraft.candidate_v0246glass8'" verified/package.txt
+          grep -Fq "name='com.artcraft.photocraft.candidate_v0246glass9'" verified/package.txt
           grep -Fq "versionName='0.24.6-android.2'" verified/package.txt
           grep -Eq "versionCode='[0-9]+'" verified/package.txt
           grep -Fq 'android.permission.INTERNET' verified/manifest.txt
@@ -1748,7 +1749,7 @@ jobs:
               assert libs and all(n.startswith("lib/arm64-v8a/") for n in libs),libs
               assert any("ic_launcher" in n for n in z.namelist())
               assert any(b"Liquid Glass menus" in z.read(n) for n in libs), "Missing menu toggle"
-              assert any(b"Enable Stylus Wheel" in z.read(n) and b"let pen = uv.x" in z.read(n) for n in libs), "Wheel toggle or lens missing"
+              assert any(b"Enable Stylus Wheel" in z.read(n) and b"let pen = uv.x" in z.read(n) and b"fn pc_blurred" in z.read(n) and b"pandadog" in z.read(n) for n in libs), "Wheel toggle or lens missing"
               assert any(b"pc_glass_optics" in z.read(n) for n in libs), "Missing glass shader"
           PY
           sha256sum "$APK" > verified/SHA256SUMS.txt
@@ -1759,7 +1760,7 @@ jobs:
           python3 - <<'PY'
           import json
           from pathlib import Path
-          apk=Path("verified/PhotoCraft-v0.24.6-android.2-Glass-Build8-ARM64-TEST.apk")
+          apk=Path("verified/PhotoCraft-v0.24.6-android.2-Glass-Build9-ARM64-TEST.apk")
           review=Path("preservation-report/v0246-code-review-diff-check.txt")
           rules={
             "Code review":{"status":"reviewed_with_limits","detail":"Overlay whitespace check; semantic review and runtime verification not complete","diff_check":review.read_text()[:8000]},
@@ -1783,7 +1784,7 @@ jobs:
       - name: Upload verified isolated test APK to Actions only
         uses: actions/upload-artifact@v4
         with:
-          name: PhotoCraft-v0.24.6-android.2-Glass-Build8-ARM64-TEST
+          name: PhotoCraft-v0.24.6-android.2-Glass-Build9-ARM64-TEST
           path: verified/
           if-no-files-found: error
           retention-days: 14
@@ -1791,7 +1792,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: PhotoCraft-v0246-android2-glass-build8-evidence
+          name: PhotoCraft-v0246-android2-glass-build9-evidence
           path: |
             preservation-report/
             logs/photocraft*.log

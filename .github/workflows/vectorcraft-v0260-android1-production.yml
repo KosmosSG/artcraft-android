@@ -369,6 +369,74 @@ jobs:
           set -euo pipefail
           test "$(git -C builder/source/vectorcraft rev-parse HEAD)" = "$UPSTREAM_SHA"
           test ! -e builder/keys/artcraft-builder.jks
+          # Patch only the disposable builder's Gradle packaging step.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("builder/lib/build-common.sh")
+          s = p.read_text()
+          old = r'''if (
+              cd "$ANDROID_DIR/android" &&
+              JAVA_HOME="$GRADLE_JDK" \
+              ARTCRAFT_KEYSTORE="$ROOT/$KEY" \
+              ARTCRAFT_KEYSTORE_PASSWORD="$KEY_PASSWORD" \
+              ARTCRAFT_KEY_ALIAS="artcraftbuilder" \
+              ARTCRAFT_KEY_PASSWORD="$KEY_PASSWORD" \
+              ./gradlew --console=plain "$GRADLE_TASK"
+          ) 2>&1 | tee -a "$ROOT/$LOG"; then
+              :
+          else
+              status=$?
+              fail "Gradle $GRADLE_TASK failed (exit $status). Log: $ROOT/$LOG"
+          fi'''
+          new = r'''# Retry only Maven Central rate limits; do not repeat native compilation.
+          # On a verified 429, use Maven Central's alternate official HTTPS hostname.
+          # No dependency version, signing or app-source changes.
+          gradle_attempt_log="$(mktemp)"
+          central_fallback=0
+          for attempt in 1 2 3 4; do
+              echo "  -> Gradle packaging attempt $attempt/4"
+              if (
+                  cd "$ANDROID_DIR/android" &&
+                  JAVA_HOME="$GRADLE_JDK" \
+                  ARTCRAFT_KEYSTORE="$ROOT/$KEY" \
+                  ARTCRAFT_KEYSTORE_PASSWORD="$KEY_PASSWORD" \
+                  ARTCRAFT_KEY_ALIAS="artcraftbuilder" \
+                  ARTCRAFT_KEY_PASSWORD="$KEY_PASSWORD" \
+                  ./gradlew --console=plain "$GRADLE_TASK"
+              ) 2>&1 | tee "$gradle_attempt_log" | tee -a "$ROOT/$LOG"; then
+                  rm -f "$gradle_attempt_log"
+                  break
+              else
+                  status=$?
+              fi
+              if [[ "$attempt" -eq 4 ]] || ! grep -Eiq '(repo\.maven\.apache\.org|repo1\.maven\.org|maven-central\.storage-download\.googleapis\.com).*(status code 429|429 Too Many Requests)' "$gradle_attempt_log"; then
+                  rm -f "$gradle_attempt_log"
+                  fail "Gradle $GRADLE_TASK failed (exit $status). Log: $ROOT/$LOG"
+              fi
+              if [[ "$central_fallback" -eq 0 ]]; then
+                  python3 - "$ANDROID_DIR/android/settings.gradle" <<'LC_MAVEN_PY'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text()
+          if s.count("mavenCentral()") != 2:
+              raise SystemExit("STOP: Gradle Maven Central repository anchor drift")
+          p.write_text(s.replace("mavenCentral()", 'maven { url = uri("https://repo1.maven.org/maven2/") }'))
+          LC_MAVEN_PY
+                  central_fallback=1
+                  echo "  -> switched to alternate official Maven Central HTTPS endpoint"
+              elif [[ "$central_fallback" -eq 1 ]]; then
+                  sed -i 's@https://repo1.maven.org/maven2/@https://maven-central.storage-download.googleapis.com/maven2/@g' "$ANDROID_DIR/android/settings.gradle"
+                  central_fallback=2
+              fi
+              delay=$((60 * (2 ** (attempt - 1))))
+              echo "  -> Maven Central HTTP 429; retrying packaging after $delay seconds"
+              sleep "$delay"
+          done'''
+          if s.count(old) != 1:
+              raise SystemExit("STOP: Gradle packaging retry anchor drift")
+          p.write_text(s.replace(old, new, 1))
+          PY
+          bash -n builder/lib/build-common.sh
           # Verify final dependency resolution inside the builder after all vendor copies.
           cp candidate/tools/vectorcraft/bind_v0252_android1_craft_libs.py builder/tools/
           cp candidate/tools/vectorcraft/audit_v0253_android_graph.py builder/tools/

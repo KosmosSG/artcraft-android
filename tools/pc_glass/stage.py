@@ -331,6 +331,21 @@ if __name__ == '__main__':
                         ui.close();
                     }
                 }
+                if glass {
+                    ui.menu_button("Stylus hover cursor", |ui| {
+                        let mut style = egui::layers::pc_cursor_style();
+                        for (value,name) in [(0,"Clear"),(1,"Ice blue"),(2,"Clear + Precision")] {
+                            if ui.radio_value(&mut style,value,name).changed() {
+                                if let Err(err) = egui::layers::pc_set_cursor_style(style) {
+                                    ui.label(format!("Could not save cursor ({err})"));
+                                } else {
+                                    ui.ctx().request_repaint();
+                                    ui.close();
+                                }
+                            }
+                        }
+                    });
+                }
                 ui.separator();
 '''))
     pads = [p for p in wheel.parent.rglob('*.rs') if 'artcraft_android_edge_pad_left' in p.read_text()]
@@ -405,3 +420,31 @@ if __name__ == '__main__':
             }'''+s[k:]
     brand.write_text(s)
     print('PASS wheel checkmark, animated hit geometry and pen hover lens staged')
+
+    # Keep the tool-specific image (including the brush outline) and remove only
+    # the generic double black/white circle on actual glass pen hover.
+    pen.write_text(edit(pen.read_text(),'_ => { painter.circle_stroke(pos,6.0,stroke); }',
+        '_ => { if !egui::layers::pc_glass_enabled() { painter.circle_stroke(pos,6.0,stroke); } }'))
+    dial = up/'crates/ui-egui/src/canvas/document_display.rs'
+    s = dial.read_text()
+    anchor = '        RotateView::new("Rotate View", Bind::bound(&mut rotation), shown.flip_x).show_at(ui, dial);'
+    s = edit(s,anchor,'''        // Preserve RotateView hit testing, focus and rotation logic; hide only its solid plate.
+        let old_opacity = ui.opacity();
+        if egui::layers::pc_glass_enabled() { ui.set_opacity(0.0); }
+'''+anchor+'''
+        if egui::layers::pc_glass_enabled() { ui.set_opacity(old_opacity); }''')
+    a = s.index('    painter.circle_filled(r.center()',s.index('fn paint_android_compass'))
+    b = s.index('    // Document up:',a)
+    s = s[:a]+'''    let glass = egui::layers::pc_glass_enabled();
+    if glass {
+        painter.add(egui::layers::pc_compass(r));
+        if hover {
+            painter.circle_stroke(r.center(),r.width()*0.5-1.0,Stroke::new(1.0,t.accent));
+        }
+    } else {
+'''+s[a:b]+'''    }
+'''+s[b:]
+    s = edit(s,'egui::FontId::proportional(9.0), t.text_faint);',
+        'egui::FontId::proportional(9.0), if glass {egui::Color32::WHITE} else {t.text_faint});')
+    dial.write_text(s)
+    print("PASS compass, native rotation gesture and three pen hover styles staged")

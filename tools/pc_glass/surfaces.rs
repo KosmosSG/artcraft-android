@@ -17,6 +17,9 @@ static PC_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool
 /// Initialize the appearance from Android private storage.
 pub fn pc_load_appearance(dir: &std::path::Path) {
     let path = PC_PATH.get_or_init(||dir.join("photocraft-glass-v1"));
+    let mode = std::fs::read_to_string(path.with_extension("cursor")).ok()
+        .and_then(|s|s.trim().parse::<u8>().ok()).filter(|v| *v < 3).unwrap_or(2);
+    PC_CURSOR.store(mode,std::sync::atomic::Ordering::Release);
     PC_ENABLED.store(std::fs::read_to_string(path).is_ok_and(|v|v.trim()=="on"), std::sync::atomic::Ordering::Release);
 }
 
@@ -46,7 +49,30 @@ pub fn pc_dialog(rect:Rect, dark:bool) -> Shape {
     pc_panel(rect,if dark {-34.0} else {-30.0},255)
 }
 
-/// A small optical ring. The inner opening leaves the actual stylus tip clear.
-pub fn pc_pen_lens(pos: crate::Pos2) -> Shape {
-    pc_panel(Rect::from_center_size(pos,crate::vec2(24.0,24.0)),-40.0,235)
+static PC_CURSOR: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
+
+/// Clear, Ice blue or Clear + Precision.
+pub fn pc_cursor_style() -> u8 {
+    PC_CURSOR.load(std::sync::atomic::Ordering::Acquire)
 }
+
+/// Store separately so the Android Save As toggle stays compatible.
+pub fn pc_set_cursor_style(value:u8) -> std::io::Result<()> {
+    let value = value.min(2);
+    if let Some(path) = PC_PATH.get() {
+        let temp = path.with_extension("cursor.tmp");
+        std::fs::write(&temp,value.to_string())?;
+        std::fs::rename(temp,path.with_extension("cursor"))?;
+    }
+    PC_CURSOR.store(value,std::sync::atomic::Ordering::Release);
+    Ok(())
+}
+
+/// Compact glass disc with a fixed geometric centre.
+pub fn pc_pen_lens(pos: crate::Pos2) -> Shape {
+    let band = match pc_cursor_style() {0 => -44.0, 2 => -46.0, _ => -40.0};
+    pc_panel(Rect::from_center_size(pos,crate::vec2(20.0,20.0)),band,255)
+}
+
+/// Dark glass dial, independent of the brush and cursor size.
+pub fn pc_compass(rect:Rect) -> Shape { pc_panel(rect,-42.0,255) }

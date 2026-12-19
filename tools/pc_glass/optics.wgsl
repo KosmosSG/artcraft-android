@@ -46,11 +46,16 @@ fn pc_glass_optics(v: VertexOutput, linear_target: bool, deriv: vec2<f32>) -> ve
     let dim = vec2<f32>(textureDimensions(r_tex_color, 0));
     let scale = dim.x / r_locals.screen_size.x;
     let uv = v.tex_coord;
-    let pen = uv.x < -38.5;
+    let compass = uv.x < -40.5 && uv.x > -42.5;
+    let pen = uv.x < -38.5 && !compass;
+    let precise = uv.x < -44.5;
+    let clear_lens = uv.x < -42.5;
     let wheel = uv.x < -35.0;
     let light = uv.x > -31.0 || uv.x < -37.0;
     let dialog = uv.x < -32.5 && uv.x > -34.5;
-    let unit = uv + vec2<f32>(select(select(select(32.0,34.0,dialog),30.0,light),select(select(36.0,38.0,light),40.0,pen),wheel),0.0);
+    var unit = uv + vec2<f32>(select(select(select(32.0,34.0,dialog),30.0,light),select(select(36.0,38.0,light),40.0,pen),wheel),0.0);
+    if compass { unit.x = uv.x+42.0; }
+    if clear_lens { unit.x = uv.x+select(44.0,46.0,precise); }
     let extent = vec2<f32>(0.5) / max(deriv,vec2<f32>(0.000001));
     let p = (unit * 2.0 - 1.0) * extent;
     let radius = min(min(extent.x,extent.y),select(10.0*scale,extent.x,wheel));
@@ -60,19 +65,45 @@ fn pc_glass_optics(v: VertexOutput, linear_target: bool, deriv: vec2<f32>) -> ve
     let normal = sign(p) * outer / max(length(outer),0.001);
     let center = v.position.xy / dim;
     let weights = vec3<f32>(0.2126,0.7152,0.0722);
-    // Leave the hotspot and original cursor art unobscured.
-    if pen {
+    // Compact optics use the sharp source, without requesting a full blur pyramid.
+    if pen || compass {
         let radial = length(p)/max(extent.x,1.0);
-        let band = smoothstep(0.54,0.65,radial)*(1.0-smoothstep(0.91,1.0,radial));
-        let refracted = center - normal*(radial-0.75)*9.0*scale/dim;
-        var tone = textureSampleLevel(r_tex_color,r_tex_sampler,refracted,0.0).rgb;
+        let bend = radial*(0.04 + 0.13*smoothstep(0.62,1.0,radial));
+        let at = center-normal*bend*extent.x/dim;
+        var tone = textureSampleLevel(r_tex_color,r_tex_sampler,at,0.0).rgb;
         if linear_target { tone = gamma_from_linear_rgb(tone); }
-        let gleam = pow(max(dot(normal,vec2<f32>(-0.60,-0.80)),0.0),4.0);
-        let lip = smoothstep(0.80,0.94,radial);
-        let tint = mix(vec3<f32>(0.07,0.25,0.40),vec3<f32>(0.72,0.94,1.0),lip);
-        tone = mix(mix(tone,tint,0.52),vec3<f32>(1.0),gleam*0.84);
+        let bright = smoothstep(0.30,0.74,dot(tone,weights));
+        let edge_dist = -dist;
+        let edge_width = max(1.0,scale*0.70);
+        let hair = 1.0-smoothstep(0.0,edge_width*1.18,abs(edge_dist-edge_width));
+        let face = dot(normal,vec2<f32>(-0.60,-0.80));
+        let gleam = pow(max(face,0.0),5.0);
+        let glint = pow(max(-face,0.0),6.0);
+        let white = vec3<f32>(1.0);
+        let ink = vec3<f32>(0.055,0.075,0.095);
+        let contrast = mix(white,ink,bright);
+        let ice = vec3<f32>(0.42,0.82,1.0);
+        if compass {
+            tone = mix(tone,vec3<f32>(0.052,0.100,0.162),0.50+0.28*bright);
+            tone += vec3<f32>(0.12)*smoothstep(0.0,1.0,-p.y/extent.y);
+        } else if !clear_lens {
+            tone = mix(tone,ice,0.21);
+        } else {
+            tone = mix(tone,contrast,0.055);
+        }
+        let sheen = gleam*smoothstep(0.44,0.96,radial);
+        tone = mix(tone,white,0.27*sheen);
+        tone = mix(tone,select(ice,white,clear_lens),glint*0.20*smoothstep(0.60,0.97,radial));
+        let rim = mix(select(contrast,ice,compass),white,gleam);
+        tone = mix(tone,rim,hair*(0.54+0.39*max(gleam,glint)));
+        if precise {
+            let dot_radius = max(1.15,scale*0.92);
+            let dot_coverage = 1.0-smoothstep(dot_radius-0.52,dot_radius+0.52,length(p));
+            tone = mix(tone,select(white,ink,bright>0.48),dot_coverage);
+        }
         if linear_target { tone = linear_from_gamma_rgb(tone); }
-        return vec4<f32>(tone,1.0)*band*v.color.a;
+        let coverage = (1.0-smoothstep(-1.25,0.0,dist))*v.color.a;
+        return vec4<f32>(tone*coverage,coverage);
     }
     // Rounded-box SDF and inward inverse-power profile. Use an analytic
     // straight-edge normal where the rounded corner gradient is zero.

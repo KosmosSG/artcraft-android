@@ -1604,6 +1604,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 tools/pc_glass/stage.py
+          grep -Fq 'pc_layer_style_form' source/pc-craft/crates/imaging/src/ui/layer_style/hosted.rs
+          grep -Fq 'pc_style_controls' source/pc-craft/crates/ui-contract/src/primitives/surface.rs
           grep -Fq 'SurfaceKind::Popup | SurfaceKind::Dialog' source/pc-craft/crates/ui-contract/src/primitives/surface.rs
           grep -Fq 'pc_dialog(rect, window_frame.fill.g()' source/pc-egui/crates/egui/src/containers/window.rs
           grep -Fq 'PopupKind::Menu | PopupKind::Popup' source/pc-egui/crates/egui/src/containers/popup.rs

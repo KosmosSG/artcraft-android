@@ -156,7 +156,11 @@
         item.setBackground(states);
         if (item instanceof android.widget.CheckedTextView)
             ((android.widget.CheckedTextView)item).setCheckMarkDrawable(null);
-        item.setText((chosen ? "✓  " : "　  ") + label);
+        android.text.SpannableString row = new android.text.SpannableString("✓  " + label);
+        if (!chosen) row.setSpan(new android.text.style.ForegroundColorSpan(Color.TRANSPARENT),
+                0,1,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        item.setText(row);
+        item.setContentDescription(label);
         item.setTextColor(Color.WHITE);
         item.setPadding(pcDp(15),pcDp(10),pcDp(12),pcDp(10));
     }

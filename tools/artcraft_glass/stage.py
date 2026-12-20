@@ -49,6 +49,10 @@ def stage(root,app):
             dest=egui/'crates/egui-winit'
             shutil.rmtree(dest/'src')
             shutil.copytree(vendor/'src',dest/'src')
+            # Android has no desktop tool-window flag. Preserve the JNI bridge.
+            bridge_src=dest/'src/lib.rs'
+            data=bridge_src.read_text()
+            bridge_src.write_text(once(data,'    } = viewport_builder;', '        tool_window: _,\n    } = viewport_builder;'))
             cfg=dest/'Cargo.toml'
             # The builder decides NativeActivity vs GameActivity. Import only
             # actual Android bridge dependencies without selecting a backend.

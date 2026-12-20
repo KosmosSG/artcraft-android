@@ -1,4 +1,4 @@
-name: design PhotoCraft Clear Glass ARM64 isolated test
+name: design PhotoCraft Clear Glass 2 ARM64 isolated test
 # Engineering-only preflight; isolated package, no production signer or release.
 on:
   push:

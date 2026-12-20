@@ -72,6 +72,11 @@ jobs:
           ACTUAL="$(git diff --name-only "$BASELINE" HEAD | sort)"
           EXPECTED="$(printf '%s\n' \
             .github/workflows/effectcraft-v0260-android1-test.yml \
+            tools/artcraft_glass/glass-license.txt \
+            tools/artcraft_glass/glass.rs \
+            tools/artcraft_glass/install.py \
+            tools/artcraft_glass/renderer.py \
+            tools/artcraft_glass/stage.py \
             tools/effectcraft/upstream-lock.json \
             tools/effectcraft/verify_upstream.py \
             tools/effectcraft/patch_android_gestures.py \

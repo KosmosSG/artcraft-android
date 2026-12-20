@@ -1,4 +1,4 @@
-name: vector PhotoCraft Clear Glass 2 ARM64 isolated test
+name: vector PhotoCraft Clear Glass 3 ARM64 isolated test
 
 # Reconstruct the immutable Android.16 production source, then port it to pinned v0.26.0.
 # Separate app ID, mandatory compiled gates, disposable signing only.
@@ -41,7 +41,7 @@ jobs:
           code=next(ast.literal_eval(n.value) for n in tree.body if isinstance(n,ast.Assign) and getattr(n.targets[0],"id","")=="WGSL")
           def tex(w=64):
               return d.create_texture(size=(w,w,1),format='rgba8unorm',usage=wgpu.TextureUsage.TEXTURE_BINDING|wgpu.TextureUsage.RENDER_ATTACHMENT).create_view()
-          buf=d.create_buffer_with_data(data=struct.pack("<24f",0,0,64,64,0,0,64,64,12,5,0,1,0,0,0,1,32,32,0,1,0.866,0.5,1,0),usage=wgpu.BufferUsage.UNIFORM)
+          buf=d.create_buffer_with_data(data=struct.pack("<24f",0,0,64,64,0,0,64,64,14,8,1,1,0,0,0,1,32,32,0,1,0.866,0.5,1,0),usage=wgpu.BufferUsage.UNIFORM)
           scene=tex()
           resources=[scene,dict(buffer=buf,offset=0,size=96),scene,tex(1)]
           def render(mod,entry,bindings,out):

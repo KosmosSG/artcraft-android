@@ -95,7 +95,7 @@ jobs:
           }
           beforeProject { p -> addMirror(p.buildscript.repositories) }
           EOF
-      - name: Build ARM64 with disposable test signer
+      - name: Build ARM64 with pinned eframe window helpers and Android bridge # with disposable test signer
         run: |
           set -euo pipefail
           test ! -f keys/artcraft-builder.jks

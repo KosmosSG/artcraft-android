@@ -47,11 +47,23 @@ def stage(root,app):
         vendor=root/'vendor/egui-winit'
         if 'vendor/egui-winit' in s and (vendor/'src').exists() and app not in ('effectcraft','photocraft','pdfcraft'):
             dest=egui/'crates/egui-winit'
+            pinned=(dest/'src/lib.rs').read_text()
+            start=pinned.index('/// The inner size and outer position of a window in physical pixels')
+            stop=pinned.index('#[cfg(test)]\nmod recreated_window_bounds_tests',start)
+            geometry=pinned[start:stop]
+            assert 'pub struct RecreatedWindowBounds' in geometry
             shutil.rmtree(dest/'src')
             shutil.copytree(vendor/'src',dest/'src')
             # Android has no desktop tool-window flag. Preserve the JNI bridge.
             bridge_src=dest/'src/lib.rs'
-            data=bridge_src.read_text()
+            data=bridge_src.read_text()+'\n'+geometry+"""
+/// Android does not consume desktop launch notification tokens.
+pub fn create_winit_window_attributes_with_startup_notify(
+    ctx: &egui::Context, builder: ViewportBuilder, _startup_notify: bool,
+) -> winit::window::WindowAttributes {
+    create_winit_window_attributes(ctx,builder)
+}
+"""
             bridge_src.write_text(once(data,'    } = viewport_builder;', '        tool_window: _,\n    } = viewport_builder;'))
             cfg=dest/'Cargo.toml'
             # The builder decides NativeActivity vs GameActivity. Import only

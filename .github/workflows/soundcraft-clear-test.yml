@@ -1,4 +1,4 @@
-name: sound PhotoCraft Clear Glass ARM64 isolated test
+name: sound PhotoCraft Clear Glass 2 ARM64 isolated test
 on:
   push:
     branches: [integration/sound-photocraft-clear-20261220]

@@ -1,4 +1,4 @@
-name: deck PhotoCraft Clear Glass ARM64 isolated test
+name: deck PhotoCraft Clear Glass 2 ARM64 isolated test
 on:
   push:
     branches: ['integration/deck-photocraft-clear-20261220']

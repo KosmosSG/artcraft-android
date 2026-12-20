@@ -1,7 +1,7 @@
-name: DeckCraft Android.5 Liquid Glass candidate
+name: deck PhotoCraft Clear Glass ARM64 isolated test
 on:
   push:
-    branches: ['integration/deckcraft-v0200-android5-liquid-glass']
+    branches: ['integration/deck-photocraft-clear-20261220']
     paths:
       - '.github/workflows/deckcraft-v0200-android5-glass-test.yml'
       - 'deckcraft/android/**'
@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   candidate:
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/deckcraft-v0200-android5-liquid-glass'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/deck-photocraft-clear-20261220'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
@@ -358,7 +358,7 @@ jobs:
           assert cfg==original, 'Branding copied manifest drifted; refuse build'
           cfg['version_name']='0.20.0-android.5'
           cfg['version_code']=100000042
-          cfg['package']='com.artcraft.deckcraft.candidate_liquid_v0200a5'
+          cfg['package']='com.artcraft.deckcraft.candidate_clear_v0200a5'
           staged.write_text(json.dumps(cfg,indent=2)+'\n')
           project=Path('builder/lib/android_project.py')
           src=project.read_text()
@@ -1500,6 +1500,31 @@ jobs:
           set -euo pipefail
           python3 -m py_compile deckcraft/android/stage_liquid_glass.py deckcraft/android/liquid_glass_renderer.py
           python3 deckcraft/android/stage_liquid_glass.py builder egui-source
+          mkdir -p "$RUNNER_TEMP/artcraft-glass-validator/src"
+          cat > "$RUNNER_TEMP/artcraft-glass-validator/Cargo.toml" <<'EOF'
+          [package]
+          name = "artcraft-glass-validator"
+          version = "0.1.0"
+          edition = "2024"
+          [dependencies]
+          naga = { version = "=30.0.1", features = ["wgsl-in"] }
+          EOF
+          cat > "$RUNNER_TEMP/artcraft-glass-validator/src/main.rs" <<'EOF'
+          fn main() {
+              let path = std::env::args().nth(1).expect("shader path");
+              let source = std::fs::read_to_string(path).expect("read shader");
+              let module = naga::front::wgsl::parse_str(&source).unwrap_or_else(|err| panic!("{}", err.emit_to_string(&source)));
+              naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+                  .validate(&module).expect("WGSL semantic validation");
+              assert!(module.entry_points.iter().any(|e| e.name == "vs_main"));
+              assert!(module.entry_points.iter().any(|e| e.name == "fs_main"));
+              assert!(module.entry_points.iter().any(|e| e.name == "fs_blur_x"));
+              assert!(module.entry_points.iter().any(|e| e.name == "fs_blur_y"));
+              assert!(module.entry_points.iter().any(|e| e.name == "fs_meter"));
+              println!("PASS: ArtCraft curved lens shader parsed and validated by Naga");
+          }
+          EOF
+          cargo run --quiet --manifest-path "$RUNNER_TEMP/artcraft-glass-validator/Cargo.toml" -- "$PWD/builder/source/artcraft-glass-egui/crates/egui-wgpu/src/artcraft_glass.wgsl"
           bash -n builder/lib/build-common.sh
       - name: Install headless GPU and CJK test prerequisites
         id: regression_setup
@@ -1532,10 +1557,10 @@ jobs:
         timeout-minutes: 120
         run: |
           set -euo pipefail
-          bash builder/build.sh -deckcraft -packagename=com.artcraft.deckcraft.candidate_liquid_v0200a5 -appname=DeckCraft -appicon="$GITHUB_WORKSPACE/baseline/tools/approved-branding/assets/DeckCraft.png"
+          bash builder/build.sh -deckcraft -packagename=com.artcraft.deckcraft.candidate_clear_v0200a5 -appname=DeckCraft -appicon="$GITHUB_WORKSPACE/baseline/tools/approved-branding/assets/DeckCraft.png"
           test -s builder/output/deckcraft-0.20.0-android.5.apk
           # Ensure candidate is separate, and that Android can offer PPTX 'Open with'.
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging builder/output/deckcraft-0.20.0-android.5.apk | grep -F "name='com.artcraft.deckcraft.candidate_liquid_v0200a5'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging builder/output/deckcraft-0.20.0-android.5.apk | grep -F "name='com.artcraft.deckcraft.candidate_clear_v0200a5'"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree builder/output/deckcraft-0.20.0-android.5.apk AndroidManifest.xml > /tmp/deckcraft-v017-manifest.txt
           grep -F 'android.intent.action.VIEW' /tmp/deckcraft-v017-manifest.txt
           grep -F 'android.intent.action.EDIT' /tmp/deckcraft-v017-manifest.txt
@@ -1553,7 +1578,7 @@ jobs:
           APK=builder/output/deckcraft-0.20.0-android.5.apk
           BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
           "$BUILD_TOOLS/aapt" dump badging "$APK" > /tmp/deckcraft-android1-badging.txt
-          grep -F "name='com.artcraft.deckcraft.candidate_liquid_v0200a5'" /tmp/deckcraft-android1-badging.txt
+          grep -F "name='com.artcraft.deckcraft.candidate_clear_v0200a5'" /tmp/deckcraft-android1-badging.txt
           grep -F "versionName='0.20.0-android.5'" /tmp/deckcraft-android1-badging.txt
           grep -F "versionCode='100000042'" /tmp/deckcraft-android1-badging.txt
           mkdir -p unsigned
@@ -1600,7 +1625,7 @@ jobs:
               exit 1
           fi
           "$BUILD_TOOLS/aapt" dump badging "$FINAL" > /tmp/deckcraft-unsigned-badging.txt
-          grep -F "name='com.artcraft.deckcraft.candidate_liquid_v0200a5'" /tmp/deckcraft-unsigned-badging.txt
+          grep -F "name='com.artcraft.deckcraft.candidate_clear_v0200a5'" /tmp/deckcraft-unsigned-badging.txt
           grep -F "versionName='0.20.0-android.5'" /tmp/deckcraft-unsigned-badging.txt
           grep -F "versionCode='100000042'" /tmp/deckcraft-unsigned-badging.txt
           python3 - "$FINAL" <<'PY'
@@ -1649,7 +1674,7 @@ jobs:
           rm -f "$RUNNER_TEMP/deckcraft-candidate-cert.der"
           "$BT/zipalign" -c -P 16 4 "$FINAL"
           "$BT/aapt" dump badging "$FINAL" > candidate/badging.txt
-          grep -F "name='com.artcraft.deckcraft.candidate_liquid_v0200a5'" candidate/badging.txt
+          grep -F "name='com.artcraft.deckcraft.candidate_clear_v0200a5'" candidate/badging.txt
           grep -F "versionName='0.20.0-android.5'" candidate/badging.txt
           grep -F "versionCode='100000042'" candidate/badging.txt
           "$BT/aapt" dump xmltree "$FINAL" AndroidManifest.xml > candidate/manifest.txt

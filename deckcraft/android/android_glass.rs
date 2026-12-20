@@ -11,7 +11,7 @@ pub(crate) fn ensure(ctx:&Context) {
     ctx.data_mut(|d| {
         let key=Id::new(PANEL);
         if d.get_temp::<u8>(key).is_none() {
-            let mode=path().and_then(|p|std::fs::read_to_string(p).ok()).map_or(0,|s|parse(&s));
+            let mode=path().and_then(|p|std::fs::read_to_string(p).ok()).map_or(2,|s|parse(&s));
             d.insert_temp(key,mode);
         }
     });

@@ -74,16 +74,17 @@ fn subpixel(q: vec2f) -> vec3f {
 }
 // DK_ANDROID_GLASS_SEPARABLE_V6: blur the captured backdrop before
 // refraction, instead of sampling a sparse 5x5 grid after bending it.
-// 13 normalized taps per axis; reuse region textures for each marked surface.
+// Full-resolution contiguous Gaussian. No gaps between texels or block upscaling.
 fn diffuse(q:vec2f,axis:vec2f)->vec4f {
-    let spacing=clamp(p.optics.y/6.,0.,7.);
-    var rgb=vec3f(0.);
-    var total=0.;
-    for(var i:i32=-6;i<=6;i=i+1){
-        let x=f32(i)/3.;
-        let w=exp(-0.5*x*x);
-        rgb+=subpixel(q+axis*f32(i)*spacing)*w;
-        total+=w;
+    let sigma=clamp(p.optics.y,2.,7.);
+    var rgb=tap(q);
+    var total=1.;
+    for(var i=1;i<=18;i=i+1){
+        let x=f32(i)/sigma;
+        let weight=exp(-0.5*x*x);
+        let delta=axis*f32(i);
+        rgb+=(tap(q+delta)+tap(q-delta))*weight;
+        total+=2.*weight;
     }
     return vec4f(rgb/total,1.);
 }
@@ -121,60 +122,58 @@ fn clear_at(q:vec2f)->vec3f {
     if depth<0. { discard; }
     let px=max(0.5,p.lens.w);
     let n=shape_normal(local,halfsize,radius);
-    // QWEA0 inverse-power bevel and press-dependent inward compression.
-    let bevel=max(1.,min(radius,14.*px));
-    let t=clamp(depth/bevel,0.,1.);
-    let falloff=1.32;
-    let tail=pow(5.,-falloff);
-    let slope=(pow(1.+4.*t,-falloff)-tail)/(1.-tail);
+    // PhotoCraft Glass 16, expressed in framebuffer pixels for region copies.
+    let scale=px;
+    let short_side=2.*min(halfsize.x,halfsize.y);
+    let dist=-depth;
+    let clear_material=p.tune.w>0.5;
+    let light=p.optics.z<0.5;
     let press=p.tune.z;
-    let refr=mix(0.86,1.,p.motion.z)*min(19.*px,min(halfsize.x,halfsize.y)*0.56)*(1.+0.6*press);
-    let tp=pos.xy-p.tune.xy;
-    let sigma=max(max(halfsize.x,halfsize.y),1.);
-    let bump=press*exp(-dot(tp,tp)/(sigma*sigma*0.30));
-    let offset=-n*slope*refr-safe_unit(tp)*bump*refr*0.28;
     let base=pos.xy-vec2f(0.5);
-    let qg=base+offset;
-    var col=subpixel(qg);
-    if t<1. {
-        // Chromatic compression is confined to the lens lip.
-        let shift=offset*(0.067*slope);
-        let sharp=vec3f(clear_at(qg-shift).r,clear_at(qg).g,clear_at(qg+shift).b);
-        col=mix(col,sharp,0.78*(1.-smoothstep(0.12,1.,t)));
+    let weights=vec3f(0.2126,0.7152,0.0722);
+    let bevel = clamp(short_side*0.30,2.0,48.0);
+    let reach = min(160.0,0.70*short_side*min(1.0,short_side/max(110.0*scale,1.0)));
+    let t = clamp(-dist/bevel,0.0,1.0);
+    let slope = (1.0/pow(1.0+4.0*t,2.0)-0.04)/0.96;
+    let delta=pos.xy-p.tune.xy;
+    let sigma=clamp(short_side*0.5,1.,110.*scale);
+    let bump=press*exp(-dot(delta,delta)/(0.30*sigma*sigma));
+    let refr=min(reach*(1.+0.6*press),short_side*0.49);
+    let offset=-n*slope*refr-delta*(bump*min(0.18,refr/(sigma*5.)));
+    let lens=base+offset;
+    var rgb=subpixel(lens);
+    if slope>0.002 {
+        let shift=offset*(0.10*slope);
+        let soften=n*(2.*slope);
+        let a=subpixel(lens-shift-soften).r+subpixel(lens-shift+soften).r;
+        let b=subpixel(lens-soften).g+subpixel(lens+soften).g;
+        let c=subpixel(lens+shift-soften).b+subpixel(lens+shift+soften).b;
+        rgb=mix(rgb,vec3f(a,b,c)*0.5,0.30*slope);
     }
-    let lum=dot(col,vec3f(0.2126,0.7152,0.0722));
-    let sat=max(col.r,max(col.g,col.b))-min(col.r,min(col.g,col.b));
-    let room=(1.-smoothstep(0.2,0.85,sat))*(1.-smoothstep(0.75,0.98,lum));
-    col=clamp(mix(vec3f(lum),col,1.+0.38*mix(0.3,1.,room)),vec3f(0.),vec3f(1.));
-    let dark=p.optics.z>0.5;
-    let uv=local/max(halfsize,vec2f(1.));
-    let veil=select(vec3f(0.955,0.976,1.),vec3f(0.055,0.079,0.112),dark);
-    let measured=textureLoad(meter,vec2i(0),0);
-    let level=mix(lum,measured.r,0.40);
-    let clear_mode=p.tune.w>0.5;
-    let regular=select(mix(0.78,0.32,smoothstep(0.12,0.73,level)),
-                     mix(0.32,0.78,smoothstep(0.1,0.74,level)),dark);
-    // Clear uses lighter frosting. Keep contrast floors for spreadsheet labels.
-    let floor_alpha=select(clamp((0.70-lum)/max(0.01,0.95-lum),0.,0.86),
-                            clamp((lum-0.34)/max(0.01,lum-0.09),0.,0.86),dark);
-    let base_alpha=max(floor_alpha,select(regular+0.025*abs(measured.g-select(1.,0.,dark)),0.14,clear_mode));
-    // A menu can span both the dark ribbon and white cells. Compress that seam.
-    let menu=p.optics.w>0.5;
-    let alpha=select(base_alpha,max(base_alpha,clamp((0.79-lum)/max(0.01,0.95-lum),0.,0.91)),menu);
-    if clear_mode {col*=select(0.96,0.84,dark);}
-    let wash=0.018*(-uv.y-0.5*uv.x)+0.023*bump;
-    col=mix(col,veil,alpha*(1.-select(0.72,0.42,menu)*sqrt(max(0.,slope))))+vec3f(wash);
-    // Two opposed specular lobes, a thin line and an inner glow.
-    let facing=dot(n,-safe_unit(p.motion.xy));
-    let front=pow(max(facing,0.),4.5);
-    let back=pow(max(-facing,0.),4.5);
-    let band=clamp(bevel*0.30,2.,7.*px);
-    let d=depth/max(1.,px*0.72);
-    let glow=clamp((d-1.)/2.,0.,1.)*pow(clamp(1.-(depth-3.)/band,0.,1.),1.5);
-    let hair=clamp(1.-abs(d-1.)/2.,0.,1.);
-    let spec=select(1.,1.2,clear_mode)*p.motion.z*(hair*0.70*(front+back)+glow*0.10*front)*(1.-0.35*press);
-    let result=clamp(col+vec3f(spec+hair*0.09),vec3f(0.),vec3f(1.));
-    return vec4f(mix(raw_at(base),result,p.motion.z*clamp(0.5+depth/1.5,0.,1.)),1.);
+    let lum = dot(rgb,weights);
+    let sat = max(rgb.r,max(rgb.g,rgb.b))-min(rgb.r,min(rgb.g,rgb.b));
+    let room = 1.0-smoothstep(0.2,0.85,sat);
+    let hl = 1.0-smoothstep(0.75,0.98,lum);
+    let vivid = mix(vec3<f32>(lum),rgb,1.0+0.26*mix(0.3,1.0,room*hl));
+    // Compress highlights smoothly to preserve foreground contrast on mixed artwork.
+    let e = smoothstep(0.35,0.75,lum);
+    let tint = mix(vec3<f32>(0.12,0.155,0.19),vec3<f32>(0.075,0.09,0.12),e);
+    let regular = mix(vivid/(1.0+1.20*lum),tint,0.29);
+    let transparent_ink = vivid*(0.76-0.35*e);
+    let ink = select(regular,transparent_ink,clear_material);
+    let paper = mix(vivid,vec3<f32>(0.96,0.98,1.0),select(0.74,0.57,clear_material)-0.24*lum);
+    let facing = dot(n,-safe_unit(p.motion.xy));
+    let front = pow(max(facing,0.0),4.5);
+    let back = pow(max(-facing,0.0),4.5);
+    let band_w = clamp(bevel*0.30,2.0,clamp(short_side*0.05,2.0,6.0));
+    let d = dist;
+    let cov = clamp(0.5-d/1.5,0.0,1.0);
+    let glow_in = clamp((-d-1.0)/2.0,0.0,1.0);
+    let glow = glow_in*pow(clamp(1.0-(-d-3.0)/band_w,0.0,1.0),1.5)*cov;
+    let hair = clamp(1.0-abs(d+1.0)/2.0,0.0,1.0)*cov;
+    let spec = (hair*0.70*(front+back)+glow*0.10*front)*(1.0-0.35*press);
+    let result = clamp(select(ink,max(paper,vec3f(0.63)),light)+vec3<f32>(spec),vec3<f32>(0.0),vec3<f32>(1.0));
+    return vec4f(mix(raw_at(base),result,cov*p.motion.z),1.);
 }
 '''
 RUST = r'''
@@ -239,7 +238,7 @@ impl GlassState {
             d.get_temp::<[f32;2]>(egui::Id::new("dk.glass.light")).unwrap_or([0.866,0.5]),
             d.get_temp::<u8>(egui::Id::new(if m.0=="dk.wheel.glass" {"dk.wheel.effective"} else {"dk.panel.mode"}))==Some(2)));
         // Marker bit 3 distinguishes standard lenses (true) from menu lenses (false).
-        let blur=if clear && !m.3 {0.63} else if clear{0.35}else{1.0};
+        let blur=if clear {0.64} else {0.92};
         let clip=rect.intersect(clip);
         let w=target.width(); let h=target.height();
         let x=(clip.min.x*scale).floor().clamp(0.,w as f32) as u32;
@@ -400,6 +399,11 @@ def stage(builder):
             if ready {
                 let pale=ui.ctx().style_of(crate::Theme::Light).visuals.clone();
                 ui.style_mut().visuals=pale;
+                let v=&mut ui.style_mut().visuals;
+                v.selection.bg_fill=crate::Color32::from_black_alpha(35);
+                v.selection.stroke=crate::Stroke::new(1.,crate::Color32::from_gray(25));
+                v.widgets.hovered.weak_bg_fill=crate::Color32::from_black_alpha(22);
+                v.widgets.active.weak_bg_fill=crate::Color32::from_black_alpha(42);
             }
 '''+anchor)
     anchor="            let frame = frame.unwrap_or_else(|| Frame::popup(ui.style()));"

@@ -79,12 +79,12 @@ def stage(builder,egui_source):
     s=once(s,'if ui.selectable_label(bs.file_type==id,label).clicked(){bs.file_type=id;}','''let selected=bs.file_type==id;
                     let text=if selected {format!("✓  {label}")} else {format!("    {label}")};
                     let mut button=egui::Button::new(if selected {
-                        RichText::new(text).color(t.accent_text)
+                        RichText::new(text).color(if glass {t.text} else {t.accent_text})
                     } else {RichText::new(text).color(t.text)});
-                    if selected {button=button.fill(t.accent);}
+                    if selected {button=button.fill(if glass {egui::Color32::from_black_alpha(34)} else {t.accent});}
                     let row=ui.add_sized([ui.available_width(),32.0],button);
                     if row.hovered() || row.has_focus() {
-                        ui.painter().rect_stroke(row.rect,6.0,egui::Stroke::new(if row.has_focus(){2.0}else{1.0},t.accent),egui::StrokeKind::Inside);
+                        ui.painter().rect_stroke(row.rect,6.0,egui::Stroke::new(if row.has_focus(){2.0}else{1.0},if glass {egui::Color32::from_black_alpha(92)} else {t.accent}),egui::StrokeKind::Inside);
                     }
                     if row.clicked(){bs.file_type=id;}''')
     # Repeated known extensions are removed before preview and native writer.

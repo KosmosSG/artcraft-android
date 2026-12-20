@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref == 'refs/heads/main' && 'c3c1c6517a2cc4e3cce839177a23861cc83eeba2' || github.sha }}
+          ref: ${{ github.ref == 'refs/heads/main' && 'bfde7fb7a4f7e7011d657b5c1ded480a6f831476' || github.sha }}
           persist-credentials: false
       - name: Validate assembled WGSL using Naga
         run: |
@@ -55,7 +55,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          ref: ${{ github.ref == 'refs/heads/main' && 'c3c1c6517a2cc4e3cce839177a23861cc83eeba2' || github.sha }}
+          ref: ${{ github.ref == 'refs/heads/main' && 'bfde7fb7a4f7e7011d657b5c1ded480a6f831476' || github.sha }}
           persist-credentials: false
       - name: Protect exact published Android.7 baseline and isolated branch
         shell: bash
@@ -63,7 +63,7 @@ jobs:
           set -euo pipefail
           case "$GITHUB_REF" in
             refs/heads/integration/photocraft-v0246-glass-20261219) test "$(git rev-parse HEAD)" = "$GITHUB_SHA" ;;
-            refs/heads/main) test "$(git rev-parse HEAD)" = "c3c1c6517a2cc4e3cce839177a23861cc83eeba2" ;;
+            refs/heads/main) test "$(git rev-parse HEAD)" = "bfde7fb7a4f7e7011d657b5c1ded480a6f831476" ;;
             *) exit 1 ;;
           esac
           test "$(git rev-list -n 1 photocraft-v0.24.2-android.5)" = "$RELEASE_BASELINE"

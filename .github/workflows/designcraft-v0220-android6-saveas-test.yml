@@ -1,8 +1,8 @@
-name: designcraft Liquid Glass ARM64 isolated test
+name: design PhotoCraft Clear Glass ARM64 isolated test
 # Engineering-only preflight; isolated package, no production signer or release.
 on:
   push:
-    branches: [integration/designcraft-glass-20261214]
+    branches: [integration/design-photocraft-clear-20261220]
     paths: [.github/workflows/designcraft-v0220-android6-saveas-test.yml]
   workflow_dispatch:
 permissions:
@@ -226,7 +226,7 @@ jobs:
       - name: Load reviewed ArtCraft glass sources
         uses: actions/checkout@v4
         with:
-          ref: 6c14a78f23ba377eb5bb6343c315799a01e2c46c
+          ref: ${{ github.sha }}
           path: glass-source
           sparse-checkout: tools/artcraft_glass
           persist-credentials: false

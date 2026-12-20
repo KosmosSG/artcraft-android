@@ -29,6 +29,8 @@ jobs:
           persist-credentials: false
       - name: Render all four Clear passes on software Vulkan
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y mesa-vulkan-drivers libvulkan1
           export XDG_RUNTIME_DIR=$(mktemp -d)
           python3 -m pip install 'wgpu>=0.25,<0.32'
           python3 - <<'PY'

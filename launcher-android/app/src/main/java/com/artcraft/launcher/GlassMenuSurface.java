@@ -41,7 +41,7 @@ final class GlassMenuSurface extends FrameLayout {
         super(context);
         this.backdrop=backdrop;
         clear="clear".equals(normalize(mode));
-        setBackground(round(0xffe8f0ed,0xffc3d5ce));
+        setBackground(round(0xffe8edf3,0xffc3d5ce));
         setClipToOutline(true);
         image=new ImageView(context);
         image.setScaleType(ImageView.ScaleType.FIT_XY);
@@ -66,8 +66,8 @@ final class GlassMenuSurface extends FrameLayout {
     }
     private GradientDrawable overlay(boolean realBackdrop){
         int[] colors=realBackdrop?
-            (clear?new int[]{0xe5ffffff,0xbaf0fbf6,0xd9dceee6}:new int[]{0xf5ffffff,0xddeef8f3,0xe8dcebe4}):
-            new int[]{0xfff8fcfa,0xffe6f0ec,0xffd8e7e0};
+            (clear?new int[]{0xc3ffffff,0x99f5faff,0xacffffff}:new int[]{0xe2ffffff,0xc2f6faff,0xd7ffffff}):
+            new int[]{0xfff8fafc,0xffe8edf3,0xffdfe6ee};
         GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,colors);
         d.setCornerRadius(dp(20));d.setStroke(dp(1),0x92ffffff);
         return d;
@@ -91,8 +91,8 @@ final class GlassMenuSurface extends FrameLayout {
         try{
             int[] p=new int[2],q=new int[2];
             getLocationOnScreen(p);backdrop.getLocationOnScreen(q);
-            // Only the popup-sized crop, at quarter resolution (max 512 px).
-            float scale=Math.min(0.25f,512f/Math.max(getWidth(),getHeight()));
+            // Only the popup-sized crop, with a bounded 1536 px long side.
+            float scale=Math.min(1.0f,1536f/Math.max(getWidth(),getHeight()));
             int w=Math.max(1,(int)Math.ceil(getWidth()*scale));
             int h=Math.max(1,(int)Math.ceil(getHeight()*scale));
             bitmap=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
@@ -113,7 +113,7 @@ final class GlassMenuSurface extends FrameLayout {
 
     @android.annotation.TargetApi(31)
     private void applyBlur(){
-        image.setRenderEffect(RenderEffect.createBlurEffect(dp(clear?10:18),dp(clear?10:18),Shader.TileMode.CLAMP));
+        image.setRenderEffect(RenderEffect.createBlurEffect(dp(clear?8:15),dp(clear?8:15),Shader.TileMode.CLAMP));
     }
     void release(){
         released=true;

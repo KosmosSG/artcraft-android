@@ -1,7 +1,7 @@
-name: ArtCraft Launcher Android.16 Liquid Glass menu Build 2 isolated test (NO RELEASE)
+name: launcher PhotoCraft Clear Glass ARM64 isolated test
 on:
   push:
-    branches: [integration/artcraft-launcher-android16-liquid-glass-20261213]
+    branches: [integration/launcher-photocraft-clear-20261220]
     paths:
       - 'launcher-android/**'
       - '.github/workflows/artcraft-launcher-android16-liquid-glass-test.yml'
@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   compile-preflight:
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/artcraft-launcher-android16-liquid-glass-20261213'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/launcher-photocraft-clear-20261220'
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     steps:

@@ -859,7 +859,7 @@ public final class MainActivity extends Activity {
      * honor the requested black menu on HONOR/MagicOS.
      */
     private void openMenu(View anchor) {
-        final String glassMode=GlassMenuSurface.normalize(settings.getString("menu_glass_mode","standard"));
+        final String glassMode=GlassMenuSurface.normalize(settings.getString("menu_glass_mode","clear"));
         final boolean glass=!glassMode.equals("standard");
         LinearLayout content=vertical();
         content.setPadding(dp(7),dp(7),dp(7),dp(7));
@@ -1065,14 +1065,14 @@ public final class MainActivity extends Activity {
     private void menuItem(LinearLayout content,PopupWindow popup,String title,
                           boolean highlighted,Runnable onSelect) {
         boolean glass=Boolean.TRUE.equals(content.getTag());
-        TextView item=text(title,14,glass?0xff172c27:foreground,glass&&highlighted);
+        TextView item=text(title,14,glass?0xff14171a:foreground,glass&&highlighted);
         item.setMinHeight(dp(46));
         item.setPadding(dp(15),dp(10),dp(10),dp(10));
         item.setGravity(Gravity.CENTER_VERTICAL);
         item.setBackground(new android.graphics.drawable.RippleDrawable(
-            android.content.res.ColorStateList.valueOf(glass?0x2808786e:(dark?0x28ffffff:0x18000000)),
-            shape(highlighted?(glass?0x45a7ded0:(dark?0x14f2f1ee:0x12101014)):Color.TRANSPARENT,
-                glass&&highlighted?0x83087f75:Color.TRANSPARENT,10),null));
+            android.content.res.ColorStateList.valueOf(glass?0x26000000:(dark?0x28ffffff:0x18000000)),
+            shape(highlighted?(glass?0x21000000:(dark?0x14f2f1ee:0x12101014)):Color.TRANSPARENT,
+                glass&&highlighted?0x40000000:Color.TRANSPARENT,10),null));
         item.setFocusable(true);
         item.setOnClickListener(view->{popup.dismiss();onSelect.run();});
         content.addView(item,new LinearLayout.LayoutParams(-1,-2));

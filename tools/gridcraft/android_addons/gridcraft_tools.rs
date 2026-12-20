@@ -448,7 +448,7 @@ impl GridCraftTools {
         if ctx.data(|d|d.get_temp::<u8>(panel_key)).is_none() {
             let mode=std::env::var_os("HOME").map(std::path::PathBuf::from)
                 .and_then(|root|std::fs::read(root.join("gc-panel-style.v1")).ok())
-                .and_then(|v|v.first().copied()).filter(|v|*v<=2).unwrap_or(0);
+                .and_then(|v|v.first().copied()).filter(|v|*v<=2).unwrap_or(2);
             ctx.data_mut(|d|d.insert_temp(panel_key,mode));
         }
         if ctx.data(|d| d.get_temp::<bool>(egui::Id::new("gc.glass.active")).unwrap_or(false)) {

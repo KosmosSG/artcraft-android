@@ -157,16 +157,16 @@ fn android_compact_save_as(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog
             let base = ui.painter().add(egui::Shape::Noop);
             for (ext, label) in crate::backstage::SAVE_TYPES {
                 let selected = format == ext;
-                let ink = if selected {gc_green} else {t.text};
-                let outline = if t.dark && !selected {gc_lime} else {gc_green};
-                let fill = if selected {egui::Color32::from_rgb(203,239,215)} else {egui::Color32::TRANSPARENT};
+                let ink = if glass {t.text} else if selected {gc_green} else {t.text};
+                let outline = if glass {egui::Color32::from_black_alpha(86)} else if t.dark && !selected {gc_lime} else {gc_green};
+                let fill = if selected && glass {egui::Color32::from_black_alpha(32)} else if selected {egui::Color32::from_rgb(203,239,215)} else {egui::Color32::TRANSPARENT};
                 let response = ui.add(egui::Button::selectable(selected, egui::RichText::new(format!("{label}     ")).color(ink))
                     .min_size(egui::vec2(width,33.0))
                     .corner_radius(radius).stroke(egui::Stroke::NONE).fill(fill));
                 let rect = response.rect;
                 if response.hovered() || response.has_focus() || response.is_pointer_button_down_on() {
                     let alpha = if response.is_pointer_button_down_on() {38} else {16};
-                    ui.painter().rect_filled(rect,radius,egui::Color32::from_rgba_unmultiplied(0,104,24,alpha));
+                    ui.painter().rect_filled(rect,radius,if glass {egui::Color32::from_black_alpha(alpha)} else {egui::Color32::from_rgba_unmultiplied(0,104,24,alpha)});
                     ui.painter().rect_stroke(rect,radius,egui::Stroke::new(
                         if response.has_focus() {1.6} else {1.0},outline),egui::StrokeKind::Inside);
                 }
@@ -174,12 +174,12 @@ fn android_compact_save_as(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog
                     let c = egui::pos2(rect.right()-16.0,rect.center().y);
                     ui.painter().add(egui::Shape::line(vec![
                         c+egui::vec2(-5.0,0.0), c+egui::vec2(-1.5,3.5), c+egui::vec2(5.0,-4.0)
-                    ],egui::Stroke::new(2.0,gc_green)));
+                    ],egui::Stroke::new(2.0,ink)));
                 }
                 if response.clicked() { format = ext.to_owned(); }
             }
             ui.painter().set(base,egui::Shape::rect_filled(ui.min_rect().expand(2.0),
-                egui::CornerRadius::same(11),if glass {egui::Color32::from_white_alpha(193)} else {field}));
+                egui::CornerRadius::same(11),if glass {egui::Color32::from_white_alpha(52)} else {field}));
         });
     d.values.insert("format".into(), json!(format));
     let name = android_save_filename(&filename, &format);

@@ -1,9 +1,9 @@
-name: GridCraft v0.20.0-android.11 Crystal Glass Build 7 independent wheel styles ARM64 test only
+name: grid PhotoCraft Clear Glass ARM64 isolated test
 
 on:
   push:
     branches:
-      - feature/gridcraft-menu-lens-20261213
+      - integration/grid-photocraft-clear-20261220
     paths:
       - '.github/workflows/gridcraft-v0200-android10-saveas-style-test.yml'
       - 'tools/gridcraft/**'
@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   candidate:
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/feature/gridcraft-menu-lens-20261213'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/grid-photocraft-clear-20261220'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
@@ -133,8 +133,8 @@ jobs:
           assert 'GC_WHEEL_GLASS_V6' in wheel and 'radius,false,true' in wheel
           assert 'draw_icon(&painter,icon_box,self.slots[i],ink)' in wheel
           android_project = Path("builder/lib/android_project.py").read_text()
-          assert "0.20.0-android.11-crystal7-test" in android_project
-          assert "com.artcraft.gridcraft.crystal7.candidate" in android_project
+          assert "0.20.0-android.11-pcglass1-test" in android_project
+          assert "com.artcraft.gridcraft.pcglass1.candidate" in android_project
           print("PASS: 0.20.0 Android menu, fonts, D/C/S, SAF, touch/trackpad, updater and stylus-wheel sources staged")
           PY
 
@@ -207,7 +207,7 @@ jobs:
           test ! -e builder/keys/artcraft-builder.jks
           ICON="$GITHUB_WORKSPACE/assets/gridcraft/launcher-user-20261103.png"
           echo "e35af23c45ee75e1e026374c7b2458ac9f616cc82ffe39465f9c0ad3f3aeb7b2  $ICON" | sha256sum -c -
-          bash builder/build.sh -gridcraft -packagename=com.artcraft.gridcraft.crystal7.candidate -appicon="$ICON"
+          bash builder/build.sh -gridcraft -packagename=com.artcraft.gridcraft.pcglass1.candidate -appicon="$ICON"
 
       - name: Verify disposable signer, package, version, ARM64 ABI and checksum
         shell: bash
@@ -222,9 +222,9 @@ jobs:
             exit 1
           fi
           "$BUILD_TOOLS/aapt" dump badging "$APK" > apk-badging.txt
-          grep -F "name='com.artcraft.gridcraft.crystal7.candidate'" apk-badging.txt
+          grep -F "name='com.artcraft.gridcraft.pcglass1.candidate'" apk-badging.txt
           grep -F "versionCode='16782352'" apk-badging.txt
-          grep -F "versionName='0.20.0-android.11-crystal7-test'" apk-badging.txt
+          grep -F "versionName='0.20.0-android.11-pcglass1-test'" apk-badging.txt
           "$BUILD_TOOLS/aapt" dump xmltree "$APK" AndroidManifest.xml > apk-manifest.txt
           grep -F "enableOnBackInvokedCallback" apk-manifest.txt
           python3 - "$APK" <<'PY'
@@ -238,7 +238,7 @@ jobs:
           print("PASS: disposable-signed, separate-package, ARM64-only GridCraft candidate")
           PY
           mkdir -p candidate
-          cp "$APK" candidate/GridCraft-v0.20.0-android.11-CRYSTAL-BUILD7-ARM64-TEST.apk
+          cp "$APK" candidate/GridCraft-v0.20.0-android.11-PC-CLEAR-1-ARM64-TEST.apk
           (cd candidate && sha256sum *.apk > SHA256SUMS.txt)
           cp tools/gridcraft/glass-license.txt candidate/
           cp apk-signing.txt apk-badging.txt apk-manifest.txt candidate/
@@ -264,7 +264,7 @@ jobs:
       - name: Upload test APK only (no release, no production signing)
         uses: actions/upload-artifact@v4
         with:
-          name: GridCraft-v0200-ANDROID11-CRYSTAL-BUILD7-ARM64-TEST-ONLY
+          name: GridCraft-v0200-ANDROID11-PC-CLEAR-1-ARM64-TEST-ONLY
           path: candidate/
           if-no-files-found: error
           retention-days: 7

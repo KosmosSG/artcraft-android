@@ -16,21 +16,21 @@ WGSL = r'''
 // QWEA0/Liquid-Glass-Android, GlassLensRenderer.kt @ 09006632f03cd07eb5341a27b16175eee0fcd1ab
 // https://github.com/QWEA0/Liquid-Glass-Android/blob/09006632f03cd07eb5341a27b16175eee0fcd1ab/liquidglass/src/main/java/com/example/liquidglass/GlassLensRenderer.kt
 // Adapted from AGSL to WGSL for GridCraft; ported to DeckCraft. Modified sampling, contrast, interaction and lighting.
-// 
+//
 // MIT License
-// 
+//
 // Copyright (c) 2025-2026 pandadog
-// 
+//
 // Permission is hereby granted, free of charge, to any person obtaining a copy
 // of this software and associated documentation files (the "Software"), to deal
 // in the Software without restriction, including without limitation the rights
 // to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
 // copies of the Software, and to permit persons to whom the Software is
 // furnished to do so, subject to the following conditions:
-// 
+//
 // The above copyright notice and this permission notice shall be included in all
 // copies or substantial portions of the Software.
-// 
+//
 // THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 // IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
 // FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
@@ -38,7 +38,7 @@ WGSL = r'''
 // LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
-// 
+//
 struct Params { rect: vec4f, sample_rect: vec4f, optics: vec4f, lens: vec4f, tune: vec4f, motion: vec4f };
 @group(0) @binding(0) var backdrop: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> p: Params;
@@ -348,7 +348,7 @@ SEGMENT = r'''
                     self.dk_glass_state=Some(crate::artcraft_glass::GlassState::new(&render_state.device,target_texture.size(),target_texture.format()));
                 }
                 let glass=self.dk_glass_state.as_mut().expect("glass state");
-        
+
                 let mut start=0; let mut offset=0; let mut first=true; let mut count=0;
                 for end in 0..=clipped_primitives.len() {
                     let mark=clipped_primitives.get(end).and_then(crate::artcraft_glass::marker);

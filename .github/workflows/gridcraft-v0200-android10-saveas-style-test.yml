@@ -1,4 +1,4 @@
-name: grid PhotoCraft Clear Glass ARM64 isolated test
+name: grid PhotoCraft Clear Glass source validation only
 
 on:
   push:
@@ -179,7 +179,9 @@ jobs:
       - name: Run Java syntax and updater safety regression tests
         run: python3 tools/gridcraft/test_java_syntax.py
 
+      # Installer delivery paused pending Play Protect review.
       - name: Install Android NDK 27 and verify Rust toolchain
+        if: ${{ false }}
         shell: bash
         run: |
           set -euo pipefail
@@ -192,6 +194,7 @@ jobs:
           echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
 
       - name: Cache public Gradle dependency downloads
+        if: ${{ false }}
         uses: actions/cache@v4
         with:
           path: |
@@ -200,6 +203,7 @@ jobs:
           key: gridcraft-gradle-${{ runner.os }}-agp873-gradle8111-v1
 
       - name: Build size-optimized ARM64 candidate with a fresh disposable key
+        if: ${{ false }}
         shell: bash
         timeout-minutes: 145
         run: |
@@ -210,6 +214,7 @@ jobs:
           bash builder/build.sh -gridcraft -packagename=com.artcraft.gridcraft.pcglass1.candidate -appicon="$ICON"
 
       - name: Verify disposable signer, package, version, ARM64 ABI and checksum
+        if: ${{ false }}
         shell: bash
         run: |
           set -euo pipefail
@@ -255,13 +260,14 @@ jobs:
           PY
 
       - name: Lightweight Golden Rules evidence (review only)
-        if: always()
+        if: ${{ false }}
         shell: bash
         run: |
           mkdir -p candidate
           printf "%s\n" "APK size: best effort; see APK-SIZE-REPORT.txt when available" "Code review: targeted source review; full review not performed" "Other checks: see workflow step results; device tests pending; no unverified passes claimed" > candidate/GOLDEN-RULES-REVIEW.txt
 
       - name: Upload test APK only (no release, no production signing)
+        if: ${{ false }}
         uses: actions/upload-artifact@v4
         with:
           name: GridCraft-v0200-ANDROID11-PC-CLEAR-1-ARM64-TEST-ONLY
@@ -270,5 +276,5 @@ jobs:
           retention-days: 7
 
       - name: Destroy disposable signing material
-        if: always()
+        if: ${{ false }}
         run: rm -rf builder/keys builder/output

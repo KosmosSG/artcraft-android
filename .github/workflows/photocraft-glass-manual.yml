@@ -1,0 +1,20 @@
+name: PhotoCraft Glass Build 14 ARM64 test
+on:
+  workflow_dispatch:
+  # Bootstrap only on the setup commit. Future runs use Run workflow.
+  push:
+    branches: [main]
+    paths: ['.github/workflows/photocraft-glass-manual.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: photocraft-glass-test-14
+  cancel-in-progress: false
+jobs:
+  candidate:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       startsWith(github.event.head_commit.message, 'Enable manual PhotoCraft Glass tests and start isolated Build 14'))
+    uses: KosmosSG/artcraft-android/.github/workflows/photocraft-glass-test.yml@43535f88b27c381082c620988478957a6090f0db

@@ -1,4 +1,4 @@
-name: vector PhotoCraft Clear Glass ARM64 isolated test
+name: vector PhotoCraft Clear Glass 2 ARM64 isolated test
 
 # Reconstruct the immutable Android.16 production source, then port it to pinned v0.26.0.
 # Separate app ID, mandatory compiled gates, disposable signing only.
@@ -20,6 +20,51 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  check-menu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Render all four Clear passes on software Vulkan
+        run: |
+          export XDG_RUNTIME_DIR=$(mktemp -d)
+          python3 -m pip install 'wgpu>=0.25,<0.32'
+          python3 - <<'PY'
+          import ast,struct,wgpu
+          from wgpu.utils import get_default_device
+          d=get_default_device()
+          tree=ast.parse(open("tools/artcraft_glass/renderer.py").read())
+          code=next(ast.literal_eval(n.value) for n in tree.body if isinstance(n,ast.Assign) and getattr(n.targets[0],"id","")=="WGSL")
+          def tex(w=64):
+              return d.create_texture(size=(w,w,1),format='rgba8unorm',usage=wgpu.TextureUsage.TEXTURE_BINDING|wgpu.TextureUsage.RENDER_ATTACHMENT).create_view()
+          buf=d.create_buffer_with_data(data=struct.pack("<24f",0,0,64,64,0,0,64,64,12,5,0,1,0,0,0,1,32,32,0,1,0.866,0.5,1,0),usage=wgpu.BufferUsage.UNIFORM)
+          scene=tex()
+          resources=[scene,dict(buffer=buf,offset=0,size=96),scene,tex(1)]
+          def render(mod,entry,bindings,out):
+              pipe=d.create_render_pipeline(layout="auto",vertex={"module":mod,"entry_point":"vs_main","buffers":[]},fragment={"module":mod,"entry_point":entry,"targets":[{"format":"rgba8unorm"}]})
+              bind=d.create_bind_group(layout=pipe.get_bind_group_layout(0),entries=[dict(binding=i,resource=resources[i]) for i in bindings])
+              enc=d.create_command_encoder()
+              rp=enc.begin_render_pass(color_attachments=[dict(view=out,load_op="clear",store_op="store",clear_value=(0,0,0,1))])
+              rp.set_pipeline(pipe)
+              rp.set_bind_group(0,bind)
+              rp.draw(3)
+              rp.end()
+              d.queue.submit([enc.finish()])
+              d.queue.on_submitted_work_done_sync()
+              print(entry,"passed")
+              return out
+          old=d.create_shader_module(code=code.replace("mix(lum,pane_lum,0.10)","lum").replace("let pane_lum = textureLoad(meter,vec2i(0),0).r;",""))
+          try: render(old,"fs_main",[0,1,2,3],tex())
+          except wgpu.GPUValidationError as e: print("Reproduced missing binding",e)
+          else: raise AssertionError("expected old shader to fail")
+          mod=d.create_shader_module(code=code)
+          resources[0]=render(mod,"fs_blur_x",[0,1],tex())
+          resources[0]=render(mod,"fs_blur_y",[0,1],tex())
+          resources[3]=render(mod,"fs_meter",[0,1,3],tex(1))
+          render(mod,"fs_main",[0,1,2,3],tex())
+          PY
   behaviour-gates:
     name: Protected compiled behavioural gates
     if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/vector-photocraft-clear-20261220'

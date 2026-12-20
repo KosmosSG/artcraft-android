@@ -156,7 +156,8 @@ fn clear_at(q:vec2f)->vec3f {
     let hl = 1.0-smoothstep(0.75,0.98,lum);
     let vivid = mix(vec3<f32>(lum),rgb,1.0+0.26*mix(0.3,1.0,room*hl));
     // Compress highlights smoothly to preserve foreground contrast on mixed artwork.
-    let e = smoothstep(0.35,0.75,lum);
+    let pane_lum = textureLoad(meter,vec2i(0),0).r;
+    let e = smoothstep(0.35,0.75,mix(lum,pane_lum,0.10));
     let tint = mix(vec3<f32>(0.12,0.155,0.19),vec3<f32>(0.075,0.09,0.12),e);
     let regular = mix(vivid/(1.0+1.20*lum),tint,0.29);
     let transparent_ink = vivid*(0.76-0.35*e);

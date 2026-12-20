@@ -125,12 +125,250 @@ cadcraft-io = { path = "../../crates/io" }
         return bg;
     }
 
+    private int cadGlassMode() {
+        String base=System.getenv("XDG_CONFIG_HOME");
+        if (base==null) base=System.getenv("HOME");
+        java.io.File dir=base==null ? getFilesDir() : new java.io.File(base);
+        java.io.File pref=new java.io.File(dir,"artcraft-panel-style.v1");
+        if (!pref.exists()) return 2;
+        try(java.io.FileInputStream in=new java.io.FileInputStream(pref)){
+            int mode=in.read();
+            return mode=='2'?2:mode=='1'?1:0;
+        } catch(java.io.IOException | SecurityException ignored){return 0;}
+    }
+    private void pcWatchGlass(android.view.View target, boolean clear, android.view.Window window) {
+        target.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            final int[] xy=new int[2];
+            int x,y,width,height;
+            Runnable capture=() -> pcFormatBackdrop(target,clear,window);
+            @Override public boolean onPreDraw() {
+                target.getLocationOnScreen(xy);
+                if (width!=target.getWidth() || height!=target.getHeight() || x!=xy[0] || y!=xy[1]) {
+                    width=target.getWidth(); height=target.getHeight(); x=xy[0]; y=xy[1];
+                    target.removeCallbacks(capture);
+                    target.post(capture);
+                }
+                return true;
+            }
+        });
+    }
+
+    private android.graphics.drawable.GradientDrawable pcFormatTint(boolean clear) {
+        android.graphics.drawable.GradientDrawable tint = new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                clear ? new int[]{0x680a0a0a,0x80050505,0x72090909}
+                      : new int[]{0xbf202020,0xcc121212,0xc51a1a1a});
+        tint.setCornerRadius(cadDp(12));
+        tint.setStroke(cadDp(1),0x48ffffff);
+        return tint;
+    }
+
+    // Spinner owns a separate popup window. Sample the app surface once at its
+    // actual location after layout. Never include the keyboard or other apps.
+    private void pcFormatBackdrop(android.view.View list, boolean clear, android.view.Window window) {
+        if (android.os.Build.VERSION.SDK_INT < 26 || !list.isAttachedToWindow()) return;
+        final int w=list.getWidth(), h=list.getHeight();
+        if (w<=0 || h<=0) return;
+        int[] xy=new int[2], origin=new int[2];
+        list.getLocationOnScreen(xy);
+        getWindow().getDecorView().getLocationOnScreen(origin);
+        int x=xy[0]-origin[0], y=xy[1]-origin[1];
+        if (x<0 || y<0) return;
+        int step=Math.max(2,cadDp(2));
+        android.graphics.Bitmap bmp=android.graphics.Bitmap.createBitmap(Math.max(2,w/step),
+                Math.max(2,h/step),android.graphics.Bitmap.Config.ARGB_8888);
+        try {
+            android.view.PixelCopy.request(getWindow(),new android.graphics.Rect(x,y,x+w,y+h),bmp,
+                status -> {
+                    if (status!=android.view.PixelCopy.SUCCESS || !list.isAttachedToWindow()
+                            || list.getWidth()!=w || list.getHeight()!=h) return;
+                    pcSmoothBackdrop(bmp, clear, () -> {
+                        if (!list.isAttachedToWindow() || list.getWidth()!=w || list.getHeight()!=h) return;
+                        android.graphics.BitmapShader photo=new android.graphics.BitmapShader(bmp,
+                                android.graphics.Shader.TileMode.CLAMP,android.graphics.Shader.TileMode.CLAMP);
+                        android.graphics.Matrix m=new android.graphics.Matrix();
+                        m.setScale((float)w/bmp.getWidth(),(float)h/bmp.getHeight());
+                        photo.setLocalMatrix(m);
+                        float[] corners=new float[8];
+                        java.util.Arrays.fill(corners,(float)cadDp(12));
+                        android.graphics.drawable.ShapeDrawable plate=new android.graphics.drawable.ShapeDrawable(
+                            new android.graphics.drawable.shapes.RoundRectShape(corners,null,null));
+                        plate.getPaint().setFilterBitmap(true);
+                        plate.getPaint().setAntiAlias(true);
+                        plate.getPaint().setShader(photo);
+                        if (android.os.Build.VERSION.SDK_INT>=33 && list.isHardwareAccelerated()) {
+                            try {
+                                android.graphics.RuntimeShader lens=new android.graphics.RuntimeShader(
+                                    "uniform shader scene; uniform float2 size; uniform float rad;"+
+                                    "half4 main(float2 p){float2 v=p-size*0.5;float2 q=abs(v)-size*0.5+rad;"+
+                                    "float2 a=max(q,float2(0.0));float d=length(a)+min(max(q.x,q.y),0.0)-rad;"+
+                                    "float2 n=length(a)>0.001?sign(v)*a/max(length(a),0.001):"+
+                                    "(q.x>q.y?float2(sign(v.x),0.0):float2(0.0,sign(v.y)));"+
+                                    "float t=clamp(-d/24.0,0.0,1.0);float k=(1.0/pow(1.0+4.0*t,2.0)-0.04)/0.96;"+
+                                    "float2 off=-n*k*min(72.0,size.x*0.28);half4 c=scene.eval(p+off);"+
+                                    "c.r=scene.eval(p+off*(1.0-0.02*k)).r;c.b=scene.eval(p+off*(1.0+0.02*k)).b;"+
+                                    "float spec=pow(abs(dot(n,float2(0.866,0.5))),4.5)*max(0.0,1.0-abs(d+1.0)/2.0);"+
+                                    "return half4(c.rgb+half3(spec*0.68),1.0);}");
+                                lens.setInputShader("scene",photo);
+                                lens.setFloatUniform("size",(float)w,(float)h);
+                                lens.setFloatUniform("rad",(float)cadDp(12));
+                                plate.getPaint().setShader(lens);
+                            } catch (RuntimeException unsupported) { /* retain filtered bitmap */ }
+                        }
+                        int[] now=new int[2];
+                        list.getLocationOnScreen(now);
+                        if (now[0]!=xy[0] || now[1]!=xy[1]) return;
+                        android.graphics.drawable.LayerDrawable glass=new android.graphics.drawable.LayerDrawable(
+                            new android.graphics.drawable.Drawable[]{plate,pcFormatTint(clear)});
+                        if (window!=null) window.setBackgroundDrawable(glass);
+                        else list.setBackground(glass);
+                    });
+                },new android.os.Handler(android.os.Looper.getMainLooper()));
+        } catch (IllegalArgumentException | IllegalStateException ignored) { /* retain tint */ }
+    }
+    private android.graphics.drawable.StateListDrawable pcSaveButtons(boolean primary) {
+        android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
+        states.addState(new int[]{-android.R.attr.state_enabled},cadSaveSurface(0x24000000,0x28ffffff,22));
+        states.addState(new int[]{android.R.attr.state_pressed},cadSaveSurface(0x52ffffff,0xccffffff,22));
+        states.addState(new int[]{android.R.attr.state_focused},cadSaveSurface(0x39ffffff,0xffffffff,22));
+        states.addState(new int[]{android.R.attr.state_hovered},cadSaveSurface(0x32ffffff,0x99ffffff,22));
+        states.addState(new int[]{},cadSaveSurface(primary ? 0xffb52e49 : 0x38000000,
+                primary ? 0xff3596ea : 0xc0ffffff,22));
+        return states;
+    }
+
+    // Filter the small PixelCopy buffer off the UI thread. Never blur labels or controls.
+    private static void pcSmoothBackdrop(android.graphics.Bitmap bitmap, boolean clear, Runnable apply) {
+        android.os.AsyncTask.THREAD_POOL_EXECUTOR.execute(() -> {
+            int w=bitmap.getWidth(), h=bitmap.getHeight(), radius=clear ? 4 : 6;
+            int[] pixels=new int[w*h], scratch=new int[w*h];
+            bitmap.getPixels(pixels,0,w,0,0,w,h);
+            for (int i=0;i<3;i++) {
+                pcBlurRows(pixels,scratch,w,h,radius);
+                pcBlurRows(scratch,pixels,h,w,radius);
+            }
+            bitmap.setPixels(pixels,0,w,0,0,w,h);
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(apply);
+        });
+    }
+
+    // Transpose on write, so the next pass filters the other axis.
+    private static void pcBlurRows(int[] src,int[] dst,int width,int height,int radius) {
+        int count=2*radius+1;
+        for (int y=0;y<height;y++) {
+            int base=y*width, r=0, g=0, b=0;
+            for (int x=-radius;x<width+radius;x++) {
+                int add=src[base+Math.max(0,Math.min(width-1,x))];
+                r+=(add>>>16)&255;
+                g+=(add>>>8)&255;
+                b+=add&255;
+                if (x<radius) continue;
+                dst[(x-radius)*height+y]=0xff000000 | (((r+radius)/count)<<16)
+                        | (((g+radius)/count)<<8) | ((b+radius)/count);
+                int sub=src[base+Math.max(0,x-2*radius)];
+                r-=(sub>>>16)&255;
+                g-=(sub>>>8)&255;
+                b-=sub&255;
+            }
+        }
+    }
+    private void pcShowFormats(android.widget.Spinner anchor, String[] labels, boolean clear) {
+        if (!anchor.isAttachedToWindow()) return;
+        android.widget.ScrollView scroll=new android.widget.ScrollView(this);
+        scroll.setBackground(pcFormatTint(false));
+        scroll.setOutlineProvider(new ViewOutlineProviderForFormats());
+        scroll.setClipToOutline(true);
+        scroll.setOverScrollMode(android.view.View.OVER_SCROLL_NEVER);
+        android.widget.LinearLayout rows=new android.widget.LinearLayout(this);
+        rows.setOrientation(android.widget.LinearLayout.VERTICAL);
+        rows.setPadding(0,cadDp(4),0,cadDp(4));
+        scroll.addView(rows);
+        android.graphics.Rect visible=new android.graphics.Rect();
+        anchor.getWindowVisibleDisplayFrame(visible);
+        int[] loc=new int[2];
+        anchor.getLocationOnScreen(loc);
+        int room=Math.max(visible.bottom-loc[1]-anchor.getHeight(),loc[1]-visible.top);
+        int height=Math.min(cadDp(8+48*Math.min(7,labels.length)),Math.max(cadDp(48),room-cadDp(6)));
+        android.widget.PopupWindow popup=new android.widget.PopupWindow(scroll,anchor.getWidth(),height,true);
+        popup.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
+        popup.setOutsideTouchable(true);
+        popup.setElevation(cadDp(8));
+        popup.setInputMethodMode(android.widget.PopupWindow.INPUT_METHOD_NEEDED);
+        int current=Math.max(0,anchor.getSelectedItemPosition());
+        for (int i=0;i<labels.length;i++) {
+            final int index=i;
+            android.widget.TextView row=new android.widget.TextView(this);
+            row.setSingleLine(true);
+            row.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            row.setTextSize(16);
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            row.setFocusable(true);
+            row.setSelected(i==current);
+            if (android.os.Build.VERSION.SDK_INT>=26) row.setDefaultFocusHighlightEnabled(false);
+            pcFormatRow(row,i==current,labels[i]);
+            row.setOnClickListener(v -> { anchor.setSelection(index); popup.dismiss(); });
+            row.setOnKeyListener((v,key,event) -> {
+                if (key!=android.view.KeyEvent.KEYCODE_ESCAPE) return false;
+                if (event.getAction()==android.view.KeyEvent.ACTION_UP) popup.dismiss();
+                return true;
+            });
+            rows.addView(row,new android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT,cadDp(48)));
+        }
+        android.view.View.OnAttachStateChangeListener listener=new android.view.View.OnAttachStateChangeListener() {
+            public void onViewAttachedToWindow(android.view.View v) {}
+            public void onViewDetachedFromWindow(android.view.View v) { popup.dismiss(); }
+        };
+        anchor.addOnAttachStateChangeListener(listener);
+        popup.setOnDismissListener(() -> anchor.removeOnAttachStateChangeListener(listener));
+        pcWatchGlass(scroll,clear,null);
+        popup.showAsDropDown(anchor);
+        scroll.post(() -> {
+            if (!popup.isShowing()) return;
+            android.view.View chosen=rows.getChildAt(current);
+            if (!scroll.isInTouchMode()) chosen.requestFocus();
+            scroll.scrollTo(0,Math.max(0,chosen.getTop()-(scroll.getHeight()-chosen.getHeight())/2));
+        });
+    }
+
+    private final class ViewOutlineProviderForFormats extends android.view.ViewOutlineProvider {
+        @Override public void getOutline(android.view.View v,android.graphics.Outline outline) {
+            outline.setRoundRect(0,0,v.getWidth(),v.getHeight(),cadDp(12));
+        }
+    }
+
+    private android.graphics.drawable.Drawable pcMenuHighlight(int fill, int edge) {
+        return new android.graphics.drawable.InsetDrawable(
+                cadSaveSurface(fill,edge,7),cadDp(5),cadDp(2),cadDp(5),cadDp(2));
+    }
+
+    private void pcFormatRow(android.widget.TextView item, boolean chosen, String label) {
+        android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
+        for (int state : new int[]{android.R.attr.state_pressed,android.R.attr.state_hovered,
+                android.R.attr.state_focused}) {
+            states.addState(new int[]{state}, pcMenuHighlight(
+                    state == android.R.attr.state_pressed ? 0x52ffffff : 0x32ffffff,0x66ffffff));
+        }
+        states.addState(new int[]{},pcMenuHighlight(chosen ? 0x46585960 : 0,chosen ? 0x86ffffff : 0));
+        item.setBackgroundTintList(null);
+        item.setBackground(states);
+        if (item instanceof android.widget.CheckedTextView)
+            ((android.widget.CheckedTextView)item).setCheckMarkDrawable(null);
+        android.text.SpannableString row = new android.text.SpannableString("✓  " + label);
+        if (!chosen) row.setSpan(new android.text.style.ForegroundColorSpan(android.graphics.Color.TRANSPARENT),
+                0,1,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        item.setText(row);
+        item.setContentDescription(label);
+        item.setTextColor(android.graphics.Color.WHITE);
+        item.setPadding(cadDp(15),cadDp(10),cadDp(12),cadDp(10));
+    }
+
     private void showCadSaveAsDialog(long id, String stem, int initial) {
         if (stem.trim().isEmpty()) stem = "Drawing1";
         boolean dark = !lightTheme;
+        final int material=cadGlassMode();
+        final boolean glass=material!=0 && dark;
         final int panel = dark ? 0xff202020 : 0xfffafafa;
-        final int field = dark ? 0xff2b2b2b : 0xffeeeeee;
-        final int border = dark ? 0xff414141 : 0xffc9c9c9;
+        final int field = glass ? 0x54000000 : dark ? 0xff2b2b2b : 0xffeeeeee;
+        final int border = glass ? 0x58ffffff : dark ? 0xff414141 : 0xffc9c9c9;
         final int fg = dark ? 0xffe5e5e5 : 0xff222222;
         final int accent = dark ? 0xffb52e49 : 0xffb52e49;
         android.app.Dialog dialog = new android.app.Dialog(this);
@@ -138,7 +376,7 @@ cadcraft-io = { path = "../../crates/io" }
         android.widget.LinearLayout body = new android.widget.LinearLayout(this);
         body.setOrientation(android.widget.LinearLayout.VERTICAL);
         body.setPadding(cadDp(22), cadDp(18), cadDp(22), cadDp(16));
-        body.setBackground(cadSaveSurface(panel, border, 10));
+        if (!glass) body.setBackground(cadSaveSurface(panel, border, 10));
         body.setFocusableInTouchMode(true);
 
         android.widget.TextView title = new android.widget.TextView(this);
@@ -175,7 +413,9 @@ cadcraft-io = { path = "../../crates/io" }
         body.addView(formatLabel);
 
         String[] labels = {"AutoCAD Drawing (.dwg)", "Drawing Exchange Format (.dxf)"};
-        android.widget.Spinner formats = new android.widget.Spinner(this, android.widget.Spinner.MODE_DROPDOWN);
+        android.widget.Spinner formats = glass ? new android.widget.Spinner(this, android.widget.Spinner.MODE_DIALOG) {
+            @Override public boolean performClick() { pcShowFormats(this,labels,material==2); return true; }
+        } : new android.widget.Spinner(this, android.widget.Spinner.MODE_DROPDOWN);
         android.widget.ArrayAdapter<String> adapter = new android.widget.ArrayAdapter<String>(
                 this, android.R.layout.simple_spinner_item, labels) {
             @Override public android.view.View getView(int pos, android.view.View convert, android.view.ViewGroup parent) {
@@ -201,8 +441,8 @@ cadcraft-io = { path = "../../crates/io" }
         formats.setAdapter(adapter);
         formats.setSelection(initial);
         formats.setBackground(cadSaveSurface(field, border, 5));
-        formats.setPopupBackgroundDrawable(cadSaveSurface(panel, border, 5));
-        formats.setDropDownWidth(-1);
+        if (!glass) formats.setPopupBackgroundDrawable(cadSaveSurface(panel, border, 5));
+        if (!glass) formats.setDropDownWidth(-1);
         formats.setContentDescription("Drawing file format");
         body.addView(formats, new android.widget.LinearLayout.LayoutParams(-1, cadDp(40)));
 
@@ -233,12 +473,12 @@ cadcraft-io = { path = "../../crates/io" }
         cancel.setText("Cancel");
         cancel.setAllCaps(false);
         cancel.setTextColor(fg);
-        cancel.setBackground(cadSaveSurface(field, border, 5));
+        cancel.setBackground(glass ? pcSaveButtons(false) : cadSaveSurface(field, border, 5));
         android.widget.Button choose = new android.widget.Button(this);
         choose.setText("Choose location");
         choose.setAllCaps(false);
         choose.setTextColor(android.graphics.Color.WHITE);
-        choose.setBackground(cadSaveSurface(accent, accent, 5));
+        choose.setBackground(glass ? pcSaveButtons(true) : cadSaveSurface(accent, accent, 5));
         choose.setPadding(cadDp(16), 0, cadDp(16), 0);
         footer.addView(cancel, new android.widget.LinearLayout.LayoutParams(cadDp(88), cadDp(40)));
         android.widget.LinearLayout.LayoutParams action = new android.widget.LinearLayout.LayoutParams(-2, cadDp(40));
@@ -278,7 +518,12 @@ cadcraft-io = { path = "../../crates/io" }
         });
         dialog.setOnShowListener(d -> {
             if (dialog.getWindow() != null) {
-                dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
+                if (glass) {
+                    android.view.Window win=dialog.getWindow();
+                    win.setDimAmount(0.48f);
+                    win.setBackgroundDrawable(pcFormatTint(false));
+                    pcWatchGlass(win.getDecorView(),material==2,win);
+                } else dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
                 dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
                     | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
                 int width = Math.min(cadDp(400), getResources().getDisplayMetrics().widthPixels - cadDp(32));

@@ -76,7 +76,7 @@ fn subpixel(q: vec2f) -> vec3f {
 // refraction, instead of sampling a sparse 5x5 grid after bending it.
 // Full-resolution contiguous Gaussian. No gaps between texels or block upscaling.
 fn diffuse(q:vec2f,axis:vec2f)->vec4f {
-    let sigma=clamp(p.optics.y,2.,16.);
+    let sigma=clamp(p.optics.y,2.,16.); // CAD smooth 4
     var rgb=tap(q);
     var total=1.;
     for(var i=1;i<=i32(ceil(2.5*sigma));i=i+1){
@@ -239,8 +239,8 @@ impl GlassState {
             d.get_temp::<[f32;2]>(egui::Id::new("dk.glass.light")).unwrap_or([0.866,0.5]),
             d.get_temp::<u8>(egui::Id::new(if m.0=="dk.wheel.glass" {"dk.wheel.effective"} else {"dk.panel.mode"}))==Some(2)));
         // Marker bit 3 distinguishes standard lenses (true) from menu lenses (false).
-        // PhotoCraft uses sigma 2 at mip 2 for Clear and mip 3 for dense Regular.
-        let blur=if clear || (scale<=1.15 && !m.3) {8.0} else {16.0};
+        // PhotoCraft uses a Gaussian kernel. Widen Clear to soften high contrast CAD lines.
+        let blur=if clear {12.0} else {16.0};
         let clip=rect.intersect(clip);
         let w=target.width(); let h=target.height();
         let x=(clip.min.x*scale).floor().clamp(0.,w as f32) as u32;

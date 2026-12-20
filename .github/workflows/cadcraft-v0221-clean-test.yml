@@ -1,4 +1,4 @@
-name: cad PhotoCraft Clear Glass 2 ARM64 isolated test
+name: cad PhotoCraft Clear Glass 3 ARM64 isolated test
 on:
   push:
     branches:

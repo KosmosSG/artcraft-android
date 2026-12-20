@@ -17,12 +17,11 @@ def windows(egui):
         let wheel=crate::glass::wheel_layer(area.id) ||
             title.text().as_deref().unwrap_or("").contains("Stylus Wheel");
         let lens=if wheel {crate::glass::wheel(ctx)} else {crate::glass::panel_active(ctx)};
-        let style=if lens {ctx.style_of(crate::Theme::Light)} else {ctx.global_style()};''')
+        let style=ctx.global_style();''')
     a='        let window_title_frame = title_frame.unwrap_or(window_frame);'
     s=once(s,a,'''        let window_frame=crate::glass::frame(ctx,window_frame,wheel,18);
         let window_title_frame=if lens {window_frame} else {title_frame.unwrap_or(window_frame)};''')
-    a='        let mut area_content_ui = area.content_ui(ctx);'
-    w.write_text(once(s,a,a+'\n        if lens {crate::glass::light_visuals(&mut area_content_ui);}'))
+    w.write_text(s)
 
 def wheel(s,app):
     win=re.search(r'Window::new\("(?:Stylus Wheel[^"]*|Customize Stylus Wheel)"\)',s)
@@ -30,8 +29,8 @@ def wheel(s,app):
     match=re.search(r'\.show\(&?ctx,\s*\|ui\|\s*\{',s[win.end():])
     i=win.end()+match.end()
     s=s[:i]+'\n                egui::glass::settings(ui);'+s[i:]
-    white='Color32::from_white_alpha(74)'
-    ink='Color32::from_rgb(34,39,48)'
+    white='Color32::from_black_alpha(25)'
+    ink='Color32::from_gray(242)'
     def wrap(s,start,end,call):
         i=s.index(start);j=s.index(end,i)
         return s[:i]+'let glass=egui::glass::lens('+call+');\n        if !glass {\n        '+s[i:j]+'}\n        '+s[j:]
@@ -174,3 +173,4 @@ def stage(root,app):
     print('Glass wheel and Appearance menu hooks:',found,menus,flush=True)
     assert found,'No wheel found'
 if __name__=='__main__':stage(Path(sys.argv[1]).resolve(),sys.argv[2])
+

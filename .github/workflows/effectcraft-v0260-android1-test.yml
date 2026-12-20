@@ -1,4 +1,4 @@
-name: effectcraft Liquid Glass ARM64 isolated test
+name: effect PhotoCraft Clear Glass ARM64 isolated test
 # CI is restricted to this integration branch; never signs or publishes a production release.
 # Fresh official upstream candidate based on the published Android.6 baseline.
 
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - integration/effectcraft-glass-20261214
+      - integration/effect-photocraft-clear-20261220
     paths:
       - .github/workflows/effectcraft-v0260-android1-test.yml
       - tools/effectcraft/upstream-lock.json
@@ -44,7 +44,7 @@ concurrency:
 
 jobs:
   arm64-test:
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/effectcraft-glass-20261214' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/effect-photocraft-clear-20261220' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
@@ -283,7 +283,7 @@ jobs:
       - name: Load reviewed ArtCraft glass sources
         uses: actions/checkout@v4
         with:
-          ref: 6c14a78f23ba377eb5bb6343c315799a01e2c46c
+          ref: ${{ github.sha }}
           path: glass-source
           sparse-checkout: tools/artcraft_glass
           persist-credentials: false

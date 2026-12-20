@@ -1,0 +1,88 @@
+name: Publish verified PhotoCraft Android.2 Glass 16
+on:
+  push:
+    branches: [release/photocraft-verified-glass16-public-20261220]
+    paths: [.github/workflows/photocraft-verified-glass16-release.yml]
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: photocraft-glass16-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/release/photocraft-verified-glass16-public-20261220'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      PUBLIC_REPO: KosmosSG/artcraft-android
+      PUBLIC_RUN: '50588510876'
+      SOURCE_SHA: 7a5b5e141bae362c42a1a085927010d2f409c57e
+      CERT_SHA256: edda8ab30390e383e10450193b8ae5864312a6ff80e9d6c7f3437816524e6936
+      INPUT_NAME: PhotoCraft-v0.24.6-android.2-arm64-v8a-UNSIGNED.apk
+      OUTPUT_NAME: PhotoCraft-v0.24.6-android.2-arm64-v8a.apk
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/pc_release16
+      - name: Restore byte-identical signed ZIP from pinned production input and public APK metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/$PUBLIC_REPO/actions/artifacts/17351069581 | jq -e --arg sha "$SOURCE_SHA" '.workflow_run.head_sha==$sha and .workflow_run.id==50588510876 and .digest=="sha256:3daa32c9fbcabcf7b0cbc2fbb4f461435b5a0c13c9220265f4655a5119315f21"'
+          gh api repos/$PUBLIC_REPO/actions/artifacts/17351069581/zip > input.zip
+          echo '3daa32c9fbcabcf7b0cbc2fbb4f461435b5a0c13c9220265f4655a5119315f21  input.zip' | sha256sum -c -
+          unzip -q input.zip "$INPUT_NAME"
+          echo "0f60b91a2c6d6d2036f4f9d06df73673745f9fefadccd072c23e867698efd48b  $INPUT_NAME" | sha256sum -c -
+          mkdir verified-apk
+          python3 tools/pc_release16/assemble.py "$INPUT_NAME" tools/pc_release16/container.json "verified-apk/$OUTPUT_NAME"
+          cd verified-apk
+          echo "609cd6de637300f96e1732d353964e2857722fd439e6750e49296e0f4aa93cd0  $OUTPUT_NAME" > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          bt=$ANDROID_HOME/build-tools/35.0.0
+          "$bt/apksigner" verify --verbose --print-certs "$OUTPUT_NAME" > cert.txt
+          grep -Fi "certificate SHA-256 digest: $CERT_SHA256" cert.txt
+          "$bt/aapt" dump badging "$OUTPUT_NAME" > identity.txt
+          grep -F "name='com.artcraft.photocraft' versionCode='16790023' versionName='0.24.6-android.2'" identity.txt
+      - name: Publish approved stable release without modifying earlier releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN"
+          TAG=photocraft-v0.24.6-android.2
+          APK="verified-apk/$OUTPUT_NAME"
+          test "$(gh api "repos/$PUBLIC_REPO/commits/$SOURCE_SHA" --jq .sha)" = "$SOURCE_SHA"
+          (cd verified-apk && sha256sum -c SHA256SUMS.txt)
+          if gh release view "$TAG" -R "$PUBLIC_REPO" >/dev/null 2>&1; then echo "STOP: Release exists"; exit 1; fi
+          if gh api "repos/$PUBLIC_REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then echo "STOP: Tag exists"; exit 1; fi
+          cat > verified-apk/RELEASE-NOTES.md <<'NOTES'
+          # PhotoCraft v0.24.6-android.2 — Stable ARM64
+          - Clear Liquid Glass menus and dialogs with smooth backdrop blur, refined Save As and dropdown highlights, compass and stylus hover. Toggle in Appearance.
+          - Android RAW Develop keeps originals when system trash is unavailable; no permanent deletion fallback.
+          - Restores all 14 appearance themes and preference persistence, opens Home links in the native browser, and corrects the Adjust stylus wheel icon.
+          - Restored left and right screen-edge gestures to minimise PhotoCraft; physical ESC stays in the editor.
+          - Compact Save As dialog, bordered action buttons, editable filename, live filename preview and native Android file picker.
+          - Desktop keyboard shortcuts, searchable shortcut settings, mouse and trackpad input, stylus wheel and two-finger canvas rotation.
+          - Preserves approved PhotoCraft branding, compass and existing Android features.
+          - Original permanent PhotoCraft V2 certificate, APK Signature Schemes v2 and v3; versionCode 16790023.
+          - Glass Build 16 tested and approved by the owner. In-place upgrade has not been device-tested.
+          - Back up projects before upgrading.
+          NOTES
+          branch=release/photocraft-v0246-android2-glass-20261220
+          test "$(gh api "repos/$PUBLIC_REPO/git/ref/heads/$branch" --jq .object.sha)" = "$SOURCE_SHA"
+          gh release create "$TAG" -R "$PUBLIC_REPO" --draft --target "$SOURCE_SHA" --title "PhotoCraft v0.24.6-android.2 — Stable ARM64" --notes-file verified-apk/RELEASE-NOTES.md --latest=false
+          gh release upload "$TAG" "$APK" verified-apk/SHA256SUMS.txt -R "$PUBLIC_REPO"
+          gh release edit "$TAG" -R "$PUBLIC_REPO" --draft=false --latest=false --prerelease=false
+          test "$(gh api "repos/$PUBLIC_REPO/commits/$TAG" --jq .sha)" = "$SOURCE_SHA"
+          gh release view "$TAG" -R "$PUBLIC_REPO" --json tagName,isPrerelease,isDraft,url,assets
+          mkdir -p "$RUNNER_TEMP/public-download-check"
+          gh release download "$TAG" -R "$PUBLIC_REPO" --pattern "$OUTPUT_NAME" --pattern SHA256SUMS.txt --dir "$RUNNER_TEMP/public-download-check"
+          (cd "$RUNNER_TEMP/public-download-check" && sha256sum -c SHA256SUMS.txt)
+          cmp "$APK" "$RUNNER_TEMP/public-download-check/$OUTPUT_NAME"
+          curl --fail --location --retry 4 --retry-all-errors "https://github.com/$PUBLIC_REPO/releases/download/$TAG/$OUTPUT_NAME" -o "$RUNNER_TEMP/public.apk"
+          cmp "$APK" "$RUNNER_TEMP/public.apk"
+          echo "PASS: public release download equals verified permanent-signed APK"

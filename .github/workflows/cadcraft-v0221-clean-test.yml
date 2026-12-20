@@ -80,9 +80,9 @@ jobs:
               s = p.read_text()
               assert s.count(old) == count, (path, old, s.count(old))
               p.write_text(s.replace(old, new))
-          exact("tools/cadcraft_android_patch.py", "com.artcraft.cadcraft.candidatev0210a1", "com.artcraft.cadcraft.candidatev0221clear", 1)
+          exact("tools/cadcraft_android_patch.py", "com.artcraft.cadcraft.candidatev0210a1", "com.artcraft.cadcraft.candidatev0221a1", 1)
           exact("tools/cadcraft_android_patch.py", "0.21.0-android.1", "0.22.1-android.1", 2)
-          exact("tools/cadcraft_android_updater_bridge.rs", "Java_com_artcraft_cadcraft_candidatev0210a1_CadCraftActivity_", "Java_com_artcraft_cadcraft_candidatev0221clear_CadCraftActivity_", 2)
+          exact("tools/cadcraft_android_updater_bridge.rs", "Java_com_artcraft_cadcraft_candidatev0210a1_CadCraftActivity_", "Java_com_artcraft_cadcraft_candidatev0221a1_CadCraftActivity_", 2)
           PY
           python3 -m py_compile tools/cadcraft_android_patch.py tools/cadcraft_icon_fix.py
           python3 tools/cadcraft_android_patch.py --source reference/source/cadcraft --reference reference
@@ -115,8 +115,8 @@ jobs:
           grep -Fq 'registerOnBackInvokedCallback' reference/templates/android/SafActivity.java
           grep -Fq 'enableOnBackInvokedCallback' reference/lib/android_project.py
           grep -Fq 'APP_VERSION="0.22.1-android.1"' reference/lib/build-common.sh
-          grep -Fq 'Java_com_artcraft_cadcraft_candidatev0221clear_CadCraftActivity_cadWheelButtonNative' reference/source/cadcraft/crates/cadcraft-android-updater-bridge/src/lib.rs
-          grep -Fq 'Java_com_artcraft_cadcraft_candidatev0221clear_CadCraftActivity_cadStylusHoverNative' reference/source/cadcraft/crates/cadcraft-android-updater-bridge/src/lib.rs
+          grep -Fq 'Java_com_artcraft_cadcraft_candidatev0221a1_CadCraftActivity_cadWheelButtonNative' reference/source/cadcraft/crates/cadcraft-android-updater-bridge/src/lib.rs
+          grep -Fq 'Java_com_artcraft_cadcraft_candidatev0221a1_CadCraftActivity_cadStylusHoverNative' reference/source/cadcraft/crates/cadcraft-android-updater-bridge/src/lib.rs
           grep -Fq 'cad_stylus_metadata_authorize' reference/vendor/android-activity/src/lib.rs
           grep -Fq 'Pair Stylus Button' reference/source/cadcraft/crates/ui-egui/src/cadcraft_android_wheel.rs
           grep -Fq 'crate::framework::escape_pressed(ui.ctx())' reference/source/cadcraft/crates/ui-egui/src/closing.rs
@@ -224,9 +224,9 @@ jobs:
               s = p.read_text()
               assert s.count(old) == count, (path, old, s.count(old))
               p.write_text(s.replace(old, new))
-          exact("tools/cadcraft_android_patch.py", "com.artcraft.cadcraft.candidatev0210a1", "com.artcraft.cadcraft.candidatev0221clear", 1)
+          exact("tools/cadcraft_android_patch.py", "com.artcraft.cadcraft.candidatev0210a1", "com.artcraft.cadcraft.candidatev0221a1", 1)
           exact("tools/cadcraft_android_patch.py", "0.21.0-android.1", "0.22.1-android.1", 2)
-          exact("tools/cadcraft_android_updater_bridge.rs", "Java_com_artcraft_cadcraft_candidatev0210a1_CadCraftActivity_", "Java_com_artcraft_cadcraft_candidatev0221clear_CadCraftActivity_", 2)
+          exact("tools/cadcraft_android_updater_bridge.rs", "Java_com_artcraft_cadcraft_candidatev0210a1_CadCraftActivity_", "Java_com_artcraft_cadcraft_candidatev0221a1_CadCraftActivity_", 2)
           PY
           python3 -m py_compile tools/cadcraft_android_patch.py tools/cadcraft_icon_fix.py
           python3 tools/cadcraft_android_patch.py --source reference/source/cadcraft --reference reference
@@ -259,8 +259,8 @@ jobs:
           grep -Fq 'registerOnBackInvokedCallback' reference/templates/android/SafActivity.java
           grep -Fq 'enableOnBackInvokedCallback' reference/lib/android_project.py
           grep -Fq 'APP_VERSION="0.22.1-android.1"' reference/lib/build-common.sh
-          grep -Fq 'Java_com_artcraft_cadcraft_candidatev0221clear_CadCraftActivity_cadWheelButtonNative' reference/source/cadcraft/crates/cadcraft-android-updater-bridge/src/lib.rs
-          grep -Fq 'Java_com_artcraft_cadcraft_candidatev0221clear_CadCraftActivity_cadStylusHoverNative' reference/source/cadcraft/crates/cadcraft-android-updater-bridge/src/lib.rs
+          grep -Fq 'Java_com_artcraft_cadcraft_candidatev0221a1_CadCraftActivity_cadWheelButtonNative' reference/source/cadcraft/crates/cadcraft-android-updater-bridge/src/lib.rs
+          grep -Fq 'Java_com_artcraft_cadcraft_candidatev0221a1_CadCraftActivity_cadStylusHoverNative' reference/source/cadcraft/crates/cadcraft-android-updater-bridge/src/lib.rs
           grep -Fq 'cad_stylus_metadata_authorize' reference/vendor/android-activity/src/lib.rs
           grep -Fq 'Pair Stylus Button' reference/source/cadcraft/crates/ui-egui/src/cadcraft_android_wheel.rs
           grep -Fq 'crate::framework::escape_pressed(ui.ctx())' reference/source/cadcraft/crates/ui-egui/src/closing.rs
@@ -326,7 +326,7 @@ jobs:
           python3 tools/cadcraft_offline_test.py
           python3 tools/artcraft_glass/install.py reference cadcraft
           bash reference/build.sh -cadcraft -tag=v0.22.1 --noupdate \
-            -appname=CADCraft -packagename=com.artcraft.cadcraft.candidatev0221clear \
+            -appname=CADCraft -packagename=com.artcraft.cadcraft.candidatev0221a1 \
             -appicon="$GITHUB_WORKSPACE/reference/assets/cadcraft/cc-icon-1024.png"
           mkdir -p dist
           src="$(find reference/output -maxdepth 1 -name 'cadcraft-*.apk' -type f -print -quit)"
@@ -341,7 +341,7 @@ jobs:
           unzip -t "$apk" | tail -1
           aapt dump badging "$apk" | tee dist/apk-badging.txt
           if grep -E 'uses-permission.*android\.permission\.' dist/apk-badging.txt; then exit 1; fi
-          grep -Fq "package: name='com.artcraft.cadcraft.candidatev0221clear'" dist/apk-badging.txt
+          grep -Fq "package: name='com.artcraft.cadcraft.candidatev0221a1'" dist/apk-badging.txt
           grep -Fq "versionName='0.22.1-android.1'" dist/apk-badging.txt
           grep -Fxq "native-code: 'arm64-v8a'" dist/apk-badging.txt
           apksigner verify --verbose --print-certs "$apk" | tee dist/apk-signing.txt
@@ -349,9 +349,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/cadcraft-native"
           unzip -p "$apk" lib/arm64-v8a/libcadcraft_android.so > "$RUNNER_TEMP/cadcraft-native/libcadcraft_android.so"
           readelf -Ws "$RUNNER_TEMP/cadcraft-native/libcadcraft_android.so" > "$RUNNER_TEMP/cadcraft-native/symbols"
-          grep -F 'Java_com_artcraft_cadcraft_candidatev0221clear_CadCraftActivity_cadWheelButtonNative' "$RUNNER_TEMP/cadcraft-native/symbols"
-          grep -F 'Java_com_artcraft_cadcraft_candidatev0221clear_CadCraftActivity_cadStylusHoverNative' "$RUNNER_TEMP/cadcraft-native/symbols"
-          grep -F 'Java_com_artcraft_cadcraft_candidatev0221clear_CadCraftActivity_cadSetDwgWorkerPath' "$RUNNER_TEMP/cadcraft-native/symbols"
+          grep -F 'Java_com_artcraft_cadcraft_candidatev0221a1_CadCraftActivity_cadWheelButtonNative' "$RUNNER_TEMP/cadcraft-native/symbols"
+          grep -F 'Java_com_artcraft_cadcraft_candidatev0221a1_CadCraftActivity_cadStylusHoverNative' "$RUNNER_TEMP/cadcraft-native/symbols"
+          grep -F 'Java_com_artcraft_cadcraft_candidatev0221a1_CadCraftActivity_cadSetDwgWorkerPath' "$RUNNER_TEMP/cadcraft-native/symbols"
           : > "$RUNNER_TEMP/cadcraft-native/dex-strings"
           while read -r dex; do
             unzip -p "$apk" "$dex" > "$RUNNER_TEMP/cadcraft-native/current.dex"

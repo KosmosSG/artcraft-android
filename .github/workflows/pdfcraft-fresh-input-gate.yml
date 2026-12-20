@@ -44,6 +44,11 @@ jobs:
           templates/android/pdfcraft_mobile.rs
           templates/android/pdfcraft_stylus_java.txt
           templates/android/pdfcraft_stylus_wheel.rs
+          tools/artcraft_glass/glass-license.txt
+          tools/artcraft_glass/glass.rs
+          tools/artcraft_glass/install.py
+          tools/artcraft_glass/renderer.py
+          tools/artcraft_glass/stage.py
           tools/pdfcraft/android_canvas_input_patch.py
           tools/pdfcraft/android_craft_platform_clipboard_patch.py
           tools/pdfcraft/android_input_patch.py
@@ -128,6 +133,11 @@ jobs:
           templates/android/pdfcraft_mobile.rs
           templates/android/pdfcraft_stylus_java.txt
           templates/android/pdfcraft_stylus_wheel.rs
+          tools/artcraft_glass/glass-license.txt
+          tools/artcraft_glass/glass.rs
+          tools/artcraft_glass/install.py
+          tools/artcraft_glass/renderer.py
+          tools/artcraft_glass/stage.py
           tools/pdfcraft/android_canvas_input_patch.py
           tools/pdfcraft/android_craft_platform_clipboard_patch.py
           tools/pdfcraft/android_input_patch.py

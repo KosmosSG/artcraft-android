@@ -854,7 +854,7 @@ public final class MainActivity extends Activity {
     }
 
     /**
-     * Native overflow rendered on its own solid-black surface.
+     * Match the overflow to the active app theme.
      * PopupMenu inherits a platform-specific theme, so it could not reliably
      * honor the requested black menu on HONOR/MagicOS.
      */
@@ -875,7 +875,7 @@ public final class MainActivity extends Activity {
         int menuWidth=Math.min(308,Math.max(210,maxWidth-32));
         int menuHeight=Math.max(dp(96),Math.min(dp(560),
             getResources().getDisplayMetrics().heightPixels-dp(120)));
-        GlassMenuSurface glassSurface=glass?new GlassMenuSurface(this,root,scroll,glassMode):null;
+        GlassMenuSurface glassSurface=glass?new GlassMenuSurface(this,root,scroll,glassMode,dark):null;
         View popupContent=glass?glassSurface:scroll;
         PopupWindow popup=new PopupWindow(popupContent,dp(menuWidth),menuHeight,true);
         popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -1049,14 +1049,14 @@ public final class MainActivity extends Activity {
     }
 
     private void menuGroup(LinearLayout content,String label) {
-        TextView heading=text(label,10,Boolean.TRUE.equals(content.getTag())?0xff445950:muted,true);
+        TextView heading=text(label,10,Boolean.TRUE.equals(content.getTag())?(dark?0xffd5d8dd:0xff41474d):muted,true);
         heading.setPadding(dp(15),dp(9),dp(12),dp(4));
         content.addView(heading,new LinearLayout.LayoutParams(-1,-2));
     }
 
     private void menuDivider(LinearLayout content) {
         View line=new View(this);
-        line.setBackgroundColor(Boolean.TRUE.equals(content.getTag())?0x40516d63:border);
+        line.setBackgroundColor(Boolean.TRUE.equals(content.getTag())?(dark?0x32ffffff:0x30000000):border);
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));
         lp.setMargins(dp(11),dp(7),dp(11),dp(7));
         content.addView(line,lp);
@@ -1065,14 +1065,23 @@ public final class MainActivity extends Activity {
     private void menuItem(LinearLayout content,PopupWindow popup,String title,
                           boolean highlighted,Runnable onSelect) {
         boolean glass=Boolean.TRUE.equals(content.getTag());
-        TextView item=text(title,14,glass?0xff14171a:foreground,glass&&highlighted);
+        TextView item=text(title,14,glass?(dark?0xfffafbfc:0xff14171a):foreground,glass&&highlighted);
         item.setMinHeight(dp(46));
         item.setPadding(dp(15),dp(10),dp(10),dp(10));
         item.setGravity(Gravity.CENTER_VERTICAL);
-        item.setBackground(new android.graphics.drawable.RippleDrawable(
-            android.content.res.ColorStateList.valueOf(glass?0x26000000:(dark?0x28ffffff:0x18000000)),
-            shape(highlighted?(glass?0x21000000:(dark?0x14f2f1ee:0x12101014)):Color.TRANSPARENT,
-                glass&&highlighted?0x40000000:Color.TRANSPARENT,10),null));
+        if(glass){
+            android.graphics.drawable.StateListDrawable states=new android.graphics.drawable.StateListDrawable();
+            states.addState(new int[]{android.R.attr.state_focused},shape(dark?0x28ffffff:0x19000000,dark?0x80ffffff:0x68000000,10));
+            states.addState(new int[]{android.R.attr.state_hovered},shape(dark?0x22ffffff:0x14000000,Color.TRANSPARENT,10));
+            states.addState(new int[]{},shape(Color.TRANSPARENT,Color.TRANSPARENT,10));
+            item.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(dark?0x35ffffff:0x20000000),
+                states,shape(Color.WHITE,Color.TRANSPARENT,10)));
+        }else{
+            item.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(dark?0x28ffffff:0x18000000),
+                shape(highlighted?(dark?0x14f2f1ee:0x12101014):Color.TRANSPARENT,Color.TRANSPARENT,10),null));
+        }
         item.setFocusable(true);
         item.setOnClickListener(view->{popup.dismiss();onSelect.run();});
         content.addView(item,new LinearLayout.LayoutParams(-1,-2));

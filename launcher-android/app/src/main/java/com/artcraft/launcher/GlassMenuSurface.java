@@ -22,7 +22,7 @@ final class GlassMenuSurface extends FrameLayout {
     private final View backdrop;
     private final ImageView image;
     private final View coat;
-    private final boolean clear;
+    private final boolean clear, dark;
     private boolean released;
     private boolean attempted;
 
@@ -37,11 +37,12 @@ final class GlassMenuSurface extends FrameLayout {
         }
     }
 
-    GlassMenuSurface(Context context,View backdrop,View controls,String mode) {
+    GlassMenuSurface(Context context,View backdrop,View controls,String mode,boolean dark) {
         super(context);
         this.backdrop=backdrop;
+        this.dark=dark;
         clear="clear".equals(normalize(mode));
-        setBackground(round(0xffe8edf3,0xffc3d5ce));
+        setBackground(round(dark?0xff191b20:0xffe8edf3,Color.TRANSPARENT));
         setClipToOutline(true);
         image=new ImageView(context);
         image.setScaleType(ImageView.ScaleType.FIT_XY);
@@ -54,7 +55,7 @@ final class GlassMenuSurface extends FrameLayout {
         addView(controls,new LayoutParams(-1,-1));
         View rim=new View(context);
         rim.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        rim.setBackground(round(Color.TRANSPARENT,0xcfffffff));
+        rim.setBackground(round(Color.TRANSPARENT,dark?0x50ffffff:0x85ffffff));
         addView(rim,new LayoutParams(-1,-1));
     }
 
@@ -65,11 +66,18 @@ final class GlassMenuSurface extends FrameLayout {
         return d;
     }
     private GradientDrawable overlay(boolean realBackdrop){
-        int[] colors=realBackdrop?
-            (clear?new int[]{0xc3ffffff,0x99f5faff,0xacffffff}:new int[]{0xe2ffffff,0xc2f6faff,0xd7ffffff}):
-            new int[]{0xfff8fafc,0xffe8edf3,0xffdfe6ee};
+        int[] colors;
+        if(dark){
+            colors=!realBackdrop?new int[]{0xff292c32,0xff191b20,0xff202329}:
+                clear?new int[]{0x9933373e,0xa00e1015,0x95212529}:
+                      new int[]{0xcf2b2f35,0xd513151a,0xcb202329};
+        }else{
+            colors=!realBackdrop?new int[]{0xfff8fafc,0xffe8edf3,0xffdfe6ee}:
+                clear?new int[]{0xc3ffffff,0xaaf5f8fb,0xacffffff}:
+                      new int[]{0xe2ffffff,0xc2f6faff,0xd7ffffff};
+        }
         GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,colors);
-        d.setCornerRadius(dp(20));d.setStroke(dp(1),0x92ffffff);
+        d.setCornerRadius(dp(20));
         return d;
     }
 
@@ -96,7 +104,7 @@ final class GlassMenuSurface extends FrameLayout {
             int w=Math.max(1,(int)Math.ceil(getWidth()*scale));
             int h=Math.max(1,(int)Math.ceil(getHeight()*scale));
             bitmap=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
-            bitmap.eraseColor(0xffe8f0ed);
+            bitmap.eraseColor(dark?0xff15171a:0xffe8f0ed);
             Canvas canvas=new Canvas(bitmap);
             canvas.scale(scale,scale);
             canvas.translate(q[0]-p[0],q[1]-p[1]);
@@ -113,7 +121,7 @@ final class GlassMenuSurface extends FrameLayout {
 
     @android.annotation.TargetApi(31)
     private void applyBlur(){
-        image.setRenderEffect(RenderEffect.createBlurEffect(dp(clear?8:15),dp(clear?8:15),Shader.TileMode.CLAMP));
+        image.setRenderEffect(RenderEffect.createBlurEffect(dp(clear?10:16),dp(clear?10:16),Shader.TileMode.CLAMP));
     }
     void release(){
         released=true;

@@ -24,22 +24,37 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// Bilinear pairs of a separable Gaussian, evaluated on the prefiltered backdrop.
-// 25 fetches cover a contiguous 9x9 grid, with no stochastic sample pattern.
+// Phase-correct Gaussian. Pair adjacent texels *after* evaluating their
+// distances from the fractional lens position. The footprint slides without
+// changing brightness as the lens crosses a mip texel. 10x10 via 25 reads.
 fn pc_blurred(at:vec2<f32>, level:i32) -> vec3<f32> {
-    let step_uv = 1.0 / vec2<f32>(textureDimensions(r_tex_color,level));
-    let offsets = array<f32,5>(-3.230769,-1.384615,0.0,1.384615,3.230769);
-    let weights = array<f32,5>(0.07027027,0.31621622,0.22702702,0.31621622,0.07027027);
+    let size = vec2<f32>(textureDimensions(r_tex_color,level));
+    let pos = at*size-vec2<f32>(0.5);
+    let base = floor(pos);
+    let phase = pos-base;
+    var coords:array<vec2<f32>,5>;
+    var weight:array<vec2<f32>,5>;
+    var total = vec2<f32>(0.0);
+    for(var i=0; i<5; i++) {
+        let k = vec2<f32>(f32(2*i-4));
+        let a = k-phase;
+        let b = a+vec2<f32>(1.0);
+        // Smoothly truncate at five texels so a tap entering/leaving has zero weight.
+        let wa = exp(-0.125*a*a)*(vec2<f32>(1.0)-smoothstep(vec2<f32>(4.0),vec2<f32>(5.0),abs(a)));
+        let wb = exp(-0.125*b*b)*(vec2<f32>(1.0)-smoothstep(vec2<f32>(4.0),vec2<f32>(5.0),abs(b)));
+        weight[i] = wa+wb;
+        coords[i] = (base+k+vec2<f32>(0.5)+wb/weight[i])/size;
+        total += weight[i];
+    }
     var value = vec3<f32>(0.0);
     for(var y=0; y<5; y++) {
         for(var x=0; x<5; x++) {
-            let tap = at+step_uv*vec2<f32>(offsets[x],offsets[y]);
-            value += textureSampleLevel(r_tex_color,r_tex_sampler,tap,f32(level)).rgb*weights[x]*weights[y];
+            let tap = vec2<f32>(coords[x].x,coords[y].y);
+            value += textureSampleLevel(r_tex_color,r_tex_sampler,tap,f32(level)).rgb*weight[x].x*weight[y].y;
         }
     }
-    return value;
+    return value/(total.x*total.y);
 }
-
 
 // PhotoCraft Android. UV bands reserved by the glass mesh generator.
 // Sampling stays in screen coordinates so the canvas follows pan and zoom.
@@ -87,6 +102,9 @@ fn pc_glass_optics(v: VertexOutput, linear_target: bool, deriv: vec2<f32>) -> ve
             tone.r=textureSampleLevel(r_tex_color,r_tex_sampler,at-fringe,0.0).r;
             tone.b=textureSampleLevel(r_tex_color,r_tex_sampler,at+fringe,0.0).b;
         }
+        // Compact glass uses level zero to avoid a full-screen pass on pen motion.
+        let diffusion = select(0.68*smoothstep(0.28,0.88,radial),1.0,compass);
+        if diffusion > 0.001 { tone = mix(tone,pc_blurred(at,0),diffusion); }
         if linear_target { tone = gamma_from_linear_rgb(tone); }
         let bright = smoothstep(0.30,0.74,dot(tone,weights));
         let edge_dist = -dist;
@@ -155,7 +173,7 @@ fn pc_glass_optics(v: VertexOutput, linear_target: bool, deriv: vec2<f32>) -> ve
         // Inward mirror band. Filter along the outward normal to avoid hard fringes.
         let shift = offset*(0.10*slope)/dim;
         let soften = n*(2.0*slope)/dim;
-        let lod = f32(max(0,level-1));
+        let lod = f32(level);
         let red = lens-shift;
         let blue = lens+shift;
         let a = textureSampleLevel(r_tex_color,r_tex_sampler,red-soften,lod).r
@@ -164,7 +182,7 @@ fn pc_glass_optics(v: VertexOutput, linear_target: bool, deriv: vec2<f32>) -> ve
             + textureSampleLevel(r_tex_color,r_tex_sampler,lens+soften,lod).g;
         let c = textureSampleLevel(r_tex_color,r_tex_sampler,blue-soften,lod).b
             + textureSampleLevel(r_tex_color,r_tex_sampler,blue+soften,lod).b;
-        rgb = mix(rgb,vec3<f32>(a,b,c)*0.5,0.74*slope);
+        rgb = mix(rgb,vec3<f32>(a,b,c)*0.5,0.30*slope);
     }
     if linear_target { rgb = gamma_from_linear_rgb(rgb); }
     let lum = dot(rgb,weights);

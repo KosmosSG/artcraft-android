@@ -22,6 +22,7 @@
             return;
         }
         if (android.os.Build.VERSION.SDK_INT < 26) return;
+        final boolean clear = pcClearMaterial();
         android.view.View panel = window.getDecorView();
         Runnable sampleAfterLayout = () -> {
             if (!dialog.isShowing() || !panel.isLaidOut()) return;
@@ -32,27 +33,30 @@
             int w = panel.getWidth(), h = panel.getHeight();
             if (w <= 0 || h <= 0 || x < 0 || y < 0) return;
             android.graphics.Bitmap sample = android.graphics.Bitmap.createBitmap(
-                    Math.max(2,w/Math.max(1,pcDp(6))), Math.max(2,h/Math.max(1,pcDp(6))),
+                    Math.max(2,w/Math.max(1,pcDp(2))), Math.max(2,h/Math.max(1,pcDp(2))),
                     android.graphics.Bitmap.Config.ARGB_8888);
             try {
                 android.view.PixelCopy.request(getWindow(), new android.graphics.Rect(x,y,x+w,y+h),
                     sample, status -> {
                         if (status != android.view.PixelCopy.SUCCESS || !dialog.isShowing()
                                 || panel.getWidth()!=w || panel.getHeight()!=h) return;
-                        android.graphics.BitmapShader shader = new android.graphics.BitmapShader(sample,
-                                android.graphics.Shader.TileMode.CLAMP,android.graphics.Shader.TileMode.CLAMP);
-                        android.graphics.Matrix scale = new android.graphics.Matrix();
-                        scale.setScale((float)w/sample.getWidth(),(float)h/sample.getHeight());
-                        shader.setLocalMatrix(scale);
-                        float[] radii = new float[8];
-                        java.util.Arrays.fill(radii,(float)pcDp(14));
-                        android.graphics.drawable.ShapeDrawable photo = new android.graphics.drawable.ShapeDrawable(
-                            new android.graphics.drawable.shapes.RoundRectShape(radii,null,null));
-                        photo.getPaint().setShader(shader);
-                        photo.getPaint().setFilterBitmap(true);
-                        photo.getPaint().setAntiAlias(true);
-                        window.setBackgroundDrawable(new android.graphics.drawable.LayerDrawable(
-                            new android.graphics.drawable.Drawable[]{photo,tint}));
+                        pcSmoothBackdrop(sample, clear, () -> {
+                            if (!panel.isAttachedToWindow() || panel.getWidth()!=w || panel.getHeight()!=h) return;
+                            android.graphics.BitmapShader shader = new android.graphics.BitmapShader(sample,
+                                    android.graphics.Shader.TileMode.CLAMP,android.graphics.Shader.TileMode.CLAMP);
+                            android.graphics.Matrix scale = new android.graphics.Matrix();
+                            scale.setScale((float)w/sample.getWidth(),(float)h/sample.getHeight());
+                            shader.setLocalMatrix(scale);
+                            float[] radii = new float[8];
+                            java.util.Arrays.fill(radii,(float)pcDp(14));
+                            android.graphics.drawable.ShapeDrawable photo = new android.graphics.drawable.ShapeDrawable(
+                                new android.graphics.drawable.shapes.RoundRectShape(radii,null,null));
+                            photo.getPaint().setShader(shader);
+                            photo.getPaint().setFilterBitmap(true);
+                            photo.getPaint().setAntiAlias(true);
+                            window.setBackgroundDrawable(new android.graphics.drawable.LayerDrawable(
+                                new android.graphics.drawable.Drawable[]{photo,tint}));
+                        });
                     },new android.os.Handler(android.os.Looper.getMainLooper()));
             } catch (IllegalArgumentException | IllegalStateException unavailable) {
                 // Keep the translucent rim if the activity lost its surface.
@@ -94,7 +98,7 @@
         getWindow().getDecorView().getLocationOnScreen(origin);
         int x=xy[0]-origin[0], y=xy[1]-origin[1];
         if (x<0 || y<0) return;
-        int step=Math.max(2,pcDp(clear ? 6 : 9));
+        int step=Math.max(2,pcDp(2));
         android.graphics.Bitmap bmp=android.graphics.Bitmap.createBitmap(Math.max(2,w/step),
                 Math.max(2,h/step),android.graphics.Bitmap.Config.ARGB_8888);
         try {
@@ -102,39 +106,42 @@
                 status -> {
                     if (status!=android.view.PixelCopy.SUCCESS || !list.isAttachedToWindow()
                             || list.getWidth()!=w || list.getHeight()!=h) return;
-                    android.graphics.BitmapShader photo=new android.graphics.BitmapShader(bmp,
-                            android.graphics.Shader.TileMode.CLAMP,android.graphics.Shader.TileMode.CLAMP);
-                    android.graphics.Matrix m=new android.graphics.Matrix();
-                    m.setScale((float)w/bmp.getWidth(),(float)h/bmp.getHeight());
-                    photo.setLocalMatrix(m);
-                    float[] corners=new float[8];
-                    java.util.Arrays.fill(corners,(float)pcDp(12));
-                    android.graphics.drawable.ShapeDrawable plate=new android.graphics.drawable.ShapeDrawable(
-                        new android.graphics.drawable.shapes.RoundRectShape(corners,null,null));
-                    plate.getPaint().setFilterBitmap(true);
-                    plate.getPaint().setAntiAlias(true);
-                    plate.getPaint().setShader(photo);
-                    if (android.os.Build.VERSION.SDK_INT>=33 && list.isHardwareAccelerated()) {
-                        try {
-                            android.graphics.RuntimeShader lens=new android.graphics.RuntimeShader(
-                                "uniform shader scene; uniform float2 size; uniform float rad;"+
-                                "half4 main(float2 p){float2 v=p-size*0.5;float2 q=abs(v)-size*0.5+rad;"+
-                                "float2 a=max(q,float2(0.0));float d=length(a)+min(max(q.x,q.y),0.0)-rad;"+
-                                "float2 n=length(a)>0.001?sign(v)*a/max(length(a),0.001):"+
-                                "(q.x>q.y?float2(sign(v.x),0.0):float2(0.0,sign(v.y)));"+
-                                "float t=clamp(-d/24.0,0.0,1.0);float k=(1.0/pow(1.0+4.0*t,2.0)-0.04)/0.96;"+
-                                "float2 off=-n*k*min(72.0,size.x*0.28);half4 c=scene.eval(p+off);"+
-                                "c.r=scene.eval(p+off*(1.0-0.02*k)).r;c.b=scene.eval(p+off*(1.0+0.02*k)).b;"+
-                                "float spec=pow(abs(dot(n,float2(0.866,0.5))),4.5)*max(0.0,1.0-abs(d+1.0)/2.0);"+
-                                "return half4(c.rgb+half3(spec*0.68),1.0);}");
-                            lens.setInputShader("scene",photo);
-                            lens.setFloatUniform("size",(float)w,(float)h);
-                            lens.setFloatUniform("rad",(float)pcDp(12));
-                            plate.getPaint().setShader(lens);
-                        } catch (RuntimeException unsupported) { /* retain filtered bitmap */ }
-                    }
-                    list.setBackground(new android.graphics.drawable.LayerDrawable(
-                        new android.graphics.drawable.Drawable[]{plate,pcFormatTint(clear)}));
+                    pcSmoothBackdrop(bmp, clear, () -> {
+                        if (!list.isAttachedToWindow() || list.getWidth()!=w || list.getHeight()!=h) return;
+                        android.graphics.BitmapShader photo=new android.graphics.BitmapShader(bmp,
+                                android.graphics.Shader.TileMode.CLAMP,android.graphics.Shader.TileMode.CLAMP);
+                        android.graphics.Matrix m=new android.graphics.Matrix();
+                        m.setScale((float)w/bmp.getWidth(),(float)h/bmp.getHeight());
+                        photo.setLocalMatrix(m);
+                        float[] corners=new float[8];
+                        java.util.Arrays.fill(corners,(float)pcDp(12));
+                        android.graphics.drawable.ShapeDrawable plate=new android.graphics.drawable.ShapeDrawable(
+                            new android.graphics.drawable.shapes.RoundRectShape(corners,null,null));
+                        plate.getPaint().setFilterBitmap(true);
+                        plate.getPaint().setAntiAlias(true);
+                        plate.getPaint().setShader(photo);
+                        if (android.os.Build.VERSION.SDK_INT>=33 && list.isHardwareAccelerated()) {
+                            try {
+                                android.graphics.RuntimeShader lens=new android.graphics.RuntimeShader(
+                                    "uniform shader scene; uniform float2 size; uniform float rad;"+
+                                    "half4 main(float2 p){float2 v=p-size*0.5;float2 q=abs(v)-size*0.5+rad;"+
+                                    "float2 a=max(q,float2(0.0));float d=length(a)+min(max(q.x,q.y),0.0)-rad;"+
+                                    "float2 n=length(a)>0.001?sign(v)*a/max(length(a),0.001):"+
+                                    "(q.x>q.y?float2(sign(v.x),0.0):float2(0.0,sign(v.y)));"+
+                                    "float t=clamp(-d/24.0,0.0,1.0);float k=(1.0/pow(1.0+4.0*t,2.0)-0.04)/0.96;"+
+                                    "float2 off=-n*k*min(72.0,size.x*0.28);half4 c=scene.eval(p+off);"+
+                                    "c.r=scene.eval(p+off*(1.0-0.02*k)).r;c.b=scene.eval(p+off*(1.0+0.02*k)).b;"+
+                                    "float spec=pow(abs(dot(n,float2(0.866,0.5))),4.5)*max(0.0,1.0-abs(d+1.0)/2.0);"+
+                                    "return half4(c.rgb+half3(spec*0.68),1.0);}");
+                                lens.setInputShader("scene",photo);
+                                lens.setFloatUniform("size",(float)w,(float)h);
+                                lens.setFloatUniform("rad",(float)pcDp(12));
+                                plate.getPaint().setShader(lens);
+                            } catch (RuntimeException unsupported) { /* retain filtered bitmap */ }
+                        }
+                        list.setBackground(new android.graphics.drawable.LayerDrawable(
+                            new android.graphics.drawable.Drawable[]{plate,pcFormatTint(clear)}));
+                    });
                 },new android.os.Handler(android.os.Looper.getMainLooper()));
         } catch (IllegalArgumentException | IllegalStateException ignored) { /* retain tint */ }
     }
@@ -174,4 +181,40 @@
         states.addState(new int[]{},pcRounded(primary ? 0x28ffffff : 0x38000000,
                 primary ? 0x99ffffff : 0x56ffffff,8));
         return states;
+    }
+
+    // Filter the small PixelCopy buffer off the UI thread. Never blur labels or controls.
+    private static void pcSmoothBackdrop(android.graphics.Bitmap bitmap, boolean clear, Runnable apply) {
+        android.os.AsyncTask.THREAD_POOL_EXECUTOR.execute(() -> {
+            int w=bitmap.getWidth(), h=bitmap.getHeight(), radius=clear ? 2 : 4;
+            int[] pixels=new int[w*h], scratch=new int[w*h];
+            bitmap.getPixels(pixels,0,w,0,0,w,h);
+            for (int i=0;i<3;i++) {
+                pcBlurRows(pixels,scratch,w,h,radius);
+                pcBlurRows(scratch,pixels,h,w,radius);
+            }
+            bitmap.setPixels(pixels,0,w,0,0,w,h);
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(apply);
+        });
+    }
+
+    // Transpose on write, so the next pass filters the other axis.
+    private static void pcBlurRows(int[] src,int[] dst,int width,int height,int radius) {
+        int count=2*radius+1;
+        for (int y=0;y<height;y++) {
+            int base=y*width, r=0, g=0, b=0;
+            for (int x=-radius;x<width+radius;x++) {
+                int add=src[base+Math.max(0,Math.min(width-1,x))];
+                r+=(add>>>16)&255;
+                g+=(add>>>8)&255;
+                b+=add&255;
+                if (x<radius) continue;
+                dst[(x-radius)*height+y]=0xff000000 | (((r+radius)/count)<<16)
+                        | (((g+radius)/count)<<8) | ((b+radius)/count);
+                int sub=src[base+Math.max(0,x-2*radius)];
+                r-=(sub>>>16)&255;
+                g-=(sub>>>8)&255;
+                b-=sub&255;
+            }
+        }
     }

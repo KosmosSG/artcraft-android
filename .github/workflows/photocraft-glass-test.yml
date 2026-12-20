@@ -1,6 +1,10 @@
-name: PhotoCraft v0.24.6 Android.2 Liquid Glass Build 14 isolated ARM64 candidate
+name: PhotoCraft v0.24.6 Android.2 Liquid Glass Build 15 isolated ARM64 candidate
 on:
   workflow_call:
+    inputs:
+      source_sha:
+        type: string
+        required: true
   push:
     branches:
       - integration/photocraft-v0246-glass-20261219
@@ -13,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref == 'refs/heads/main' && 'bfde7fb7a4f7e7011d657b5c1ded480a6f831476' || github.sha }}
+          ref: ${{ github.ref == 'refs/heads/main' && inputs.source_sha || github.sha }}
           persist-credentials: false
       - name: Validate assembled WGSL using Naga
         run: |
@@ -55,15 +59,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          ref: ${{ github.ref == 'refs/heads/main' && 'bfde7fb7a4f7e7011d657b5c1ded480a6f831476' || github.sha }}
+          ref: ${{ github.ref == 'refs/heads/main' && inputs.source_sha || github.sha }}
           persist-credentials: false
       - name: Protect exact published Android.7 baseline and isolated branch
+        env:
+          PC_SOURCE_SHA: ${{ inputs.source_sha }}
         shell: bash
         run: |
           set -euo pipefail
           case "$GITHUB_REF" in
             refs/heads/integration/photocraft-v0246-glass-20261219) test "$(git rev-parse HEAD)" = "$GITHUB_SHA" ;;
-            refs/heads/main) test "$(git rev-parse HEAD)" = "bfde7fb7a4f7e7011d657b5c1ded480a6f831476" ;;
+            refs/heads/main) test "$(git rev-parse HEAD)" = "$PC_SOURCE_SHA" ;;
             *) exit 1 ;;
           esac
           test "$(git rev-list -n 1 photocraft-v0.24.2-android.5)" = "$RELEASE_BASELINE"
@@ -1629,7 +1635,7 @@ jobs:
           test -s "$SDK_JAR"
           # Stage with the same adapter prepare script as build-common.sh,
           # then javac the entire staged Java tree, not merely the helper.
-          bash adapters/photocraft/prepare.sh photocraft PhotoCraft source/photocraft release "com.artcraft.photocraft.candidate_v0246glass14"
+          bash adapters/photocraft/prepare.sh photocraft PhotoCraft source/photocraft release "com.artcraft.photocraft.candidate_v0246glass15"
           grep -F 'version = "0.24.6-android.2"' source/photocraft/apps/photocraft-android/Cargo.toml
           JAVA_ROOT=source/photocraft/apps/photocraft-android/java
           ACTIVITY="$JAVA_ROOT/com/artcraft/photocraft/PhotoCraftActivity.java"
@@ -1682,7 +1688,7 @@ jobs:
           assert s.count(old)==1,"Unexpected ndk-build2 1.5.0 serializer"
           new=old+'''
                   // PhotoCraft test candidate only; preserve generated content.
-                  if self.package == "com.artcraft.photocraft.candidate_v0246glass14" {
+                  if self.package == "com.artcraft.photocraft.candidate_v0246glass15" {
                       assert!(buf.matches("<application").count() == 1);
                       assert!(!buf.contains("android:enableOnBackInvokedCallback="));
                       let filter = r#"<intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="content"/><data android:scheme="file"/><data android:mimeType="image/*"/><data android:mimeType="application/x-photocraft"/><data android:mimeType="application/vnd.adobe.photoshop"/><data android:mimeType="application/octet-stream"/><data android:mimeType="application/pdf"/></intent-filter>"#;
@@ -1721,15 +1727,15 @@ jobs:
           chmod 600 keys/artcraft-builder.jks
           EXPECTED_CERT="$(keytool -exportcert -keystore keys/artcraft-builder.jks -alias artcraftbuilder -storepass "$TEST_KEY_PASSWORD" | sha256sum | awk '{print tolower($1)}')"
           echo "EXPECTED_CERT=$EXPECTED_CERT" >> "$GITHUB_ENV"
-          bash build.sh -photocraft -packagename=com.artcraft.photocraft.candidate_v0246glass14
+          bash build.sh -photocraft -packagename=com.artcraft.photocraft.candidate_v0246glass15
           test -s output/photocraft-0.24.6.apk
           mkdir -p verified
-          cp output/photocraft-0.24.6.apk verified/PhotoCraft-v0.24.6-android.2-Glass-Build14-ARM64-TEST.apk
+          cp output/photocraft-0.24.6.apk verified/PhotoCraft-v0.24.6-android.2-Glass-Build15-ARM64-TEST.apk
       - name: Verify candidate APK package, version, ABI and disposable signature
         shell: bash
         run: |
           set -euo pipefail
-          APK=verified/PhotoCraft-v0.24.6-android.2-Glass-Build14-ARM64-TEST.apk
+          APK=verified/PhotoCraft-v0.24.6-android.2-Glass-Build15-ARM64-TEST.apk
           AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
           APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           "$AAPT" dump badging "$APK" | tee verified/package.txt
@@ -1740,11 +1746,11 @@ jobs:
           import sys,zipfile
           with zipfile.ZipFile(sys.argv[1]) as z:
               dex=b"".join(z.read(n) for n in z.namelist() if n.startswith("classes") and n.endswith(".dex"))
-              for marker in (b"pcMoveTaskToBackground", b"pcCreateGestureBackCallback", b"pcFinishSystemBack", b"pcHandleEdgeTouch", b"PcEdgeBackGate", b"PhotoCraft confirmed touch edge Back", b"pcRouteUnconfirmedBack", b"pcStyleSaveAction", b"pcSaveGlass", b"pcFormatBackdrop", b"pcFormatTint", b"pcFormatRow", b"pcSaveButtons", b"photocraft-glass-v1", b"setBackgroundBlurRadius", b"moveTaskToBack", b"registerOnBackInvokedCallback", b"PhotoCraft system Back: task backgrounded=", b"PhotoCraft keyboard Escape routed", b"artcraftHardwareKeys", b"Save As", b"File format", b"File name", b"Choose location", b"File to save: ", b"pcSaveNameStem", b"pcOpenExternalUrl", b"Photoshop Large Document PSB"):
+              for marker in (b"pcMoveTaskToBackground", b"pcCreateGestureBackCallback", b"pcFinishSystemBack", b"pcHandleEdgeTouch", b"PcEdgeBackGate", b"PhotoCraft confirmed touch edge Back", b"pcRouteUnconfirmedBack", b"pcStyleSaveAction", b"pcSaveGlass", b"pcFormatBackdrop", b"pcFormatTint", b"pcSmoothBackdrop", b"pcFormatRow", b"pcSaveButtons", b"photocraft-glass-v1", b"setBackgroundBlurRadius", b"moveTaskToBack", b"registerOnBackInvokedCallback", b"PhotoCraft system Back: task backgrounded=", b"PhotoCraft keyboard Escape routed", b"artcraftHardwareKeys", b"Save As", b"File format", b"File name", b"Choose location", b"File to save: ", b"pcSaveNameStem", b"pcOpenExternalUrl", b"Photoshop Large Document PSB"):
                   assert marker in dex,marker
           print("PASS: packaged Back handling, Save As formats and native browser bridge verified")
           PY
-          grep -Fq "name='com.artcraft.photocraft.candidate_v0246glass14'" verified/package.txt
+          grep -Fq "name='com.artcraft.photocraft.candidate_v0246glass15'" verified/package.txt
           grep -Fq "versionName='0.24.6-android.2'" verified/package.txt
           grep -Eq "versionCode='[0-9]+'" verified/package.txt
           grep -Fq 'android.permission.INTERNET' verified/manifest.txt
@@ -1774,7 +1780,7 @@ jobs:
           python3 - <<'PY'
           import json
           from pathlib import Path
-          apk=Path("verified/PhotoCraft-v0.24.6-android.2-Glass-Build14-ARM64-TEST.apk")
+          apk=Path("verified/PhotoCraft-v0.24.6-android.2-Glass-Build15-ARM64-TEST.apk")
           review=Path("preservation-report/v0246-code-review-diff-check.txt")
           rules={
             "Code review":{"status":"reviewed_with_limits","detail":"Overlay whitespace check; semantic review and runtime verification not complete","diff_check":review.read_text()[:8000]},
@@ -1798,7 +1804,7 @@ jobs:
       - name: Upload verified isolated test APK to Actions only
         uses: actions/upload-artifact@v4
         with:
-          name: PhotoCraft-v0.24.6-android.2-Glass-Build14-ARM64-TEST
+          name: PhotoCraft-v0.24.6-android.2-Glass-Build15-ARM64-TEST
           path: verified/
           if-no-files-found: error
           retention-days: 14
@@ -1806,7 +1812,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: PhotoCraft-v0246-android2-glass-build14-evidence
+          name: PhotoCraft-v0246-android2-glass-build15-evidence
           path: |
             preservation-report/
             logs/photocraft*.log

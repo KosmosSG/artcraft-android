@@ -1,4 +1,4 @@
-name: word PhotoCraft Clear Glass 3 ARM64 isolated test
+name: word PhotoCraft Clear Glass 3 + native Save As ARM64 isolated test
 
 on:
   workflow_dispatch:
@@ -13,8 +13,8 @@ permissions:
   actions: read
 
 concurrency:
-  group: wordcraft-v0210-android1-upstream-test
-  cancel-in-progress: false
+  group: wordcraft-v0210-clear3-native-save
+  cancel-in-progress: true
 
 jobs:
   isolated-candidate:
@@ -754,12 +754,160 @@ jobs:
                   return base + "." + exts[selected];
               }
               // WC_FILMCRAFT_STYLE_SAVE_V2: compact desktop-style dropdown, no always-open radio list.
+              private int wcGlassMode() {
+                  String base=System.getenv("XDG_CONFIG_HOME");
+                  if (base==null) base=System.getenv("HOME");
+                  java.io.File dir=base==null ? getFilesDir() : new java.io.File(base);
+                  java.io.File pref=new java.io.File(dir,"artcraft-panel-style.v1");
+                  if (!pref.exists()) return 2;
+                  try(java.io.FileInputStream in=new java.io.FileInputStream(pref)){
+                      int mode=in.read();
+                      return mode=='2'?2:mode=='1'?1:0;
+                  } catch(java.io.IOException | SecurityException ignored){return 0;}
+              }
+              private void pcWatchGlass(android.view.View target, boolean clear, android.view.Window window) {
+                  target.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+                      final int[] xy=new int[2];
+                      int x,y,width,height;
+                      Runnable capture=() -> pcFormatBackdrop(target,clear,window);
+                      @Override public boolean onPreDraw() {
+                          target.getLocationOnScreen(xy);
+                          if (width!=target.getWidth() || height!=target.getHeight() || x!=xy[0] || y!=xy[1]) {
+                              width=target.getWidth(); height=target.getHeight(); x=xy[0]; y=xy[1];
+                              target.removeCallbacks(capture);
+                              target.post(capture);
+                          }
+                          return true;
+                      }
+                  });
+              }
+
+              private android.graphics.drawable.GradientDrawable pcFormatTint(boolean clear) {
+                  android.graphics.drawable.GradientDrawable tint = new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                          clear ? new int[]{0x680a0a0a,0x80050505,0x72090909}
+                                : new int[]{0xbf202020,0xcc121212,0xc51a1a1a});
+                  tint.setCornerRadius(wcDp(12));
+                  tint.setStroke(wcDp(1),0x48ffffff);
+                  return tint;
+              }
+
+              // Spinner owns a separate popup window. Sample the app surface once at its
+              // actual location after layout. Never include the keyboard or other apps.
+              private void pcFormatBackdrop(android.view.View list, boolean clear, android.view.Window window) {
+                  if (android.os.Build.VERSION.SDK_INT < 26 || !list.isAttachedToWindow()) return;
+                  final int w=list.getWidth(), h=list.getHeight();
+                  if (w<=0 || h<=0) return;
+                  int[] xy=new int[2], origin=new int[2];
+                  list.getLocationOnScreen(xy);
+                  getWindow().getDecorView().getLocationOnScreen(origin);
+                  int x=xy[0]-origin[0], y=xy[1]-origin[1];
+                  if (x<0 || y<0) return;
+                  int step=Math.max(2,wcDp(2));
+                  android.graphics.Bitmap bmp=android.graphics.Bitmap.createBitmap(Math.max(2,w/step),
+                          Math.max(2,h/step),android.graphics.Bitmap.Config.ARGB_8888);
+                  try {
+                      android.view.PixelCopy.request(getWindow(),new android.graphics.Rect(x,y,x+w,y+h),bmp,
+                          status -> {
+                              if (status!=android.view.PixelCopy.SUCCESS || !list.isAttachedToWindow()
+                                      || list.getWidth()!=w || list.getHeight()!=h) return;
+                              pcSmoothBackdrop(bmp, clear, () -> {
+                                  if (!list.isAttachedToWindow() || list.getWidth()!=w || list.getHeight()!=h) return;
+                                  android.graphics.BitmapShader photo=new android.graphics.BitmapShader(bmp,
+                                          android.graphics.Shader.TileMode.CLAMP,android.graphics.Shader.TileMode.CLAMP);
+                                  android.graphics.Matrix m=new android.graphics.Matrix();
+                                  m.setScale((float)w/bmp.getWidth(),(float)h/bmp.getHeight());
+                                  photo.setLocalMatrix(m);
+                                  float[] corners=new float[8];
+                                  java.util.Arrays.fill(corners,(float)wcDp(12));
+                                  android.graphics.drawable.ShapeDrawable plate=new android.graphics.drawable.ShapeDrawable(
+                                      new android.graphics.drawable.shapes.RoundRectShape(corners,null,null));
+                                  plate.getPaint().setFilterBitmap(true);
+                                  plate.getPaint().setAntiAlias(true);
+                                  plate.getPaint().setShader(photo);
+                                  if (android.os.Build.VERSION.SDK_INT>=33 && list.isHardwareAccelerated()) {
+                                      try {
+                                          android.graphics.RuntimeShader lens=new android.graphics.RuntimeShader(
+                                              "uniform shader scene; uniform float2 size; uniform float rad;"+
+                                              "half4 main(float2 p){float2 v=p-size*0.5;float2 q=abs(v)-size*0.5+rad;"+
+                                              "float2 a=max(q,float2(0.0));float d=length(a)+min(max(q.x,q.y),0.0)-rad;"+
+                                              "float2 n=length(a)>0.001?sign(v)*a/max(length(a),0.001):"+
+                                              "(q.x>q.y?float2(sign(v.x),0.0):float2(0.0,sign(v.y)));"+
+                                              "float t=clamp(-d/24.0,0.0,1.0);float k=(1.0/pow(1.0+4.0*t,2.0)-0.04)/0.96;"+
+                                              "float2 off=-n*k*min(72.0,size.x*0.28);half4 c=scene.eval(p+off);"+
+                                              "c.r=scene.eval(p+off*(1.0-0.02*k)).r;c.b=scene.eval(p+off*(1.0+0.02*k)).b;"+
+                                              "float spec=pow(abs(dot(n,float2(0.866,0.5))),4.5)*max(0.0,1.0-abs(d+1.0)/2.0);"+
+                                              "return half4(c.rgb+half3(spec*0.68),1.0);}");
+                                          lens.setInputShader("scene",photo);
+                                          lens.setFloatUniform("size",(float)w,(float)h);
+                                          lens.setFloatUniform("rad",(float)wcDp(12));
+                                          plate.getPaint().setShader(lens);
+                                      } catch (RuntimeException unsupported) { /* retain filtered bitmap */ }
+                                  }
+                                  int[] now=new int[2];
+                                  list.getLocationOnScreen(now);
+                                  if (now[0]!=xy[0] || now[1]!=xy[1]) return;
+                                  android.graphics.drawable.LayerDrawable glass=new android.graphics.drawable.LayerDrawable(
+                                      new android.graphics.drawable.Drawable[]{plate,pcFormatTint(clear)});
+                                  if (window!=null) window.setBackgroundDrawable(glass);
+                                  else list.setBackground(glass);
+                              });
+                          },new android.os.Handler(android.os.Looper.getMainLooper()));
+                  } catch (IllegalArgumentException | IllegalStateException ignored) { /* retain tint */ }
+              }
+              private android.graphics.drawable.StateListDrawable pcSaveButtons(boolean primary) {
+                  android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
+                  states.addState(new int[]{-android.R.attr.state_enabled},wcShape(0x24000000,0x28ffffff,22));
+                  states.addState(new int[]{android.R.attr.state_pressed},wcShape(0x52ffffff,0xccffffff,22));
+                  states.addState(new int[]{android.R.attr.state_focused},wcShape(0x39ffffff,0xffffffff,22));
+                  states.addState(new int[]{android.R.attr.state_hovered},wcShape(0x32ffffff,0x99ffffff,22));
+                  states.addState(new int[]{},wcShape(primary ? 0xff1976d2 : 0x38000000,
+                          primary ? 0xff3596ea : 0xc0ffffff,22));
+                  return states;
+              }
+
+              // Filter the small PixelCopy buffer off the UI thread. Never blur labels or controls.
+              private static void pcSmoothBackdrop(android.graphics.Bitmap bitmap, boolean clear, Runnable apply) {
+                  android.os.AsyncTask.THREAD_POOL_EXECUTOR.execute(() -> {
+                      int w=bitmap.getWidth(), h=bitmap.getHeight(), radius=clear ? 3 : 5;
+                      int[] pixels=new int[w*h], scratch=new int[w*h];
+                      bitmap.getPixels(pixels,0,w,0,0,w,h);
+                      for (int i=0;i<3;i++) {
+                          pcBlurRows(pixels,scratch,w,h,radius);
+                          pcBlurRows(scratch,pixels,h,w,radius);
+                      }
+                      bitmap.setPixels(pixels,0,w,0,0,w,h);
+                      new android.os.Handler(android.os.Looper.getMainLooper()).post(apply);
+                  });
+              }
+
+              // Transpose on write, so the next pass filters the other axis.
+              private static void pcBlurRows(int[] src,int[] dst,int width,int height,int radius) {
+                  int count=2*radius+1;
+                  for (int y=0;y<height;y++) {
+                      int base=y*width, r=0, g=0, b=0;
+                      for (int x=-radius;x<width+radius;x++) {
+                          int add=src[base+Math.max(0,Math.min(width-1,x))];
+                          r+=(add>>>16)&255;
+                          g+=(add>>>8)&255;
+                          b+=add&255;
+                          if (x<radius) continue;
+                          dst[(x-radius)*height+y]=0xff000000 | (((r+radius)/count)<<16)
+                                  | (((g+radius)/count)<<8) | ((b+radius)/count);
+                          int sub=src[base+Math.max(0,x-2*radius)];
+                          r-=(sub>>>16)&255;
+                          g-=(sub>>>8)&255;
+                          b-=sub&255;
+                      }
+                  }
+              }
               private void wcShowSaveFormat(long id, String stem, String[] names, String[] exts, boolean dark) {
-                  final int bg = dark ? 0xff202020 : 0xffffffff;
+                  final int glassMode=wcGlassMode();
+                  final boolean glass=glassMode!=0 && dark;
+                  final int bg = glass ? 0 : dark ? 0xff202020 : 0xffffffff;
                   final int fg = dark ? 0xffeeeeee : 0xff20242a;
                   final int muted = dark ? 0xffb8b8b8 : 0xff667085;
-                  final int edge = dark ? 0xff414141 : 0xffd5d9df;
-                  final int field = dark ? 0xff303030 : 0xfff4f5f7;
+                  final int edge = glass ? 0x58ffffff : dark ? 0xff414141 : 0xffd5d9df;
+                  final int field = glass ? 0x54000000 : dark ? 0xff303030 : 0xfff4f5f7;
                   final int active = dark ? 0xff3b465a : 0xffe7efff;
                   final int blue = 0xff2458c6;
                   final android.app.Dialog dialog = new android.app.Dialog(this);
@@ -767,7 +915,7 @@ jobs:
                   android.widget.LinearLayout panel = new android.widget.LinearLayout(this);
                   panel.setOrientation(android.widget.LinearLayout.VERTICAL);
                   panel.setPadding(wcDp(20), wcDp(19), wcDp(20), wcDp(16));
-                  panel.setBackground(wcShape(bg, edge, 10));
+                  if (!glass) panel.setBackground(wcShape(bg, edge, 10));
 
                   android.widget.TextView title = wcText("Save As", 22, fg, false);
                   title.setAccessibilityHeading(true);
@@ -836,7 +984,10 @@ jobs:
                           android.widget.TextView item = wcText(getItem(position), 14, fg, false);
                           item.setPadding(wcDp(10), wcDp(6), wcDp(10), wcDp(6));
                           item.setMinHeight(wcDp(38));
-                          if (position == selected[0]) item.setBackgroundColor(active);
+                          if (glass) {
+                              item.setBackground(wcShape(position==selected[0]?0x46585960:0,position==selected[0]?0x86ffffff:0,7));
+                              item.setText((position==selected[0]?"✓  ":"    ")+getItem(position));
+                          } else if (position == selected[0]) item.setBackgroundColor(active);
                           return item;
                       }
                   });
@@ -853,10 +1004,16 @@ jobs:
                       popup.setWidth(combo.getWidth());
                       int limit = Math.max(wcDp(76), getResources().getDisplayMetrics().heightPixels / 2 - wcDp(20));
                       popup.setHeight(Math.min(Math.min(wcDp(300), limit), wcDp(38) * names.length + wcDp(4)));
+                      if (glass) popup.setListSelector(wcShape(0x32ffffff,0x99ffffff,7));
                       popup.show();
                       popup.setSelection(selected[0]);
                       android.widget.ListView list = popup.getListView();
                       if (list != null) {
+                          if (glass && list.getTag()==null) {
+                              list.setTag(Boolean.TRUE);
+                              list.setBackground(pcFormatTint(false));
+                              pcWatchGlass(list,glassMode==2,null);
+                          }
                           list.setOnKeyListener((v, code, event) -> {
                               if (!wcKeyboardBack(event)) return false;
                               wcSuppressBackUntil = android.os.SystemClock.uptimeMillis() + 900L;
@@ -885,11 +1042,11 @@ jobs:
                   panel.addView(footer, fp);
                   android.widget.Button cancel = new android.widget.Button(this);
                   cancel.setAllCaps(false); cancel.setText("Cancel"); cancel.setTextColor(fg);
-                  cancel.setBackground(wcShape(field, edge, 5));
+                  cancel.setBackground(glass ? pcSaveButtons(false) : wcShape(field, edge, 5));
                   footer.addView(cancel, new android.widget.LinearLayout.LayoutParams(wcDp(88), wcDp(36)));
                   android.widget.Button next = new android.widget.Button(this);
                   next.setAllCaps(false); next.setText("Choose location"); next.setTextColor(0xffffffff);
-                  next.setBackground(wcShape(blue, 0, 5));
+                  next.setBackground(glass ? pcSaveButtons(true) : wcShape(blue, 0, 5));
                   android.widget.LinearLayout.LayoutParams np = new android.widget.LinearLayout.LayoutParams(wcDp(136), wcDp(36));
                   np.leftMargin = wcDp(8); footer.addView(next, np);
                   cancel.setOnClickListener(v -> dialog.cancel());
@@ -941,7 +1098,11 @@ jobs:
                       w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
                       w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
                       android.view.WindowManager.LayoutParams attrs = w.getAttributes();
-                      attrs.dimAmount = 0.32f; w.setAttributes(attrs);
+                      if (glass) {
+                          w.setBackgroundDrawable(pcFormatTint(false));
+                          pcWatchGlass(w.getDecorView(),glassMode==2,w);
+                      }
+                      attrs.dimAmount = glass ? 0.48f : 0.32f; w.setAttributes(attrs);
                       w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN |
                           android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
                       w.setLayout(Math.min(wcDp(410), getResources().getDisplayMetrics().widthPixels - wcDp(24)), -2);

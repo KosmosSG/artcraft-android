@@ -1,0 +1,129 @@
+//! Android-only appearance preferences. No global workspace theme changes.
+use crate as egui;
+use crate::{Color32, Context, Frame, Id, Stroke};
+const PANEL: &str = "dk.panel.mode";
+fn path() -> Option<std::path::PathBuf> {
+    std::env::var_os("XDG_CONFIG_HOME").or_else(||std::env::var_os("HOME")).map(std::path::PathBuf::from)
+        .map(|dir|dir.join("artcraft-panel-style.v1"))
+}
+fn parse(s: &str)->u8 { match s.trim() {"1"=>1,"2"=>2,_=>0} }
+pub fn ensure(ctx:&Context) {
+    if !cfg!(target_os="android") {return;}
+    ctx.data_mut(|d| {
+        let key=Id::new(PANEL);
+        if d.get_temp::<u8>(key).is_none() {
+            let mode=path().and_then(|p|std::fs::read_to_string(p).ok()).map_or(2,|s|parse(&s));
+            d.insert_temp(key,mode);
+        }
+    });
+}
+pub fn panel_mode(ctx:&Context)->u8 {
+    ctx.data(|d|d.get_temp::<u8>(Id::new(PANEL)).unwrap_or(0))
+}
+pub fn panel_active(ctx:&Context)->bool {
+    ctx.data(|d|d.get_temp::<bool>(Id::new("dk.glass.gpu.capable")).unwrap_or(false))
+}
+pub fn effective_wheel(ctx:&Context,style:u8)->u8 {
+    let hardware=ctx.data(|d|d.get_temp::<bool>(Id::new("dk.glass.hardware")).unwrap_or(false));
+    if !hardware {return 0;}
+    match style {0=>panel_mode(ctx),1=>0,2=>1,3=>2,_=>0}
+}
+pub fn panel_menu(ui:&mut egui::Ui) {
+    ensure(ui.ctx());
+    ui.separator();
+    ui.label("Panel style");
+    let mut mode=panel_mode(ui.ctx());
+    let before=mode;
+    for (value,label) in [(0,"Standard"),(1,"Liquid Glass – Regular"),(2,"Liquid Glass – Clear")] {
+        ui.selectable_value(&mut mode,value,label);
+    }
+    if mode!=before {
+        ui.ctx().data_mut(|d|d.insert_temp(Id::new(PANEL),mode));
+        if let Some(p)=path() {
+            if let Some(dir)=p.parent(){let _=std::fs::create_dir_all(dir);}
+            if let Err(e)=std::fs::write(p,mode.to_string()) { eprintln!("ArtCraft panel style persistence: {e}"); }
+        }
+        ui.ctx().request_repaint();
+    }
+    if mode!=0 && !panel_active(ui.ctx()) {ui.small("Standard fallback when GPU glass is unavailable.");}
+}
+pub fn frame(ctx:&Context,base:Frame,wheel:bool,radius:u8)->Frame {
+    let active=if wheel {ctx.data(|d|d.get_temp::<u8>(Id::new("dk.wheel.effective")).unwrap_or(0)!=0)} else {panel_active(ctx)};
+    if !active {return base;}
+    base.fill(Color32::from_white_alpha(8))
+        .stroke(Stroke::new(0.5,Color32::from_rgb(if wheel {212} else {210},210,210)))
+        .corner_radius(radius)
+        .shadow(egui::epaint::Shadow{offset:[0,5],blur:18,spread:0,color:Color32::from_black_alpha(23)})
+}
+pub fn light_visuals(ui:&mut egui::Ui) {
+    ui.style_mut().visuals=ui.ctx().style_of(egui::Theme::Light).visuals.clone();
+    let v=&mut ui.style_mut().visuals;
+    v.selection.bg_fill=Color32::from_black_alpha(32);
+    v.selection.stroke=Stroke::new(1.,Color32::from_gray(25));
+    v.widgets.hovered.weak_bg_fill=Color32::from_black_alpha(24);
+    v.widgets.active.weak_bg_fill=Color32::from_black_alpha(42);
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn style_migration_and_independence() {
+        assert_eq!(parse(""),0);
+        assert_eq!(parse("2\n"),2);
+        assert_eq!(parse("9"),0);
+        let ctx=Context::default();
+        for panel in 0..=2 {
+            ctx.data_mut(|d|{d.insert_temp(Id::new(PANEL),panel);d.insert_temp(Id::new("dk.glass.hardware"),true);});
+            assert_eq!(effective_wheel(&ctx,0),panel);
+            assert_eq!(effective_wheel(&ctx,1),0);
+            assert_eq!(effective_wheel(&ctx,2),1);
+            assert_eq!(effective_wheel(&ctx,3),2);
+        }
+        ctx.data_mut(|d|d.insert_temp(Id::new("dk.glass.hardware"),false));
+        assert_eq!(effective_wheel(&ctx,3),0);
+    }
+}
+
+pub fn wheel_layer(id: Id)->bool {
+    ["effectcraft-stylus-customize","filmcraft.stylus.settings","wc_stylus_wheel_settings","lightcraft.android.wheel.settings.window","dc-wheel-customize-dialog","cadcraft_android_wheel_customize"].iter().any(|s|Id::new(*s)==id)
+}
+fn wheel_choice(ctx:&Context)->u8 {
+    ensure(ctx);
+    let key=Id::new("artcraft.wheel.choice");
+    ctx.data_mut(|d|*d.get_temp_mut_or_insert_with(key,||{
+        path().and_then(|p|std::fs::read_to_string(p.with_extension("wheel.v1")).ok())
+            .and_then(|s|s.trim().parse::<u8>().ok()).filter(|i|*i<=3).unwrap_or(0)
+    }))
+}
+pub fn wheel(ctx:&Context)->bool {
+    let mode=effective_wheel(ctx,wheel_choice(ctx));
+    ctx.data_mut(|d|d.insert_temp(Id::new("dk.wheel.effective"),mode));
+    mode!=0
+}
+pub fn settings(ui:&mut egui::Ui) {
+    let mut choice=wheel_choice(ui.ctx());
+    let before=choice;
+    let items=["Follow panel style","Standard","Liquid Glass – Regular","Liquid Glass – Clear"];
+    ui.horizontal_wrapped(|ui|{
+        ui.label("Wheel style");
+        egui::ComboBox::from_id_salt("artcraft-wheel-mode").selected_text(items[choice as usize]).show_ui(ui,|ui|{
+            for (idx,item) in items.iter().enumerate(){ui.selectable_value(&mut choice,idx as u8,*item);}
+        });
+    });
+    if choice!=before {
+        ui.ctx().data_mut(|d|d.insert_temp(Id::new("artcraft.wheel.choice"),choice));
+        if let Some(p)=path(){
+            if let Some(dir)=p.parent(){let _=std::fs::create_dir_all(dir);}
+            if let Err(e)=std::fs::write(p.with_extension("wheel.v1"),choice.to_string()){eprintln!("Wheel style: {e}");}
+        }
+        ui.ctx().request_repaint();
+    }
+    ui.collapsing("Panel appearance",panel_menu);
+}
+pub fn lens(p:&egui::Painter,c:egui::Pos2,r:f32)->bool {
+    if !wheel(p.ctx()){return false;}
+    p.add(egui::Shape::Callback(epaint::PaintCallback{
+        rect:egui::Rect::from_center_size(c,egui::Vec2::splat(2.0*r)),
+        callback:std::sync::Arc::new(("dk.wheel.glass",r,false,true))
+    }));
+    true
+}

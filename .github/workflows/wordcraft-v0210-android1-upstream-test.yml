@@ -1,10 +1,10 @@
-name: wordcraft Liquid Glass ARM64 isolated test
+name: word PhotoCraft Clear Glass ARM64 isolated test
 
 on:
   workflow_dispatch:
   push:
     branches:
-      - integration/wordcraft-glass-20261214
+      - integration/word-photocraft-clear-20261220
     paths:
       - '.github/workflows/wordcraft-v0210-android1-upstream-test.yml'
 
@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   isolated-candidate:
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/wordcraft-glass-20261214'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/word-photocraft-clear-20261220'
     runs-on: ubuntu-24.04
     timeout-minutes: 110
     env:
@@ -1637,7 +1637,7 @@ jobs:
       - name: Load reviewed ArtCraft glass sources
         uses: actions/checkout@v4
         with:
-          ref: 2a6137b51dfe0ee65d83ce188e90ba6618b71f8a
+          ref: ${{ github.sha }}
           path: glass-source
           sparse-checkout: tools/artcraft_glass
           persist-credentials: false

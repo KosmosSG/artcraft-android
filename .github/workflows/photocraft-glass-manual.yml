@@ -1,29 +1,24 @@
-name: PhotoCraft Glass Build 14 ARM64 test
+name: Stop superseded PhotoCraft Glass test
 on:
-  workflow_dispatch:
-  schedule:
-    - cron: '53 3 20 12 *'
-permissions:
-  contents: read
-  actions: read
-concurrency:
-  group: photocraft-glass-test-14
-  cancel-in-progress: false
+  push:
+    branches: [main]
+    paths: ['.github/workflows/photocraft-glass-manual.yml']
+permissions: {}
 jobs:
-  gate:
-    if: github.ref == 'refs/heads/main'
+  stop-build-14:
+    if: github.repository == 'KosmosSG/artcraft-android' && github.event.head_commit.message == 'Stop PhotoCraft Glass test 50578052154 and retire Build 14 schedule'
     runs-on: ubuntu-24.04
-    timeout-minutes: 3
-    outputs:
-      build: ${{ steps.check.outputs.build }}
+    timeout-minutes: 2
+    permissions:
+      actions: write
     steps:
-      - id: check
-        shell: bash
+      - name: Cancel only the superseded run
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$(date -u +%F)" == 2026-12-20 ]]; then
-            echo 'build=true' >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          run="repos/KosmosSG/artcraft-android/actions/runs/50578052154"
+          test "$(gh api "$run" --jq .head_sha)" = "c70c82bcc717fd7003b2f58a84aac77ed81a3977"
+          if [[ "$(gh api "$run" --jq .status)" != completed ]]; then
+            gh api --method POST "$run/cancel"
           fi
-  candidate:
-    needs: gate
-    if: needs.gate.outputs.build == 'true'
-    uses: KosmosSG/artcraft-android/.github/workflows/photocraft-glass-test.yml@acef15bf3157db64ad0dd179eee09d12545a0f69

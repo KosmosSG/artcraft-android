@@ -1,24 +1,15 @@
-name: Stop superseded PhotoCraft Glass test
+name: PhotoCraft Glass Build 15 ARM64 test
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/photocraft-glass-manual.yml']
-permissions: {}
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: photocraft-glass-test-15
+  cancel-in-progress: false
 jobs:
-  stop-build-14:
-    if: github.repository == 'KosmosSG/artcraft-android' && github.event.head_commit.message == 'Stop PhotoCraft Glass test 50578052154 and retire Build 14 schedule'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    permissions:
-      actions: write
-    steps:
-      - name: Cancel only the superseded run
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          run="repos/KosmosSG/artcraft-android/actions/runs/50578052154"
-          test "$(gh api "$run" --jq .head_sha)" = "c70c82bcc717fd7003b2f58a84aac77ed81a3977"
-          if [[ "$(gh api "$run" --jq .status)" != completed ]]; then
-            gh api --method POST "$run/cancel"
-          fi
+  candidate:
+    if: github.ref == 'refs/heads/main'
+    uses: KosmosSG/artcraft-android/.github/workflows/photocraft-glass-test.yml@bfc0c18026fa3bb920ee753110209837dfe22a40
+    with:
+      source_sha: 'bfc0c18026fa3bb920ee753110209837dfe22a40'

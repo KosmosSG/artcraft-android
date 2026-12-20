@@ -1,7 +1,7 @@
 name: PhotoCraft Glass Build 14 ARM64 test
 on:
   workflow_dispatch:
-  # Bootstrap only on the setup commit. Future runs use Run workflow.
+  # Bootstrap only on the pinned update. Future runs use Run workflow.
   push:
     branches: [main]
     paths: ['.github/workflows/photocraft-glass-manual.yml']
@@ -16,5 +16,5 @@ jobs:
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
-       startsWith(github.event.head_commit.message, 'Enable manual PhotoCraft Glass tests and start isolated Build 14'))
-    uses: KosmosSG/artcraft-android/.github/workflows/photocraft-glass-test.yml@43535f88b27c381082c620988478957a6090f0db
+       startsWith(github.event.head_commit.message, 'Run PhotoCraft Glass Build 14 with a single-tone menu bar'))
+    uses: KosmosSG/artcraft-android/.github/workflows/photocraft-glass-test.yml@acef15bf3157db64ad0dd179eee09d12545a0f69

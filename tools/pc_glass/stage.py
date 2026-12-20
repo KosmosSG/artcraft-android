@@ -299,21 +299,8 @@ if __name__ == '__main__':
         }
 '''+anchor))
 
-    bar = up/'crates/ui-egui/src/menus/bar.rs'
-    s = bar.read_text()
-    anchor = '    MenuBarUi::new(&model.bar)'
-    s = edit(s,anchor,'''    // Preserve the reserved dock and existing title positions.
-    let bounds = ui.available_rect_before_wrap();
-    let h = ui.spacing().interact_size.y.min(bounds.height());
-    if egui::layers::pc_glass_enabled() && bounds.is_finite() && bounds.width() > 1.0 && h > 0.0 {
-        let strip = egui::Rect::from_min_size(bounds.min,egui::vec2(bounds.width(),h));
-        let ink = if ui.visuals().dark_mode {egui::Color32::from_white_alpha(14)}
-                  else {egui::Color32::from_black_alpha(10)};
-        ui.painter().rect_filled(strip,5.0,ink);
-        ui.painter().hline(strip.x_range(),strip.bottom(),egui::Stroke::new(0.75,ink));
-    }
-'''+anchor)
-    bar.write_text(s)
+    # The menu dock already paints the entire header, including the Pc icon.
+    # Leave its background intact so the shorter label row has no second tint.
     run('git','-C',str(fork),'diff','--stat')
     print('Glass surfaces, wheel and WGPU renderer staged')
 

@@ -1,4 +1,4 @@
-name: VectorCraft v0.26.0-android.1 Upstream Integration ARM64 TEST ONLY
+name: vector PhotoCraft Clear Glass ARM64 isolated test
 
 # Reconstruct the immutable Android.16 production source, then port it to pinned v0.26.0.
 # Separate app ID, mandatory compiled gates, disposable signing only.
@@ -6,7 +6,7 @@ name: VectorCraft v0.26.0-android.1 Upstream Integration ARM64 TEST ONLY
 on:
   push:
     branches:
-      - integration/vectorcraft-v0260-clean-20261217
+      - integration/vector-photocraft-clear-20261220
     paths:
       - .github/workflows/vectorcraft-v0260-clean-test.yml
       - tools/vectorcraft/**
@@ -22,7 +22,7 @@ concurrency:
 jobs:
   behaviour-gates:
     name: Protected compiled behavioural gates
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/vectorcraft-v0260-clean-20261217'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/vector-photocraft-clear-20261220'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
@@ -291,7 +291,7 @@ jobs:
           s=p.read_text()
           old="applicationId '{_groovy(namespace)}.test'"
           assert s.count(old)==1
-          p.write_text(s.replace(old,"applicationId '{_groovy(namespace)}.candidate_v0260a1'",1))
+          p.write_text(s.replace(old,"applicationId '{_groovy(namespace)}.candidate_v0260clear'",1))
           PY
           python3 -m pip install --disable-pip-version-check 'Pillow==11.3.0'
           # Owner supplied a NEW flat Vc artwork; the previous glossy approved
@@ -371,7 +371,7 @@ jobs:
 
   android-preflight:
     name: Android ARM64 source preflight
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/vectorcraft-v0260-clean-20261217'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/vector-photocraft-clear-20261220'
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     env:
@@ -640,7 +640,7 @@ jobs:
           s=p.read_text()
           old="applicationId '{_groovy(namespace)}.test'"
           assert s.count(old)==1
-          p.write_text(s.replace(old,"applicationId '{_groovy(namespace)}.candidate_v0260a1'",1))
+          p.write_text(s.replace(old,"applicationId '{_groovy(namespace)}.candidate_v0260clear'",1))
           PY
           python3 -m pip install --disable-pip-version-check 'Pillow==11.3.0'
           # Owner supplied a NEW flat Vc artwork; the previous glossy approved
@@ -718,6 +718,7 @@ jobs:
           mkdir -p candidate-build-diagnostics
           df -h | tee candidate-build-diagnostics/disk-before.txt
           free -h | tee candidate-build-diagnostics/memory-before.txt
+          python3 candidate/tools/artcraft_glass/install.py builder vectorcraft
           # Finish inside the Actions deadline so a timeout still leaves
           # time for diagnostic upload and disposable-key cleanup.
           set +e
@@ -777,7 +778,7 @@ jobs:
   disposable-test-apk:
     name: Optimized ARM64 test APK
     needs: [android-preflight]
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/vectorcraft-v0260-clean-20261217'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/vector-photocraft-clear-20261220'
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     env:
@@ -1050,7 +1051,7 @@ jobs:
           s=p.read_text()
           old="applicationId '{_groovy(namespace)}.test'"
           assert s.count(old)==1
-          p.write_text(s.replace(old,"applicationId '{_groovy(namespace)}.candidate_v0260a1'",1))
+          p.write_text(s.replace(old,"applicationId '{_groovy(namespace)}.candidate_v0260clear'",1))
           PY
           python3 -m pip install --disable-pip-version-check 'Pillow==11.3.0'
           # Owner supplied a NEW flat Vc artwork; the previous glossy approved
@@ -1180,6 +1181,7 @@ jobs:
           ) > >(tee -a candidate-build-diagnostics/resource-heartbeat.log) 2>&1 &
           monitor_pid=$!
           trap 'kill "$monitor_pid" 2>/dev/null || true; wait "$monitor_pid" 2>/dev/null || true' EXIT
+          python3 candidate/tools/artcraft_glass/install.py builder vectorcraft
           # Finish inside the Actions deadline, with time to upload diagnostics.
           set +e
           timeout --signal=TERM --kill-after=30s 240m /usr/bin/time -v -o candidate-build-diagnostics/build-time.txt bash builder/build.sh -vectorcraft --noupdate "-appicon=$RUNNER_TEMP/vectorcraft-test-icon.png" 2>&1 | tee candidate-build-diagnostics/build.log
@@ -1234,7 +1236,7 @@ jobs:
           badging=Path("private-test/badging.txt").read_text()
           resources=Path("private-test/resources.txt").read_text()
           match=re.search(r"^package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'",badging,re.M)
-          assert match and match.groups()==("com.artcraft.vectorcraft.candidate_v0260a1",os.environ["VERSION_CODE"],os.environ["VERSION_NAME"]),match
+          assert match and match.groups()==("com.artcraft.vectorcraft.candidate_v0260clear",os.environ["VERSION_CODE"],os.environ["VERSION_NAME"]),match
           assert re.search(r"^launchable-activity: name='com\.artcraft\.vectorcraft\.VectorCraftActivity'",badging,re.M)
           sig=Path("private-test/signature.txt").read_text()
           fingerprints=re.findall(r"Signer #\d+ certificate SHA-256 digest: ([a-fA-F0-9]{64})",sig)

@@ -1,4 +1,4 @@
-name: effect PhotoCraft Clear Glass ARM64 isolated test
+name: effect PhotoCraft Clear Glass 2 ARM64 isolated test
 # CI is restricted to this integration branch; never signs or publishes a production release.
 # Fresh official upstream candidate based on the published Android.6 baseline.
 

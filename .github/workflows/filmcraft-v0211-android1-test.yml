@@ -1,8 +1,8 @@
-name: filmcraft Liquid Glass ARM64 isolated test
+name: film PhotoCraft Clear Glass ARM64 isolated test
 'on':
   push:
     branches:
-    - integration/filmcraft-glass-20261214
+    - integration/film-photocraft-clear-20261220
   workflow_dispatch: {}
 permissions:
   contents: read
@@ -295,7 +295,7 @@ jobs:
     - name: Load reviewed ArtCraft glass sources
       uses: actions/checkout@v4
       with:
-        ref: 2a6137b51dfe0ee65d83ce188e90ba6618b71f8a
+        ref: ${{ github.sha }}
         path: glass-source
         sparse-checkout: tools/artcraft_glass
         persist-credentials: false

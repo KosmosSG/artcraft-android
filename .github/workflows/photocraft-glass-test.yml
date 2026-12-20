@@ -1,5 +1,6 @@
 name: PhotoCraft v0.24.6 Android.2 Liquid Glass Build 14 isolated ARM64 candidate
 on:
+  workflow_call:
   push:
     branches:
       - integration/photocraft-v0246-glass-20261219
@@ -12,6 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.ref == 'refs/heads/main' && 'c3c1c6517a2cc4e3cce839177a23861cc83eeba2' || github.sha }}
           persist-credentials: false
       - name: Validate assembled WGSL using Naga
         run: |
@@ -53,12 +55,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ref: ${{ github.ref == 'refs/heads/main' && 'c3c1c6517a2cc4e3cce839177a23861cc83eeba2' || github.sha }}
           persist-credentials: false
       - name: Protect exact published Android.7 baseline and isolated branch
         shell: bash
         run: |
           set -euo pipefail
-          test "$GITHUB_REF" = "refs/heads/integration/photocraft-v0246-glass-20261219"
+          case "$GITHUB_REF" in
+            refs/heads/integration/photocraft-v0246-glass-20261219) test "$(git rev-parse HEAD)" = "$GITHUB_SHA" ;;
+            refs/heads/main) test "$(git rev-parse HEAD)" = "c3c1c6517a2cc4e3cce839177a23861cc83eeba2" ;;
+            *) exit 1 ;;
+          esac
           test "$(git rev-list -n 1 photocraft-v0.24.2-android.5)" = "$RELEASE_BASELINE"
           git merge-base --is-ancestor "$RELEASE_BASELINE" HEAD
           test "$(git rev-list -n 1 photocraft-v0.24.3-android.7)" = "$PUBLISHED_ANDROID7"
@@ -1756,7 +1763,7 @@ jobs:
               assert any(b"pc_glass_optics" in z.read(n) for n in libs), "Missing glass shader"
           PY
           sha256sum "$APK" > verified/SHA256SUMS.txt
-          printf 'upstream=%s\nbaseline=%s\ncommit=%s\n' "$RELEASE_UPSTREAM" "55bacaea6f2d8bd05669319f3f7c872c4321a869" "$GITHUB_SHA" > verified/SOURCE.txt
+          printf 'upstream=%s\nbaseline=%s\ncommit=%s\n' "$RELEASE_UPSTREAM" "55bacaea6f2d8bd05669319f3f7c872c4321a869" "$(git rev-parse HEAD)" > verified/SOURCE.txt
       - name: Best-effort Golden Rules review evidence
         shell: bash
         run: |

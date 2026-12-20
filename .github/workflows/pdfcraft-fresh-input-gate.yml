@@ -1,7 +1,7 @@
-name: pdfcraft Liquid Glass ARM64 isolated test
+name: pdf PhotoCraft Clear Glass ARM64 isolated test
 on:
   push:
-    branches: [integration/pdfcraft-glass-20261214]
+    branches: [integration/pdf-photocraft-clear-20261220]
     paths:
       - '.github/workflows/pdfcraft-fresh-input-gate.yml'
       - 'tools/pdfcraft/fresh_home_input_tests.rs'
@@ -20,7 +20,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   upstream-input:
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/pdfcraft-glass-20261214'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/pdf-photocraft-clear-20261220'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -96,7 +96,7 @@ jobs:
         run: xvfb-run -a cargo test --locked -p pdfcraft-ui-egui --test it file_open_returns_at_once_and_opens_the_pick_when_preparation_finishes -- --test-threads=1
   candidate:
     # UI tests and disposable APK assembly run concurrently. Both must pass.
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/pdfcraft-glass-20261214'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/pdf-photocraft-clear-20261220'
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     env:
@@ -270,7 +270,7 @@ jobs:
       - name: Load reviewed ArtCraft glass sources
         uses: actions/checkout@v4
         with:
-          ref: e43787ea706a6438dad53ffabd31d084534ad465
+          ref: ${{ github.sha }}
           path: glass-source
           sparse-checkout: tools/artcraft_glass
           persist-credentials: false

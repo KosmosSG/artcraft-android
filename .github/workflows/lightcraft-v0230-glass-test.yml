@@ -1,10 +1,10 @@
-name: LightCraft v0.23.0 Android.1 Liquid Glass ARM64 TEST ONLY (DISPOSABLE SIGNING)
+name: light PhotoCraft Clear Glass ARM64 isolated test
 
 on:
   workflow_dispatch:
   push:
     branches:
-      - integration/lightcraft-v0230-glass-20261215
+      - integration/light-photocraft-clear-20261220
     paths:
       - '.github/workflows/lightcraft-v0230-glass-test.yml'
       - 'tools/lightcraft/**'
@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   lightcraft-only:
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref_name == 'integration/lightcraft-v0230-glass-20261215'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref_name == 'integration/light-photocraft-clear-20261220'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
@@ -420,7 +420,7 @@ jobs:
           set -euo pipefail
           # No permanent-signing secrets, no production certificate, no release publishing.
           bash builder/build.sh -lightcraft \
-            -packagename=com.artcraft.lightcraft.candidate_v0230a1 \
+            -packagename=com.artcraft.lightcraft.candidate_v0230clear \
             -appname='LightCraft 0.23.0 TEST' \
             "-appicon=$GITHUB_WORKSPACE/suite/assets/lightcraft/lc-user-20261109.png"
       - name: Save Gradle dependency cache even after a packaging failure
@@ -450,7 +450,7 @@ jobs:
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
           "$SDK/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK" > candidate-certificate.txt
           "$SDK/build-tools/35.0.0/aapt" dump badging "$APK" > candidate-badging.txt
-          grep -Eq "^package: name='com.artcraft.lightcraft.candidate_v0230a1' versionCode='16783104' versionName='0.23.0-android.1'" candidate-badging.txt
+          grep -Eq "^package: name='com.artcraft.lightcraft.candidate_v0230clear' versionCode='16783104' versionName='0.23.0-android.1'" candidate-badging.txt
           grep -Fq 'launchable-activity:' candidate-badging.txt
           unzip -Z1 "$APK" | grep -Eq '^lib/arm64-v8a/[^/]+\.so$'
           python3 - "$APK" candidate-certificate.txt <<'PY'
@@ -496,7 +496,7 @@ jobs:
           {
             echo '### LightCraft v0.23.0-android.1 — disposable-signing test candidate'
             echo 'Target: HONOR MagicPad 4, ARM64 only'
-            echo 'Package: com.artcraft.lightcraft.candidate_v0230a1 (separate from production)'
+            echo 'Package: com.artcraft.lightcraft.candidate_v0230clear (separate from production)'
             echo 'Published protected baseline: lightcraft-v0.22.0-android.3; includes owner-tested Android.2 updater'
             echo 'Source: storytold/lightcraft v0.23.0 SHA 4ddea79fae78d10b3d2b86ac108a26fa9ed01581'
             echo 'Production signing: NEVER USED. Release publication: NOT AUTHORIZED.'

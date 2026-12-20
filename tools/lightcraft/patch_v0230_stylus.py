@@ -61,7 +61,7 @@ def main() -> None:
         '            stylus_wheel: crate::android_stylus_wheel::WheelPrefs::default(),',
         "persistent preference default")
     new["settings"] = once(new["settings"], "            stylus_wheel:",
-        '            panel_style: 0,\n            #[cfg(target_os = "android")]\n            stylus_wheel:', "glass default")
+        '            panel_style: 2,\n            #[cfg(target_os = "android")]\n            stylus_wheel:', "glass default")
 
     # Wheel input is captured before egui's ordinary photo canvas hit-test;
     # the visual ring is non-interactable to prevent selecting behind it.

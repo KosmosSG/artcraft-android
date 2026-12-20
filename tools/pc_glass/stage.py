@@ -49,10 +49,20 @@ if __name__ == '__main__':
             } else {
                 egui::layers::pc_popup(rect,fill.g() < 128,&self.painter)
             };
+            if self.painter.ctx().data(|d| d.get_temp::<bool>(egui::Id::new("pc_layer_style_form")).unwrap_or(false)) {
+                egui::layers::pc_style_controls(&self.painter,self.slot,fill.g()<128,matches!(kind,SurfaceKind::Popup));
+            }
             self.painter.set(self.slot,shape);
             return;
         }
 '''+hook))
+    host=shared/'crates/imaging/src/ui/layer_style/hosted.rs'
+    a='        let shown = FormDialog::new(label.clone(), Bind::bound(&mut *draft))'
+    code=edit(host.read_text(),a,'''        let pc_key = egui::Id::new("pc_layer_style_form");
+        ui.ctx().data_mut(|d| d.insert_temp(pc_key,true));
+'''+a)
+    anchor='        // `picked` is this pass'
+    host.write_text(edit(code,anchor,'        ui.ctx().data_mut(|d| { d.remove::<bool>(pc_key); });\n'+anchor))
     print('Bound Liquid Glass to shared popup and dialog backgrounds')
 
 eg = fork/'crates/egui/src'
@@ -414,9 +424,9 @@ if __name__ == '__main__':
         'final boolean pcGlass = pcGlassForSave();\n        String current = extensionOf(suggestedName);')
     a = 'window.setBackgroundDrawable(pcRounded(Color.rgb(31, 31, 31), Color.rgb(70, 70, 70), 12));'
     d = edit(d,a,'if (pcGlass) pcSaveGlass(dialog,window); else '+a)
-    d = edit(d,'field.setColor(Color.rgb(48, 48, 48));','field.setColor(pcGlass ? 0x820c141f : Color.rgb(48, 48, 48));')
+    d = edit(d,'field.setColor(Color.rgb(48, 48, 48));','field.setColor(pcGlass ? 0x54000000 : Color.rgb(48, 48, 48));')
     d = edit(d,'filename.setBackground(pcRounded(Color.rgb(48, 48, 48), Color.rgb(82, 82, 82), 7));',
-        'filename.setBackground(pcRounded(pcGlass ? 0x820c141f : Color.rgb(48, 48, 48), pcGlass ? 0x75deeeff : Color.rgb(82, 82, 82), 7));')
+        'filename.setBackground(pcRounded(pcGlass ? 0x54000000 : Color.rgb(48, 48, 48), pcGlass ? 0x58ffffff : Color.rgb(82, 82, 82), 7));')
     a='format.setPopupBackgroundDrawable(pcRounded(Color.rgb(39, 39, 39), Color.rgb(79, 79, 79), 8));'
     d=edit(d,a,'''final boolean pcClear = pcGlass && pcClearMaterial();
         if (pcGlass) format.setPopupBackgroundDrawable(pcFormatTint(pcClear));
@@ -424,14 +434,17 @@ if __name__ == '__main__':
     a='if (dropdown) {\n                    item.setBackgroundColor(position == format.getSelectedItemPosition()'
     d=edit(d,a,'''if (dropdown && pcGlass) {
                     boolean chosen = position == format.getSelectedItemPosition();
-                    item.setBackground(chosen ? pcRounded(0x853d93f3,0xaaabdfff,9) : null);
-                    item.setTextColor(Color.WHITE);
+                    pcFormatRow(item, chosen, SAVE_FORMATS[position]);
                 } else '''+a)
     a='@Override public View getDropDownView(int position, View convertView, android.view.ViewGroup parent) {'
     d=edit(d,a,'''private android.view.ViewGroup pcList;
             '''+a+'''
                 if (pcGlass && parent instanceof android.widget.ListView && pcList!=parent) {
                     pcList=parent;
+                    android.widget.ListView list=(android.widget.ListView)parent;
+                    list.setSelector(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+                    list.setDivider(null);
+                    list.setClipToOutline(true);
                     parent.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
                         @Override public void onViewAttachedToWindow(View v) {
                             v.post(() -> pcFormatBackdrop(parent,pcClear));
@@ -440,6 +453,12 @@ if __name__ == '__main__':
                     });
                     if (parent.isAttachedToWindow()) parent.post(() -> pcFormatBackdrop(parent,pcClear));
                 }''')
+    d=edit(d,'field.setStroke(pcDp(1), Color.rgb(82, 82, 82));',
+        'field.setStroke(pcDp(1), pcGlass ? 0x58ffffff : Color.rgb(82, 82, 82));')
+    d=edit(d,'filename.setSelectAllOnFocus(true);',
+        'if (pcGlass) filename.setHighlightColor(0x45ffffff);\n        filename.setSelectAllOnFocus(true);')
+    d=edit(d,'button.setBackground(states);',
+        'button.setBackground(pcGlassForSave() ? pcSaveButtons(primary) : states);')
     activity.write_text(s[:start]+(here/'save_glass.java.inc').read_text()+d+s[end:])
     print('PASS native Save As and shared dialog and floating window glass, independent workspace copy')
 

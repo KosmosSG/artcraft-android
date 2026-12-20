@@ -161,3 +161,35 @@ pub fn pc_wheel_controls(ui:&crate::Ui, first:ShapeIdx) {
         }
     });
 }
+
+/// Restyle wide controls within the current Layer Style surface only.
+pub fn pc_style_controls(painter:&crate::Painter, slot:ShapeIdx, dark:bool, popup:bool) {
+    fn decorate(shape:&mut Shape,dark:bool,popup:bool) {
+        match shape {
+            Shape::Vec(children) => { for child in children { decorate(child,dark,popup); } }
+            Shape::Rect(f) => {
+                let size=f.rect.size();
+                if !(14.0..=38.0).contains(&size.y) || size.x<2.0*size.y {return;}
+                let c=f.fill;
+                let neutral=c.r().abs_diff(c.g())<=10 && c.g().abs_diff(c.b())<=10;
+                let primary=!popup && c.b().saturating_sub(c.r())>90 && size.x<=115.0 && c.a()>160;
+                let outlined=c.a()==0 && f.stroke.width>0.0 && f.stroke.color.a()>100;
+                if !(primary || outlined || (neutral && c.a()>150 && c.g()>28 && c.g()<235)) {return;}
+                let highlight=if dark {c.g()>86} else {c.g()<195};
+                let tone=if dark {255} else {0};
+                let ink=|alpha| epaint::Color32::from_rgba_unmultiplied(tone,tone,tone,alpha);
+                f.fill=ink(if primary {55} else if outlined {15} else if highlight {44} else {23});
+                f.corner_radius=crate::CornerRadius::same(6);
+                f.stroke=crate::Stroke::new(1.0,ink(if primary {145} else if outlined || highlight {86} else {49}));
+            }
+            _ => {}
+        }
+    }
+    painter.ctx().graphics_mut(|g| {
+        let list=g.entry(painter.layer_id());
+        let end=list.next_idx().0;
+        for idx in slot.0+1..end {
+            list.mutate_shape(ShapeIdx(idx),|entry|decorate(&mut entry.shape,dark,popup));
+        }
+    });
+}

@@ -11,9 +11,9 @@
     private void pcSaveGlass(AlertDialog dialog, Window window) {
         window.setDimAmount(0.26f);
         GradientDrawable tint = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[] {0xb1384759, 0xa5131922, 0xb724303f});
+                pcClearMaterial() ? new int[]{0x99333333,0x99151515,0x99242424} : new int[] {0xb1383838, 0xb51a1a1a, 0xb72c2c2c});
         tint.setCornerRadius(pcDp(14));
-        tint.setStroke(pcDp(1), 0x88e6f6ff);
+        tint.setStroke(pcDp(1), 0x65ffffff);
         window.setBackgroundDrawable(tint);
         // Prefer compositor blur when supported. Otherwise sample only this
         // activity's own native surface, once, with no storage or permissions.
@@ -32,7 +32,7 @@
             int w = panel.getWidth(), h = panel.getHeight();
             if (w <= 0 || h <= 0 || x < 0 || y < 0) return;
             android.graphics.Bitmap sample = android.graphics.Bitmap.createBitmap(
-                    Math.max(2,w/Math.max(1,pcDp(10))), Math.max(2,h/Math.max(1,pcDp(10))),
+                    Math.max(2,w/Math.max(1,pcDp(6))), Math.max(2,h/Math.max(1,pcDp(6))),
                     android.graphics.Bitmap.Config.ARGB_8888);
             try {
                 android.view.PixelCopy.request(getWindow(), new android.graphics.Rect(x,y,x+w,y+h),
@@ -76,10 +76,10 @@
 
     private GradientDrawable pcFormatTint(boolean clear) {
         GradientDrawable tint = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                clear ? new int[]{0x98425b73,0xa30b1624,0x9122334b}
-                      : new int[]{0xc53a465a,0xd3131a26,0xc5293345});
+                clear ? new int[]{0xad303030,0xb9181818,0xad242424}
+                      : new int[]{0xcb343434,0xd31c1c1c,0xcb292929});
         tint.setCornerRadius(pcDp(12));
-        tint.setStroke(pcDp(1),0x87dff4ff);
+        tint.setStroke(pcDp(1),0x65ffffff);
         return tint;
     }
 
@@ -94,7 +94,7 @@
         getWindow().getDecorView().getLocationOnScreen(origin);
         int x=xy[0]-origin[0], y=xy[1]-origin[1];
         if (x<0 || y<0) return;
-        int step=Math.max(2,pcDp(clear ? 4 : 8));
+        int step=Math.max(2,pcDp(clear ? 6 : 9));
         android.graphics.Bitmap bmp=android.graphics.Bitmap.createBitmap(Math.max(2,w/step),
                 Math.max(2,h/step),android.graphics.Bitmap.Config.ARGB_8888);
         try {
@@ -124,7 +124,7 @@
                                 "(q.x>q.y?float2(sign(v.x),0.0):float2(0.0,sign(v.y)));"+
                                 "float t=clamp(-d/24.0,0.0,1.0);float k=(1.0/pow(1.0+4.0*t,2.0)-0.04)/0.96;"+
                                 "float2 off=-n*k*min(72.0,size.x*0.28);half4 c=scene.eval(p+off);"+
-                                "c.r=scene.eval(p+off*(1.0-0.1*k)).r;c.b=scene.eval(p+off*(1.0+0.1*k)).b;"+
+                                "c.r=scene.eval(p+off*(1.0-0.02*k)).r;c.b=scene.eval(p+off*(1.0+0.02*k)).b;"+
                                 "float spec=pow(abs(dot(n,float2(0.866,0.5))),4.5)*max(0.0,1.0-abs(d+1.0)/2.0);"+
                                 "return half4(c.rgb+half3(spec*0.68),1.0);}");
                             lens.setInputShader("scene",photo);
@@ -137,4 +137,37 @@
                         new android.graphics.drawable.Drawable[]{plate,pcFormatTint(clear)}));
                 },new android.os.Handler(android.os.Looper.getMainLooper()));
         } catch (IllegalArgumentException | IllegalStateException ignored) { /* retain tint */ }
+    }
+
+    private android.graphics.drawable.Drawable pcMenuHighlight(int fill, int edge) {
+        return new android.graphics.drawable.InsetDrawable(
+                pcRounded(fill,edge,7),pcDp(5),pcDp(2),pcDp(5),pcDp(2));
+    }
+
+    private void pcFormatRow(TextView item, boolean chosen, String label) {
+        android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
+        for (int state : new int[]{android.R.attr.state_pressed,android.R.attr.state_hovered,
+                android.R.attr.state_focused,android.R.attr.state_selected}) {
+            states.addState(new int[]{state}, pcMenuHighlight(
+                    state == android.R.attr.state_pressed ? 0x52ffffff : 0x32ffffff,0x66ffffff));
+        }
+        states.addState(new int[]{},pcMenuHighlight(chosen ? 0x24ffffff : 0,chosen ? 0x38ffffff : 0));
+        item.setBackgroundTintList(null);
+        item.setBackground(states);
+        if (item instanceof android.widget.CheckedTextView)
+            ((android.widget.CheckedTextView)item).setCheckMarkDrawable(null);
+        item.setText((chosen ? "✓  " : "　  ") + label);
+        item.setTextColor(Color.WHITE);
+        item.setPadding(pcDp(15),pcDp(10),pcDp(12),pcDp(10));
+    }
+
+    private android.graphics.drawable.StateListDrawable pcSaveButtons(boolean primary) {
+        android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
+        states.addState(new int[]{-android.R.attr.state_enabled},pcRounded(0x24000000,0x28ffffff,8));
+        states.addState(new int[]{android.R.attr.state_pressed},pcRounded(0x52ffffff,0xccffffff,8));
+        states.addState(new int[]{android.R.attr.state_focused},pcRounded(0x39ffffff,0xffffffff,8));
+        states.addState(new int[]{android.R.attr.state_hovered},pcRounded(0x32ffffff,0x99ffffff,8));
+        states.addState(new int[]{},pcRounded(primary ? 0x28ffffff : 0x38000000,
+                primary ? 0x99ffffff : 0x56ffffff,8));
+        return states;
     }

@@ -95,15 +95,15 @@ fn pc_glass_optics(v: VertexOutput, linear_target: bool, deriv: vec2<f32>) -> ve
         let optical_path = extent.x*(0.46+0.22*surface_n.z);
         let shift_uv = ray.xy*optical_path/(max(0.01,-ray.z)*dim);
         let bend = radial*(0.04 + 0.13*smoothstep(0.62,1.0,radial));
-        let at = center+select(-normal*bend*extent.x/dim,shift_uv,pen);
+        let at = center+select(-normal*bend*extent.x/dim,shift_uv*smoothstep(0.14,0.88,radial),pen);
         var tone = textureSampleLevel(r_tex_color,r_tex_sampler,at,0.0).rgb;
         if pen {
-            let fringe=shift_uv*0.085*radial*radial;
+            let fringe=shift_uv*0.035*radial*radial;
             tone.r=textureSampleLevel(r_tex_color,r_tex_sampler,at-fringe,0.0).r;
             tone.b=textureSampleLevel(r_tex_color,r_tex_sampler,at+fringe,0.0).b;
         }
         // Compact glass uses level zero to avoid a full-screen pass on pen motion.
-        let diffusion = select(0.68*smoothstep(0.28,0.88,radial),1.0,compass);
+        let diffusion = select(0.96*smoothstep(0.15,0.76,radial),1.0,compass);
         if diffusion > 0.001 { tone = mix(tone,pc_blurred(at,0),diffusion); }
         if linear_target { tone = gamma_from_linear_rgb(tone); }
         let bright = smoothstep(0.30,0.74,dot(tone,weights));
@@ -131,6 +131,11 @@ fn pc_glass_optics(v: VertexOutput, linear_target: bool, deriv: vec2<f32>) -> ve
         let rim = mix(select(contrast,ice,compass),white,gleam);
         tone = mix(tone,rim,hair*(0.54+0.39*max(gleam,glint)));
         if pen {
+            // A graduated frosted annulus leaves the exact brush hotspot visible.
+            let annulus = smoothstep(0.20,0.86,radial);
+            let inner = 1.0-smoothstep(0.0,max(1.0,scale),abs(edge_dist-2.4*edge_width));
+            tone = mix(tone,contrast,annulus*0.14);
+            tone = mix(tone,white,inner*(0.08+0.30*max(gleam,glint)));
             let reflected=reflect(incident,surface_n);
             let highlight=pow(max(0.0,dot(reflected,normalize(vec3<f32>(-0.52,-0.73,0.44)))),24.0);
             let fresnel=0.04+0.96*pow(1.0-surface_n.z,5.0);

@@ -414,32 +414,31 @@ if __name__ == '__main__':
     d = edit(d,'field.setColor(Color.rgb(48, 48, 48));','field.setColor(pcGlass ? 0x54000000 : Color.rgb(48, 48, 48));')
     d = edit(d,'filename.setBackground(pcRounded(Color.rgb(48, 48, 48), Color.rgb(82, 82, 82), 7));',
         'filename.setBackground(pcRounded(pcGlass ? 0x54000000 : Color.rgb(48, 48, 48), pcGlass ? 0x58ffffff : Color.rgb(82, 82, 82), 7));')
+    a='Spinner format = new Spinner(this, Spinner.MODE_DROPDOWN);'
+    d=edit(d,a,'''Spinner format = pcGlass ? new Spinner(this, Spinner.MODE_DIALOG) {
+            @Override public boolean performClick() {
+                if (!isEnabled()) return false;
+                pcShowFormats(this);
+                return true;
+            }
+        } : new Spinner(this, Spinner.MODE_DROPDOWN);''')
     a='format.setPopupBackgroundDrawable(pcRounded(Color.rgb(39, 39, 39), Color.rgb(79, 79, 79), 8));'
-    d=edit(d,a,'''final boolean pcClear = pcGlass && pcClearMaterial();
-        if (pcGlass) format.setPopupBackgroundDrawable(pcFormatTint(pcClear));
-        else '''+a)
-    a='if (dropdown) {\n                    item.setBackgroundColor(position == format.getSelectedItemPosition()'
-    d=edit(d,a,'''if (dropdown && pcGlass) {
-                    boolean chosen = position == format.getSelectedItemPosition();
-                    pcFormatRow(item, chosen, SAVE_FORMATS[position]);
-                } else '''+a)
-    a='@Override public View getDropDownView(int position, View convertView, android.view.ViewGroup parent) {'
-    d=edit(d,a,'''private android.view.ViewGroup pcList;
-            '''+a+'''
-                if (pcGlass && parent instanceof android.widget.ListView && pcList!=parent) {
-                    pcList=parent;
-                    android.widget.ListView list=(android.widget.ListView)parent;
-                    list.setSelector(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
-                    list.setDivider(null);
-                    list.setClipToOutline(true);
-                    parent.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
-                        @Override public void onViewAttachedToWindow(View v) {
-                            v.post(() -> pcFormatBackdrop(parent,pcClear));
-                        }
-                        @Override public void onViewDetachedFromWindow(View v) { v.setBackground(null); }
-                    });
-                    if (parent.isAttachedToWindow()) parent.post(() -> pcFormatBackdrop(parent,pcClear));
-                }''')
+    d=edit(d,a,'if (!pcGlass) '+a)
+    a='title.setTextSize(20);'
+    d=edit(d,a,'''if (pcGlass) {
+            title.setTextSize(16);
+            title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        } else '''+a)
+    a='TextView description = new TextView(this);'
+    d=edit(d,a,'''if (pcGlass) {
+            View divider=new View(this);
+            divider.setBackgroundColor(0x45ffffff);
+            LinearLayout.LayoutParams line=new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,pcDp(1));
+            line.setMargins(0,pcDp(6),0,pcDp(10));
+            content.addView(divider,line);
+        }
+        '''+a)
     d=edit(d,'field.setStroke(pcDp(1), Color.rgb(82, 82, 82));',
         'field.setStroke(pcDp(1), pcGlass ? 0x58ffffff : Color.rgb(82, 82, 82));')
     d=edit(d,'filename.setSelectAllOnFocus(true);',

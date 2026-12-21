@@ -217,7 +217,7 @@ def ac_finish(root,app):
                     s=s.replace('        body.addView(footer);',AC_PREVIEW+'\n        body.addView(footer);',1)
                 # Replace only the file-format spinner. Keep its adapter and selection callbacks.
                 start=s.index('"Save As"') if '"Save As"' in s else s.index('"Choose location"')
-                hit=re.search(r'\b(\w+)\.show\(\);',s[start:])
+                hit=next((m for m in re.finditer(r'\b(\w+)\.show\(\);',s[start:]) if re.search(r'\b(?:Alert)?Dialog\s+'+re.escape(m[1])+r'\b',s[:start+m.start()])),None)
                 if not hit:
                     print('Review save path',file);continue
                 end=start+hit.end()

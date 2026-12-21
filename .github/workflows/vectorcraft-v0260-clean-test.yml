@@ -1,4 +1,4 @@
-name: vector Clear controls and save UI R1 ARM64 test
+name: vector Clear controls and save UI R2 ARM64 test
 
 # Reconstruct the immutable Android.16 production source, then port it to pinned v0.26.0.
 # Separate app ID, mandatory compiled gates, disposable signing only.

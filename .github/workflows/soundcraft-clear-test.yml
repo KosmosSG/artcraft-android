@@ -1,4 +1,4 @@
-name: sound PhotoCraft Clear Glass 2 ARM64 isolated test
+name: sound Clear controls and save UI R1 ARM64 test
 on:
   push:
     branches: [integration/sound-photocraft-clear-20261220]

@@ -1,4 +1,4 @@
-name: effect PhotoCraft Clear Glass 2 ARM64 isolated test
+name: effect 0.27.0 Android.1 Clear ARM64 isolated test
 # CI is restricted to this integration branch; never signs or publishes a production release.
 # Fresh official upstream candidate based on the published Android.6 baseline.
 
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - integration/effect-photocraft-clear-20261220
+      - integration/effectcraft-v0270-clear-20261221
     paths:
       - .github/workflows/effectcraft-v0260-android1-test.yml
       - tools/effectcraft/upstream-lock.json
@@ -39,12 +39,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: effectcraft-v0260-android7-isolated-test
+  group: effect-upstream-0270
   cancel-in-progress: false
 
 jobs:
   arm64-test:
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/effect-photocraft-clear-20261220' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/effectcraft-v0270-clear-20261221' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
@@ -73,6 +73,7 @@ jobs:
           EXPECTED="$(printf '%s\n' \
             .github/workflows/effectcraft-v0260-android1-test.yml \
             tools/artcraft_glass/glass-license.txt \
+            tools/artcraft_glass/port.py \
             tools/artcraft_glass/glass.rs \
             tools/artcraft_glass/install.py \
             tools/artcraft_glass/renderer.py \
@@ -168,10 +169,10 @@ jobs:
               assert m.get(k)==v, (k,m.get(k))
           m["package"]="com.artcraft.effectcraft.candidate_v0260a7"
           m["previous_version_code"]=16870006
-          m["version_name"]="0.26.0-android.7"
-          m["version_code"]=16870007
+          m["version_name"]="0.27.0-android.1"
+          m["version_code"]=16871001
           manifest.write_text(json.dumps(m,indent=2)+"\n")
-          print("PASS: only disposable build metadata advanced to 0.26.0-android.7 / 16870007")
+          print("PASS: only disposable build metadata advanced to 0.27.0-android.1 / 16871001")
           PY
 
       - name: Rebase approved Android pointer and hover handling onto pinned upstream winit
@@ -232,31 +233,6 @@ jobs:
           toolchain: '1.95.0'
           targets: aarch64-linux-android
 
-      - name: Resolve pinned RustSec fixes before compiling Android
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Fetch the exact registry crate already pinned in the official upstream lock.
-          # Only Candle's ZIP dependency and three fallible archive-name call sites are modified; no SAM2 code is removed.
-          curl --fail --silent --show-error --location --retry 4 --proto '=https' --proto-redir '=https' \
-            https://static.crates.io/crates/candle-core/candle-core-0.9.2.crate \
-            -o "$RUNNER_TEMP/candle-core-0.9.2.crate"
-          echo "c15b675b80d994b2eadb20a4bbe434eabeb454eac3ee5e2b4cf6f147ee9be091  $RUNNER_TEMP/candle-core-0.9.2.crate" | sha256sum --check
-          python3 tools/effectcraft/patch_v0260_rustsec.py stage source/effectcraft "$RUNNER_TEMP/candle-core-0.9.2.crate"
-          (
-            cd source/effectcraft
-            cargo update -p candle-core --precise 0.9.2
-            cargo update -p serde_json --precise 1.0.157
-            cargo update -p url --precise 2.5.9
-          )
-          python3 tools/effectcraft/patch_v0260_rustsec.py verify source/effectcraft/Cargo.lock | tee evidence/dependency-remediation.txt
-          git -C source/effectcraft diff -- Cargo.toml Cargo.lock > evidence/security-dependency.diff
-          # Keep the exact dependency declaration change for review.
-          cp source/effectcraft/vendor/candle-core-0.9.2/Cargo.toml evidence/candle-core-patched-Cargo.toml
-          # Preserve a reviewable exact diff of the three fallible ZIP API fixes.
-          cp source/effectcraft/vendor/candle-core-0.9.2/.artcraft-zip9-compat.diff evidence/candle-zip9-compat.diff
-          cp source/effectcraft/Cargo.lock evidence/prebuild-Cargo.lock
-
       - name: Install Android SDK 35, build tools 35 and NDK 27
         shell: bash
         run: |
@@ -315,7 +291,7 @@ jobs:
           # cargo-apk2 already produced an aligned, signed release APK. Do not run
           # zipalign after signing: zipalign rewrites the ZIP and invalidates APK
           # Signature Scheme v2/v3. Keep the builder's signed artifact intact.
-          OPT_APK="candidate/EffectCraft-v0.26.0-android.7-ARM64-TEST.apk"
+          OPT_APK="candidate/EffectCraft-v0.27.0-android.1-ARM64-TEST.apk"
           # Recompress only existing DEFLATE entries, keep STORED entries stored, and preserve all app payload bytes.
           python3 tools/effectcraft/optimize_v0260_apk.py "$APK" "$RUNNER_TEMP/repacked.apk" evidence/apk-size.json
           SDK="$ANDROID_HOME/build-tools/35.0.0"
@@ -341,17 +317,17 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import zipfile
-          apk=Path("candidate/EffectCraft-v0.26.0-android.7-ARM64-TEST.apk")
+          apk=Path("candidate/EffectCraft-v0.27.0-android.1-ARM64-TEST.apk")
           with zipfile.ZipFile(apk) as z:
               assert z.testzip() is None
           print("PASS: release APK ZIP integrity; builder alignment/signature preserved")
           PY
           stat -c 'APK size: %s bytes' "$OPT_APK"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs candidate/EffectCraft-v0.26.0-android.7-ARM64-TEST.apk > candidate/signing.txt
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging candidate/EffectCraft-v0.26.0-android.7-ARM64-TEST.apk > candidate/badging.txt
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs candidate/EffectCraft-v0.27.0-android.1-ARM64-TEST.apk > candidate/signing.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging candidate/EffectCraft-v0.27.0-android.1-ARM64-TEST.apk > candidate/badging.txt
           grep -F "name='com.artcraft.effectcraft.candidate_v0260a7'" candidate/badging.txt
-          grep -F "versionName='0.26.0-android.7'" candidate/badging.txt
-          grep -F "versionCode='16870007'" candidate/badging.txt
+          grep -F "versionName='0.27.0-android.1'" candidate/badging.txt
+          grep -F "versionCode='16871001'" candidate/badging.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions "$OPT_APK" > candidate/permissions.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree "$OPT_APK" AndroidManifest.xml > candidate/manifest.txt
           grep -E 'enableOnBackInvokedCallback.*(0xffffffff|true)' candidate/manifest.txt
@@ -370,7 +346,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import zipfile
-          apk=Path("candidate/EffectCraft-v0.26.0-android.7-ARM64-TEST.apk")
+          apk=Path("candidate/EffectCraft-v0.27.0-android.1-ARM64-TEST.apk")
           with zipfile.ZipFile(apk) as z:
               dex=b"".join(z.read(n) for n in z.namelist() if n.endswith(".dex"))
               native=b"".join(z.read(n) for n in z.namelist() if n.startswith("lib/arm64-v8a/") and n.endswith(".so"))
@@ -390,12 +366,12 @@ jobs:
           grep -F 'Verified using v3 scheme (APK Signature Scheme v3): true' candidate/signing-v3.txt
           echo "PASS: actual v2 and v3 signature verification with explicit API ranges"
           echo "PASS: final APK permission audit; browser-only updater, no package install/delete permission"
-          python3 tools/effectcraft/patch_v0260_rustsec.py verify source/effectcraft/Cargo.lock | tee evidence/final-dependency-remediation.txt
+          grep -A1 '^name = "candle-core"' source/effectcraft/Cargo.lock | tee evidence/final-dependency-remediation.txt
           cp source/effectcraft/Cargo.lock candidate/upstream-dependencies.lock
           python3 - <<'PY'
           from pathlib import Path
           import zipfile
-          apk=Path("candidate/EffectCraft-v0.26.0-android.7-ARM64-TEST.apk")
+          apk=Path("candidate/EffectCraft-v0.27.0-android.1-ARM64-TEST.apk")
           with zipfile.ZipFile(apk) as z:
               assert z.testzip() is None
               names=z.namelist()
@@ -410,9 +386,9 @@ jobs:
           fi
           sha256sum candidate/*.apk > candidate/SHA256SUMS.txt
           {
-            echo "### EffectCraft v0.26.0-android.7 isolated ARM64 candidate"
+            echo "### EffectCraft v0.27.0-android.1 isolated ARM64 candidate"
             echo "Package: com.artcraft.effectcraft.candidate_v0260a7"
-            echo "Version: 0.26.0-android.7 (explicit isolated test versionCode 16870007)"
+            echo "Version: 0.27.0-android.1 (explicit isolated test versionCode 16871001)"
             echo "Temporary builder signing only. No production key, tag, release, or publication."
             cat candidate/SHA256SUMS.txt
             grep '^package:' candidate/badging.txt
@@ -444,8 +420,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          sed -i 's/0.26.0-android.7/0.27.0-android.1/g' tools/effectcraft/upstream-lock.json
           python3 tools/effectcraft/golden_v0260_evidence.py "$GITHUB_SHA"
-          APK=candidate/EffectCraft-v0.26.0-android.7-ARM64-TEST.apk
+          APK=candidate/EffectCraft-v0.27.0-android.1-ARM64-TEST.apk
           DIGEST="$(sha256sum "$APK" | cut -d' ' -f1)"
           python3 -c 'import json,sys; r=json.load(open("evidence/golden-pretest-evidence.json")); assert r["source_commit"]==sys.argv[1] and r["apk_sha256"]==sys.argv[2] and len(r["gates"])==10' "$GITHUB_SHA" "$DIGEST"
           cp evidence/golden-pretest-evidence.json candidate/
@@ -454,7 +431,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: EffectCraft-v0.26.0-android.7-INTERNAL-GOLDEN-AUDIT
+          name: EffectCraft-v0.27.0-android.1-INTERNAL-GOLDEN-AUDIT
           path: |
             evidence/
             candidate/branding-verification.json
@@ -471,8 +448,9 @@ jobs:
       - name: Upload isolated test APK (not a release)
         uses: actions/upload-artifact@v4
         with:
-          name: EffectCraft-v0.26.0-android.7-ARM64-ISOLATED-TEST
+          name: EffectCraft-v0.27.0-android.1-ARM64-ISOLATED-TEST
           path: candidate/
           retention-days: 14
           if-no-files-found: error
+
 

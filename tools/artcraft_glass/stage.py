@@ -4,7 +4,7 @@ from pathlib import Path
 import renderer
 from renderer import once
 HERE=Path(__file__).resolve().parent
-PINS=["b9770908e0f304896f9658d239a7b29cf8af1564","6d518fc799681571963842f95b55a6b68431b15a","c4550042e06a4bb43b2c453464b21e247e295dff","f5025284445ea19c35f746d96fc0b75468b3f560","6efc317490d9aaac118cd7a2bc9471b0a2eca96d"]
+PINS=["dab3e05b3ee4636814834c5d846e12ebcf133dc6","b9770908e0f304896f9658d239a7b29cf8af1564","6d518fc799681571963842f95b55a6b68431b15a","c4550042e06a4bb43b2c453464b21e247e295dff","f5025284445ea19c35f746d96fc0b75468b3f560","6efc317490d9aaac118cd7a2bc9471b0a2eca96d"]
 
 def windows(egui):
     src=egui/'crates/egui/src'
@@ -17,12 +17,11 @@ def windows(egui):
         let wheel=crate::glass::wheel_layer(area.id) ||
             title.text().as_deref().unwrap_or("").contains("Stylus Wheel");
         let lens=if wheel {crate::glass::wheel(ctx)} else {crate::glass::panel_active(ctx)};
-        let style=if lens {ctx.style_of(crate::Theme::Light)} else {ctx.global_style()};''')
+        let style=ctx.global_style();''')
     a='        let window_title_frame = title_frame.unwrap_or(window_frame);'
     s=once(s,a,'''        let window_frame=crate::glass::frame(ctx,window_frame,wheel,18);
         let window_title_frame=if lens {window_frame} else {title_frame.unwrap_or(window_frame)};''')
-    a='        let mut area_content_ui = area.content_ui(ctx);'
-    w.write_text(once(s,a,a+'\n        if lens {crate::glass::light_visuals(&mut area_content_ui);}'))
+    w.write_text(s)
 
 def wheel(s,app):
     win=re.search(r'Window::new\("(?:Stylus Wheel[^"]*|Customize Stylus Wheel)"\)',s)
@@ -30,8 +29,8 @@ def wheel(s,app):
     match=re.search(r'\.show\(&?ctx,\s*\|ui\|\s*\{',s[win.end():])
     i=win.end()+match.end()
     s=s[:i]+'\n                egui::glass::settings(ui);'+s[i:]
-    white='Color32::from_white_alpha(74)'
-    ink='Color32::from_rgb(34,39,48)'
+    white='Color32::from_black_alpha(24)'
+    ink='Color32::from_rgb(242,242,242)'
     def wrap(s,start,end,call):
         i=s.index(start);j=s.index(end,i)
         return s[:i]+'let glass=egui::glass::lens('+call+');\n        if !glass {\n        '+s[i:j]+'}\n        '+s[j:]
@@ -62,7 +61,7 @@ def wheel(s,app):
             s=once(s,'Color32::from_rgb(225, 231, 240));','if glass && !highlighted {'+ink+'} else {Color32::from_rgb(225, 231, 240)});')
         else:
             s=wrap(s,'// A short, feathered shadow','let dark_a =','&p,center,radius')
-            s=once(s,'let fill = if selection == Some(i) { pink }','let fill = if selection == Some(i) { pink } else if glass { Color32::from_white_alpha(self.alpha()/3) }')
+            s=once(s,'let fill = if selection == Some(i) { pink }','let fill = if selection == Some(i) { pink } else if glass { Color32::from_black_alpha(self.alpha()/8) }')
             s=once(s,'Self::wheel_icon(&p, icon, ITEMS[self.slots[i]].1);','let ink=if glass && selection!=Some(i){'+ink+'} else {Color32::WHITE}; Self::wheel_icon(&p,icon,ITEMS[self.slots[i]].1,ink);')
             s=once(s,'(radius * 0.088).max(10.0)), Color32::WHITE);','(radius * 0.088).max(10.0)), ink);')
         i=s.index('fn paint_icon(' if word else 'fn wheel_icon(')
@@ -89,6 +88,7 @@ def wheel(s,app):
     return s
 
 def stage(root,app):
+    subprocess.run([sys.executable,str(HERE/'port.py'),str(root)],check=True)
     m=root/'Cargo.toml'
     s=m.read_text()
     pins=set(re.findall(r'storytold/egui.git"[^\n]*rev = "([a-f0-9]{40})"',s))
@@ -159,6 +159,14 @@ def stage(root,app):
         assert {'egui','egui-wgpu','eframe'}<=names,names
         tomllib.loads(s)
         m.write_text(s)
+    for dep,version in [('serde_json','1.0.157'),('url','2.5.9')]:
+        locked=tomllib.loads((root/'Cargo.lock').read_text())['package']
+        if any(p['name']==dep and tuple(map(int,p['version'].split('.'))) < tuple(map(int,version.split('.'))) for p in locked):
+            subprocess.run(['cargo','update','-p',dep,'--precise',version],check=True)
+    subprocess.run(['cargo','metadata','--format-version','1','--filter-platform','aarch64-linux-android'],stdout=subprocess.DEVNULL,check=True)
+    if app=='designcraft':
+        import os
+        Path(os.environ['RUNNER_TEMP'],'dc-cargo-lock.sha256').write_bytes(subprocess.check_output(['sha256sum','../../Cargo.lock']))
     found=[]
     menus=[]
     paths=[root]
@@ -176,3 +184,4 @@ def stage(root,app):
     print('Glass wheel and Appearance menu hooks:',found,menus,flush=True)
     assert found,'No wheel found'
 if __name__=='__main__':stage(Path(sys.argv[1]).resolve(),sys.argv[2])
+

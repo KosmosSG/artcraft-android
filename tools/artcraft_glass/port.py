@@ -79,7 +79,7 @@ assert tomllib.loads(cargo.read_text())['workspace']['package']['version']==tag
 launch=Path.cwd()/'Cargo.toml'
 assert launch.is_relative_to(root) and launch!=cargo
 s=launch.read_text()
-assert old in s, s[:800]
+assert old in s or tag+'-android.1' in s,s[:800]
 s=s.replace(old,tag+'-android.1')
 if not design:s=s.replace('16870007','16871001')
 launch.write_text(s)

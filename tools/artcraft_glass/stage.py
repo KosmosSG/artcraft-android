@@ -159,6 +159,34 @@ def stage(root,app):
         assert {'egui','egui-wgpu','eframe'}<=names,names
         tomllib.loads(s)
         m.write_text(s)
+    # Custom framework menus paint behind transparent egui frames.
+    pin='4b2db88329881496f2c1311ec43f22f86d582008' if app=='designcraft' else 'a754ce614e68eaa6f767c8ede383085666f89264'
+    shared=root.parent/'glass-craft-libs'
+    url='https://github.com/storytold/craft-libs'
+    subprocess.run(['git','init','-q',str(shared)],check=True)
+    subprocess.run(['git','fetch','--depth=1',url,pin],cwd=shared,check=True)
+    subprocess.run(['git','checkout','-q','--detach',pin],cwd=shared,check=True)
+    needed={pkg['name'] for pkg in tomllib.loads((root/'Cargo.lock').read_text())['package'] if pkg.get('source','').startswith('git+'+url+'?rev='+pin)}
+    patches={}
+    for cargo in shared.rglob('Cargo.toml'):
+        try:name=tomllib.loads(cargo.read_text()).get('package',{}).get('name')
+        except (ValueError,UnicodeError):continue
+        if name in needed and 'tests' not in cargo.parts and 'fixtures' not in cargo.parts:
+            assert name not in patches,name
+            patches[name]=cargo.parent
+    assert 'craft-ui-contract' in patches
+    with m.open('a') as out:
+        print('\n[patch."'+url+'"]',file=out)
+        for name,target in sorted(patches.items()):print(f'{name} = {{ path = "{target}" }}',file=out)
+    p=shared/'crates/ui-contract/src/primitives/surface.rs'
+    hook='        let mut shapes = Surface::shapes(&surface_style(tokens, kind), None, rect, Corners::All, direction, self.painter.pixels_per_point());'
+    p.write_text(once(p.read_text(),hook,'''        if matches!(kind,SurfaceKind::Popup | SurfaceKind::Dialog)
+            && egui::glass::panel_active(self.painter.ctx()) {
+            let dark=surface_style(tokens,kind).fill.g()<128;
+            self.painter.set(self.slot,egui::glass::surface(rect,false,dark));
+            return;
+        }
+'''+hook))
     for dep,version in [('serde_json','1.0.157'),('url','2.5.9')]:
         locked=tomllib.loads((root/'Cargo.lock').read_text())['package']
         if any(p['name']==dep and tuple(map(int,p['version'].split('.'))) < tuple(map(int,version.split('.'))) for p in locked):

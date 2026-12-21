@@ -1,4 +1,4 @@
-name: effect 0.27.0 Android.1 Clear B2 ARM64 isolated test
+name: effect 0.27.0 Android.1 Clear B3 ARM64 isolated test
 # CI is restricted to this integration branch; never signs or publishes a production release.
 # Fresh official upstream candidate based on the published Android.6 baseline.
 
@@ -178,7 +178,7 @@ jobs:
       - name: Rebase approved Android pointer and hover handling onto pinned upstream winit
         shell: bash
         env:
-          WINIT_SHA: a517b3846ee8457d84ee4975110bfda6797c44dc
+          WINIT_SHA: 60d49bec0ab21a0f085dd0f89587771d42fdeda4
         run: |
           set -euo pipefail
           mv vendor/winit "$RUNNER_TEMP/effectcraft-original-winit"

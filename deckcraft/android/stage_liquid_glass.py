@@ -138,6 +138,8 @@ def stage(builder,egui_source):
     s=once(s,'crate::icons::paint_monochrome(&painter,icon_box,icon);','crate::icons::paint_monochrome_ink(&painter,icon_box,icon,ink);')
     s=once(s,'paint_hand_icon(&painter,icon_box,Color32::WHITE);','paint_hand_icon(&painter,icon_box,ink);')
     s=once(s,'FontId::proportional(11.0*scale),label_ink);','FontId::proportional(11.0*scale),if glass {ink} else {label_ink});')
+    import re as rim_re
+    s=rim_re.sub(r'(?m)^([ \t]*)painter\.circle_stroke\(\s*c\s*,[^;]+?\);',r'\1// Keep the neutral glass rim.',s)
     p.write_text(s)
     p=ui/'icons.rs';s=p.read_text()
     s=once(s,'pub fn paint_monochrome(painter: &egui::Painter, rect: egui::Rect, icon: Icon) {','''pub fn paint_monochrome(painter: &egui::Painter, rect: egui::Rect, icon: Icon) {

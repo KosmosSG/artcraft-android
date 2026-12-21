@@ -1,4 +1,4 @@
-name: design 0.23.0 Android.1 Clear B5 ARM64 isolated test
+name: design 0.23.0 Android.1 Clear B6 ARM64 isolated test
 # Engineering-only preflight; isolated package, no production signer or release.
 on:
   push:
@@ -102,7 +102,7 @@ jobs:
           "$RUNNER_TEMP/dc-save-filename-tests"
           rustc --edition 2021 --test tools/designcraft/dc_editor_escape_policy.rs -o "$RUNNER_TEMP/dc-editor-escape-tests"
           "$RUNNER_TEMP/dc-editor-escape-tests"
-          grep -Fq 'ImportRequest { purpose: "android-font".into(), ..Default::default() }' "$RUNNER_TEMP/designcraft-builder/tools/designcraft/v016_android.rs"
+          grep -Fq 'ImportRequest { purpose: "android-font".into(), target: None, wanted: Vec::new() }' "$RUNNER_TEMP/designcraft-builder/tools/designcraft/v016_android.rs"
           python3 tools/designcraft/test_v0220_android4_feedback.py "$RUNNER_TEMP/designcraft-builder/tools/designcraft/dc_stylus_wheel.rs"
           python3 - "$RUNNER_TEMP/designcraft-builder/lib/build-common.sh" <<'PY'
           from pathlib import Path

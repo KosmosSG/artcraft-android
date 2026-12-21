@@ -1,4 +1,4 @@
-name: design 0.23.0 Android.1 Clear B4 ARM64 isolated test
+name: design 0.23.0 Android.1 Clear B5 ARM64 isolated test
 # Engineering-only preflight; isolated package, no production signer or release.
 on:
   push:
@@ -22,8 +22,8 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: '0'
       CARGO_PROFILE_DEV_STRIP: 'debuginfo'
       CARGO_PROFILE_DEV_OPT_LEVEL: 'z'
-      CARGO_PROFILE_DEV_LTO: 'true'
-      CARGO_PROFILE_DEV_CODEGEN_UNITS: '1'
+      CARGO_PROFILE_DEV_LTO: 'false'
+      CARGO_PROFILE_DEV_CODEGEN_UNITS: '8'
       CARGO_BUILD_JOBS: '2'
     steps:
       - uses: actions/checkout@v4
@@ -102,7 +102,7 @@ jobs:
           "$RUNNER_TEMP/dc-save-filename-tests"
           rustc --edition 2021 --test tools/designcraft/dc_editor_escape_policy.rs -o "$RUNNER_TEMP/dc-editor-escape-tests"
           "$RUNNER_TEMP/dc-editor-escape-tests"
-          grep -Fq 'ImportRequest { purpose: "android-font".into(), target: None, wanted: Vec::new() }' "$RUNNER_TEMP/designcraft-builder/tools/designcraft/v016_android.rs"
+          grep -Fq 'ImportRequest { purpose: "android-font".into(), ..Default::default() }' "$RUNNER_TEMP/designcraft-builder/tools/designcraft/v016_android.rs"
           python3 tools/designcraft/test_v0220_android4_feedback.py "$RUNNER_TEMP/designcraft-builder/tools/designcraft/dc_stylus_wheel.rs"
           python3 - "$RUNNER_TEMP/designcraft-builder/lib/build-common.sh" <<'PY'
           from pathlib import Path
@@ -110,8 +110,8 @@ jobs:
           p=Path(sys.argv[1]); s=p.read_text()
           old='    export CARGO_PROFILE_DEV_OPT_LEVEL=s\n'
           new=('    export CARGO_PROFILE_DEV_OPT_LEVEL=z\n'
-               '    export CARGO_PROFILE_DEV_LTO=true\n'
-               '    export CARGO_PROFILE_DEV_CODEGEN_UNITS=1\n')
+               '    export CARGO_PROFILE_DEV_LTO=false\n'
+               '    export CARGO_PROFILE_DEV_CODEGEN_UNITS=8\n')
           assert s.count(old)==1
           p.write_text(s.replace(old,new,1))
           PY
@@ -231,6 +231,7 @@ jobs:
           bash build-debug.sh -designcraft -designcraft-v017 \
             -packagename=com.artcraft.designcraft.test \
             -appname='DesignCraft'
+          set -x
           (cd source/designcraft/apps/designcraft-android && sha256sum -c "$RUNNER_TEMP/dc-cargo-lock.sha256")
           grep -Fq 'moveTaskToBack(true)' source/designcraft/apps/designcraft-android/java/com/artcraft/designcraft/test/DesignCraftActivity.java
           grep -Fq 'registerOnBackInvokedCallback' source/designcraft/apps/designcraft-android/java/com/artcraft/designcraft/test/DesignCraftActivity.java
@@ -244,12 +245,12 @@ jobs:
           ! grep -Fq 'setSystemGestureExclusionRects' source/designcraft/apps/designcraft-android/java/com/artcraft/designcraft/test/DesignCraftActivity.java
           ! grep -Fq '0x0000_0100 | 0x0000_0002 | 0x0000_0004' source/designcraft/apps/designcraft-android/src/lib.rs
           grep -Fq 'dc_save_format_desktop' source/designcraft/crates/ui-egui/src/dialogs.rs
-          grep -Fq 'dcFormatExpanded' source/designcraft/crates/ui-egui/src/dialogs.rs
-          grep -Fq 'dcFormatCursor' source/designcraft/crates/ui-egui/src/dialogs.rs
-          grep -Fq 'dc-cad-save-as-style' source/designcraft/crates/ui-egui/src/dialogs.rs
+          grep -Fq 'egui::ComboBox::from_id_salt("dc_save_format_desktop")' source/designcraft/crates/ui-egui/src/dialogs.rs
+          grep -Fq 'ui.selectable_value(&mut fmt' source/designcraft/crates/ui-egui/src/dialogs.rs
+          grep -Fq 'File to save: {name}' source/designcraft/crates/ui-egui/src/dialogs.rs
           grep -Fq 'dc_save_filename::full_name' source/designcraft/crates/ui-egui/src/dialogs.rs
-          grep -Fq 'dc-toolbar-arrow' source/designcraft/crates/ui-egui/src/icons.rs
-          grep -Fq 'dc-toolbar-hand' source/designcraft/crates/ui-egui/src/icons.rs
+          grep -Fq 'IconSpec::svg(id(name))' source/designcraft/crates/ui-egui/src/icons.rs
+          grep -Fq 'paint_android(p:&Painter' source/designcraft/crates/ui-egui/src/icons.rs
           grep -Fq 'dc-cursor-arrow' source/designcraft/crates/ui-egui/src/cursors.rs
           grep -Fq 'dc_save_filename' source/designcraft/crates/ui-egui/src/dialogs.rs
           grep -Fq 'androidFilename' source/designcraft/crates/ui-egui/src/menus/run.rs
@@ -266,11 +267,11 @@ jobs:
           PYTHONPATH="$GITHUB_WORKSPACE/glass-source/tools/artcraft_glass" python3 - <<'PY' > "$RUNNER_TEMP/expected-wheel.rs"
           from pathlib import Path
           import stage
-          print(stage.wheel(Path('tools/designcraft/dc_stylus_wheel.rs').read_text(),'designcraft'),end='')
+          print(stage.wheel(Path('tools/designcraft/dc_stylus_wheel.rs').read_text().replace('designcraft_ui_egui::icons::paint(', 'designcraft_ui_egui::icons::paint_android('),'designcraft'),end='')
           PY
           cmp "$RUNNER_TEMP/expected-wheel.rs" source/designcraft/apps/designcraft-android/src/v016_android/dc_stylus_wheel.rs
           grep -Fq 'dc-wheel-hover-block' source/designcraft/crates/ui-egui/src/canvas/input.rs
-          grep -Fq 'ImportRequest { purpose: "android-font".into(), target: None, wanted: Vec::new() }' source/designcraft/apps/designcraft-android/src/v016_android.rs
+          grep -Fq 'ImportRequest { purpose: "android-font".into(), ..Default::default() }' source/designcraft/apps/designcraft-android/src/v016_android.rs
           grep -Fq 'dc_stylus_wheel::ui' source/designcraft/apps/designcraft-android/src/v016_android.rs
           grep -Fq 'dcTakeWheelAction' source/designcraft/apps/designcraft-android/java/com/artcraft/designcraft/test/DesignCraftActivity.java
           grep -Fq 'dcStylusDeviceIds' source/designcraft/apps/designcraft-android/java/com/artcraft/designcraft/test/DesignCraftActivity.java
@@ -313,7 +314,7 @@ jobs:
           cd "$BUILDER/source/designcraft/apps/designcraft-android"
           cargo apk2 build
           sha256sum -c "$RUNNER_TEMP/dc-cargo-lock.sha256"
-          REPACKED="$CARGO_TARGET_DIR/debug/apk/designcraft-0.23.0-android.1.apk"
+          REPACKED="$CARGO_TARGET_DIR/debug/apk/$(python3 -c 'import tomllib;print(tomllib.load(open("Cargo.toml","rb"))["package"]["metadata"]["android"]["apk_name"])').apk"
           test -s "$REPACKED"
           cp "$REPACKED" "$BUILDER/output/designcraft-0.23.0-android.1-debug.apk"
           echo 'Separate .test package, disposable signing only.'
@@ -354,7 +355,7 @@ jobs:
           old=80877478
           new=apk.stat().st_size
           print(f'Published Android.3 APK: {old:,} bytes')
-          print(f'Android.6 Build 15 isolated APK: {new:,} bytes')
+          print(f'v0.23.0 Android.1 isolated APK: {new:,} bytes')
           print(f'Size reduction: {old-new:,} bytes ({(old-new)/old*100:.1f}%)')
           # APK size is best effort; report actual bytes without blocking.
           PY

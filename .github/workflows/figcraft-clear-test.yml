@@ -1,4 +1,4 @@
-name: fig PhotoCraft Clear Glass 2 ARM64 isolated test
+name: fig Clear controls and save UI R1 ARM64 test
 on:
   push:
     branches: [integration/fig-photocraft-clear-20261220]

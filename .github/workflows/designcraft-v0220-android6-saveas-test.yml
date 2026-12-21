@@ -1,4 +1,4 @@
-name: design 0.23.0 Android.1 Clear B3 ARM64 isolated test
+name: design 0.23.0 Android.1 Clear B4 ARM64 isolated test
 # Engineering-only preflight; isolated package, no production signer or release.
 on:
   push:

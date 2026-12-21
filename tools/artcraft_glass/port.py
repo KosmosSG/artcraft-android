@@ -171,5 +171,18 @@ s=launch.read_text()
 assert old in s or tag+'-android.1' in s,s[:800]
 s=s.replace(old,tag+'-android.1')
 if not design:s=s.replace('16870007','16871001')
+if not design:
+ s=s.replace('cpal = "0.16"','cpal = { workspace = true }')
+ audio=root/"apps/effectcraft/src/audio_out.rs"
+ (launch.parent/"src/audio_out.rs").write_bytes(audio.read_bytes())
 launch.write_text(s)
 print('Android launcher',launch,s[:300])
+if design:
+ icons=root/'crates/ui-egui/src/icons.rs'
+ with icons.open('a') as out:
+    out.write('\npub fn paint_android(p:&Painter,r:Rect,name:&str,c:Color32){paint(p,&Env::of_root(p.ctx()).tokens,r,name,c);}\n')
+ src=launch.parent/'src'
+ wheel=src/'v016_android/dc_stylus_wheel.rs'
+ wheel.write_text(wheel.read_text().replace('designcraft_ui_egui::icons::paint(', 'designcraft_ui_egui::icons::paint_android('))
+ host=src/'v016_android.rs'
+ host.write_text(host.read_text().replace('purpose: "android-font".into(), target: None, wanted: Vec::new()','purpose: "android-font".into(), ..Default::default()'))

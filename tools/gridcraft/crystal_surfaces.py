@@ -133,10 +133,10 @@ pub fn gc_glass_frame(frame: egui::Frame, radius:u8) -> egui::Frame {
         '''if lens {
             painter.circle_stroke(c,R*scale,Stroke::new(1.1*scale,Color32::from_white_alpha(207)));
             painter.circle_stroke(c,(R-1.6)*scale,Stroke::new(0.65*scale,Color32::from_black_alpha(54)));
-        } else {painter.circle_stroke(c,R*scale,Stroke::new(0.8*scale,LIME));}''')
+        } else {}''')
     s=once(s,'painter.circle_filled(c,(INNER+2.0)*scale,DARK);',
         'painter.circle_filled(c,(INNER+2.0)*scale,if lens {Color32::from_rgba_unmultiplied(240,253,245,210)} else {DARK});')
-    s=once(s,'Stroke::new(1.3,LIME)','Stroke::new(1.3,if lens {Color32::from_white_alpha(226)} else {LIME})')
+    s=once(s,'Stroke::new(1.3,LIME)','Stroke::new(0.6,Color32::from_white_alpha(50))')
     s=once(s,'FontId::proportional(10.0*scale),Color32::WHITE);','FontId::proportional(10.0*scale),if lens {DARK} else {Color32::WHITE});')
     # The customization window lives in the Android launcher, outside GridCraft dialogs.
     s=once(s,'let response = egui::Window::new("Stylus Wheel — Default")','''// GC_WHEEL_SETTINGS_V7
@@ -154,18 +154,24 @@ pub fn gc_glass_frame(frame: egui::Frame, radius:u8) -> egui::Frame {
         } else {window};
         let response = window''')
     s=once(s,'ui.label("Style: Default  •  8 segments");','''if glass {
-                    let visuals=&mut ui.style_mut().visuals;
-                    visuals.extreme_bg_color=Color32::from_white_alpha(160);
-                    visuals.widgets.inactive.bg_fill=Color32::from_white_alpha(158);
-                    visuals.widgets.inactive.weak_bg_fill=Color32::from_white_alpha(114);
-                    visuals.widgets.inactive.bg_stroke=Stroke::new(0.9,Color32::from_black_alpha(65));
-                    visuals.widgets.hovered.bg_stroke=Stroke::new(1.0,DARK);
-                    visuals.widgets.active.bg_stroke=Stroke::new(1.2,DARK);
-                    for state in [&mut visuals.widgets.inactive,&mut visuals.widgets.hovered,
-                                  &mut visuals.widgets.active,&mut visuals.widgets.open] {
-                        state.corner_radius=egui::CornerRadius::same(7);
+                    let v=ui.visuals_mut();
+        let dark=v.dark_mode;
+        let ink=if dark {Color32::WHITE} else {Color32::BLACK};
+        v.override_text_color=Some(ink);
+        let tint=|alpha| if dark {Color32::from_white_alpha(alpha)}else{Color32::from_black_alpha(alpha)};
+        v.extreme_bg_color=tint(22);
+        v.faint_bg_color=tint(14);
+        v.selection.bg_fill=tint(55);
+        v.selection.stroke=Stroke::new(1.0,ink);
+        let w=&mut v.widgets;
+        for (state,a) in [(&mut w.inactive,22),(&mut w.hovered,42),(&mut w.active,65),(&mut w.open,50)] {
+            state.bg_fill=tint(a);
+            state.weak_bg_fill=tint(a);
+            state.bg_stroke=Stroke::new(0.8,tint(a+36));
+            state.fg_stroke.color=ink;
+            state.corner_radius=7u8.into();
+        }
                     }
-                }
                 ui.label("Style: Default  •  8 segments");''')
     p.write_text(s)
     p=eg/'window.rs'

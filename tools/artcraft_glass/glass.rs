@@ -30,13 +30,17 @@ pub fn effective_wheel(ctx:&Context,style:u8)->u8 {
 }
 pub fn panel_menu(ui:&mut egui::Ui) {
     ensure(ui.ctx());
-    ui.separator();
-    ui.label("Panel style");
     let mut mode=panel_mode(ui.ctx());
     let before=mode;
-    for (value,label) in [(0,"Standard"),(1,"Liquid Glass – Regular"),(2,"Liquid Glass – Clear")] {
-        ui.selectable_value(&mut mode,value,label);
+    let mut on=mode!=0;
+    if ui.checkbox(&mut on,"Liquid Glass menus").changed(){mode=if on {2} else {0};}
+    if on {
+        ui.menu_button("Glass material",|ui|{
+            ui.radio_value(&mut mode,1,"Regular");
+            ui.radio_value(&mut mode,2,"Clear");
+        });
     }
+    ui.separator();
     if mode!=before {
         ui.ctx().data_mut(|d|d.insert_temp(Id::new(PANEL),mode));
         if let Some(p)=path() {
@@ -104,6 +108,25 @@ pub fn wheel(ctx:&Context)->bool {
     mode!=0
 }
 pub fn settings(ui:&mut egui::Ui) {
+    if wheel(ui.ctx()) {
+        let v=ui.visuals_mut();
+        let dark=v.dark_mode;
+        let ink=if dark {Color32::WHITE} else {Color32::BLACK};
+        v.override_text_color=Some(ink);
+        let tint=|alpha| if dark {Color32::from_white_alpha(alpha)}else{Color32::from_black_alpha(alpha)};
+        v.extreme_bg_color=tint(22);
+        v.faint_bg_color=tint(14);
+        v.selection.bg_fill=tint(55);
+        v.selection.stroke=Stroke::new(1.0,ink);
+        let w=&mut v.widgets;
+        for (state,a) in [(&mut w.inactive,22),(&mut w.hovered,42),(&mut w.active,65),(&mut w.open,50)] {
+            state.bg_fill=tint(a);
+            state.weak_bg_fill=tint(a);
+            state.bg_stroke=Stroke::new(0.8,tint(a+36));
+            state.fg_stroke.color=ink;
+            state.corner_radius=7u8.into();
+        }
+    }
     let mut choice=wheel_choice(ui.ctx());
     let before=choice;
     let items=["Follow panel style","Standard","Liquid Glass – Regular","Liquid Glass – Clear"];

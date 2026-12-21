@@ -1,4 +1,4 @@
-name: word PhotoCraft Clear Glass 3 + native Save As ARM64 isolated test
+name: word Clear controls and save UI R1 ARM64 test
 
 on:
   workflow_dispatch:

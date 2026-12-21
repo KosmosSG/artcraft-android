@@ -41,6 +41,31 @@ def transfer(p,url,ref,expected):
         base=Path(d)/'base';patch=Path(d)/'android'
         base.write_bytes(b);patch.write_bytes(local)
         result=sp.run(['git','merge-file','--diff3','-p',dst,base,patch],capture_output=True)
+        if result.returncode and not design:
+            def join(m):
+                new,base,android=m.groups()
+                if f.endswith('/app.rs'):
+                    if 'self.feed_synthetic' in base:return android.replace('self.feed_synthetic(raw_input);','self.feed_input(raw_input, Some(ctx));')
+                    if 'hold_mini_flowchart_keys' in new:return android+new
+                if f.endswith('/viewer.rs'):
+                    if 'multiview::input_id' in new:return android.split('    let resp =')[0]+new
+                    if 'ec_touch_center' in android and not new:
+                        key='    let hover_pos = resp.hover_pos().or_else(|| if resp.contains_pointer() { ui.input(|i| i.pointer.hover_pos()) } else { None });'
+                        moved.append((key,android[android.index('    // Android'):].rstrip()))
+                        return ''
+                raise RuntimeError(f)
+            moved=[]
+            merged=re.sub(r'^<<<<<<< [^\n]*\n(.*?)^\|{7} [^\n]*\n(.*?)^=======\n(.*?)^>>>>>>> [^\n]*\n',join,result.stdout.decode(),flags=re.S|re.M)
+            for key,repl in moved:
+                assert merged.count(key)==1
+                merged=merged.replace(key,repl)
+            assert '<<<<<<<' not in merged
+            dst.write_text(merged)
+            continue
+        if result.returncode and design:
+            import difflib
+            print('DELTA',f)
+            print(''.join(difflib.unified_diff(b.decode().splitlines(True),local.decode().splitlines(True),n=1))[:22000])
         if result.returncode:
             failed.append(f)
             for conflict in re.findall(r'<<<<<<<.*?>>>>>>>[^\n]*',result.stdout.decode(errors='replace'),re.S):

@@ -339,7 +339,7 @@ fn paint(ui: &mut Ui, p: &WheelPrefs, hover: Option<Pos2>) {
     }
     painter.circle_stroke(c, R * k, Stroke::new(0.8, Color32::from_gray(95)));
     painter.circle_filled(c, (INNER + 2.0) * k, NAVY);
-    painter.circle_stroke(c, (INNER + 2.0) * k, Stroke::new(1.4, CYAN));
+
     // Only the transparent launcher Lc lettering: no square/tile behind it.
     // Android.4: enlarge the Android.3 glyph another 15%, preserving its
     // original aspect ratio and cyan color. Raise it 3pt in the wheel hub.
@@ -454,6 +454,24 @@ pub fn show(app: &mut crate::LightcraftApp, ctx: &Context) {
                 if lens {
                     let pale = ui.ctx().style_of(egui::Theme::Light).visuals.clone();
                     ui.style_mut().visuals = pale;
+let v=ui.visuals_mut();
+        let dark=v.dark_mode;
+        let ink=if dark {Color32::WHITE} else {Color32::BLACK};
+        v.override_text_color=Some(ink);
+        let tint=|alpha| if dark {Color32::from_white_alpha(alpha)}else{Color32::from_black_alpha(alpha)};
+        v.extreme_bg_color=tint(22);
+        v.faint_bg_color=tint(14);
+        v.selection.bg_fill=tint(55);
+        v.selection.stroke=Stroke::new(1.0,ink);
+        let w=&mut v.widgets;
+        for (state,a) in [(&mut w.inactive,22),(&mut w.hovered,42),(&mut w.active,65),(&mut w.open,50)] {
+            state.bg_fill=tint(a);
+            state.weak_bg_fill=tint(a);
+            state.bg_stroke=Stroke::new(0.8,tint(a+36));
+            state.fg_stroke.color=ink;
+            state.corner_radius=7u8.into();
+        }
+    
                 }
                 ui.selectable_value(&mut prefs.wheel_style, None, "Follow panel style");
                 ui.horizontal_wrapped(|ui| {

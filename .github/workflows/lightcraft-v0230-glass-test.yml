@@ -1,4 +1,4 @@
-name: light PhotoCraft Clear Glass 2 ARM64 isolated test
+name: light PhotoCraft Clear Glass 2 ARM64 isolated test clear controls R1
 
 on:
   workflow_dispatch:

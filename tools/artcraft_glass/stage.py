@@ -21,7 +21,19 @@ def windows(egui):
     a='        let window_title_frame = title_frame.unwrap_or(window_frame);'
     s=once(s,a,'''        let window_frame=crate::glass::frame(ctx,window_frame,wheel,18);
         let window_title_frame=if lens {window_frame} else {title_frame.unwrap_or(window_frame)};''')
+    s=once(s,'let mut header_frame = frame.shadow(Shadow::NONE);\n        if active {','''let mut header_frame = frame.shadow(Shadow::NONE);
+        if frame.fill == crate::Color32::from_white_alpha(1) && frame.stroke.width==0.5 && frame.stroke.color.b()==210 {
+            // Keep a single continuous glass pane under the header.
+            header_frame=header_frame.fill(crate::Color32::from_white_alpha(if active {13} else {6})).stroke(crate::Stroke::NONE);
+        } else if active {''')
     w.write_text(s)
+    modal=src/'containers/modal.rs'
+    anchor='            let frame = frame.unwrap_or_else(|| Frame::popup(ui.style()));'
+    modal.write_text(once(modal.read_text(),anchor,anchor+'''
+            crate::glass::ensure(ui.ctx());
+            let frame=if crate::glass::panel_active(ui.ctx()) && frame.fill.a()!=0 {
+                crate::glass::panel_frame(frame,false,ui.visuals().dark_mode)
+            } else {frame};'''))
 
 def wheel(s,app):
     win=re.search(r'Window::new\("(?:Stylus Wheel[^"]*|Customize Stylus Wheel)"\)',s)

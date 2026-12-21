@@ -1,15 +1,15 @@
-name: design PhotoCraft Clear Glass 2 ARM64 isolated test
+name: design 0.23.0 Android.1 Clear ARM64 isolated test
 # Engineering-only preflight; isolated package, no production signer or release.
 on:
   push:
-    branches: [integration/design-photocraft-clear-20261220]
+    branches: [integration/designcraft-v0230-clear-20261221]
     paths: [.github/workflows/designcraft-v0220-android6-saveas-test.yml]
   workflow_dispatch:
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: designcraft-v0220-android6-saveas-test
+  group: design-upstream-0230
   cancel-in-progress: false
 jobs:
   disposable-arm64:
@@ -172,15 +172,9 @@ jobs:
           echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=$NDK" >> "$GITHUB_ENV"
           echo "NDK_HOME=$NDK" >> "$GITHUB_ENV"
-      - name: Reuse exact dependency probe evidence and stage Back gesture handler
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Stage Android input and save support before upstream transfer
         run: |
           set -euo pipefail
-          gh api repos/$GITHUB_REPOSITORY/actions/runs/47867744075 | jq -e '.head_sha=="4d7e1ac017f2285311ba221b1b737b376e899959" and .conclusion=="success"'
-          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/16081039019 | jq -e '.workflow_run.id==47867744075 and .expired==false and .digest=="sha256:fc56ca8ac8693fcce43ca3fb8a2d04b05561ad56ce91caca6178e7af9ef956ca"'
-          mkdir -p "$RUNNER_TEMP/dc-dependency-probe"
-          gh run download 47867744075 -R "$GITHUB_REPOSITORY" -n DesignCraft-Android5-dependency-probe -D "$RUNNER_TEMP/dc-dependency-probe"
           python3 tools/designcraft/test_v0220_android5_back.py -v
           python3 - "$RUNNER_TEMP/designcraft-builder/lib/build-common.sh" <<'PY'
           from pathlib import Path
@@ -189,7 +183,6 @@ jobs:
           anchor='if needs_apk2 "$APP"; then APK_CMD=(cargo apk2 build); else APK_CMD=(cargo apk build); fi'
           assert s.count(anchor)==1
           staged='python3 "$ROOT/tools/designcraft/stage_v0220_android5_back.py" "$ANDROID_DIR/java/com/artcraft/designcraft/test/DesignCraftActivity.java"\n'
-          staged+='python3 "$ROOT/tools/designcraft/apply_android6_reviewed_lock.py" "$RUNNER_TEMP/dc-dependency-probe"\n'
           staged+='python3 "$ROOT/tools/designcraft/stage_v0220_android6_saveas.py" "$PWD"\n'
           staged+='python3 "$ROOT/tools/designcraft/stage_v0220_android6_native_escape.py" "$PWD"\n'
           staged+='python3 "$ROOT/tools/designcraft/stage_v0220_android6_gesture_back.py" "$PWD"\n'
@@ -202,7 +195,6 @@ jobs:
           staged+='python3 "$ROOT/tools/designcraft/check_v0220_android6_staged_source.py" "$PWD"\n'
           # At this point the builder is already in the staged launcher directory.
           staged=staged.replace('$ANDROID_DIR/java','java')
-          staged+='sha256sum ../../Cargo.lock > "$RUNNER_TEMP/dc-cargo-lock.sha256"\n'
           p.write_text(s.replace(anchor,staged+anchor,1))
           PY
           bash -n "$RUNNER_TEMP/designcraft-builder/lib/build-common.sh"
@@ -308,10 +300,11 @@ jobs:
           ! grep -Fq 'Show / Hide Wheel' source/designcraft/crates/ui-egui/src/menus/bar.rs
           grep -Fq '✓ Stylus Wheel On' source/designcraft/crates/ui-egui/src/menus/bar.rs
           grep -Fq 'artcraftSelectSharedFonts' source/designcraft/crates/ui-egui/src/menus/ui_commands.rs
-      - name: Repackage isolated test APK with monotonic versionCode 16800034 (TEMP signed only)
+      - name: Repackage isolated test APK with monotonic versionCode 16810001 (TEMP signed only)
         run: |
           set -euo pipefail
           BUILDER="$RUNNER_TEMP/designcraft-builder"
+          sed -i 's/0\.22\.0/0.23.0/g;s/android\.6/android.1/g;s/16800034/16810001/g' tools/designcraft/repack_v0220_android6_test_versioncode.py
           python3 "$GITHUB_WORKSPACE/tools/designcraft/repack_v0220_android6_test_versioncode.py" "$BUILDER"
           export CARGO_TARGET_DIR="$BUILDER/build/designcraft/target"
           export CARGO_APK_DEV_KEYSTORE="$BUILDER/keys/artcraft-builder.jks"
@@ -320,19 +313,19 @@ jobs:
           cd "$BUILDER/source/designcraft/apps/designcraft-android"
           cargo apk2 build
           sha256sum -c "$RUNNER_TEMP/dc-cargo-lock.sha256"
-          REPACKED="$CARGO_TARGET_DIR/debug/apk/designcraft-0.22.0-android.6.apk"
+          REPACKED="$CARGO_TARGET_DIR/debug/apk/designcraft-0.23.0-android.1.apk"
           test -s "$REPACKED"
-          cp "$REPACKED" "$BUILDER/output/designcraft-0.22.0-android.6-debug.apk"
+          cp "$REPACKED" "$BUILDER/output/designcraft-0.23.0-android.1-debug.apk"
           echo 'Separate .test package, disposable signing only.'
       - name: Verify isolated package, monotonic version, ARM64, ZIP and temporary signature
         run: |
           set -euo pipefail
-          APK="$RUNNER_TEMP/designcraft-builder/output/designcraft-0.22.0-android.6-debug.apk"
+          APK="$RUNNER_TEMP/designcraft-builder/output/designcraft-0.23.0-android.1-debug.apk"
           test -s "$APK"
           BADGING="$("$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$APK")"
           grep -q "name='com.artcraft.designcraft.test'" <<<"$BADGING"
-          grep -q "versionName='0.22.0-android.6'" <<<"$BADGING"
-          grep -q "versionCode='16800034'" <<<"$BADGING"
+          grep -q "versionName='0.23.0-android.1'" <<<"$BADGING"
+          grep -q "versionCode='16810001'" <<<"$BADGING"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree "$APK" AndroidManifest.xml > "$RUNNER_TEMP/dc-manifest.txt"
           grep -Fq 'enableOnBackInvokedCallback' "$RUNNER_TEMP/dc-manifest.txt"
           grep -Fq 'application/x-designcraft' "$RUNNER_TEMP/dc-manifest.txt"
@@ -375,7 +368,7 @@ jobs:
           report=dict(app="designcraft",source_commit=os.environ["GITHUB_SHA"],baseline="designcraft-v0.22.0-android.3",
               baseline_bytes=80877478,previous_comparable_test_bytes=154539942,apk_bytes=apk.stat().st_size,
               apk_sha256=hashlib.sha256(apk.read_bytes()).hexdigest(),largest_apk_entries=largest,owner_ready=False,
-              golden_rules={"code_review":"best-effort guarded source staging; runtime review pending","apk_size":"measured; no size gate","performance":"not benchmarked","memory":"not benchmarked","gpu":"not benchmarked","input":"source checks; physical device pending","battery_thermal":"not benchmarked","security":"reused reviewed dependency lock; no fresh full audit","ui_ux":"source check; device pending","regression":"host checks and compile; device pending"},
+              golden_rules={"code_review":"best-effort guarded source staging; runtime review pending","apk_size":"measured; no size gate","performance":"not benchmarked","memory":"not benchmarked","gpu":"not benchmarked","input":"source checks; physical device pending","battery_thermal":"not benchmarked","security":"new upstream dependency lock; no fresh full audit","ui_ux":"source check; device pending","regression":"host checks and compile; device pending"},
               outstanding=["physical tablet testing"],
               no_publication_authorized=True)
           Path(sys.argv[2]).write_text(json.dumps(report,indent=2))
@@ -384,9 +377,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: DesignCraft-v0.22.0-android.6-Build15-ARM64-TEST
+          name: DesignCraft-v0.23.0-android.1-Clear1-ARM64-TEST
           path: |
-            ${{ runner.temp }}/designcraft-builder/output/designcraft-0.22.0-android.6-debug.apk
+            ${{ runner.temp }}/designcraft-builder/output/designcraft-0.23.0-android.1-debug.apk
             ${{ runner.temp }}/SHA256SUMS.txt
             ${{ runner.temp }}/golden-preflight-findings.json
             ${{ runner.temp }}/designcraft-builder/source/designcraft/Cargo.lock
@@ -401,3 +394,4 @@ jobs:
           path: ${{ runner.temp }}/designcraft-builder/logs/
           retention-days: 3
           if-no-files-found: ignore
+

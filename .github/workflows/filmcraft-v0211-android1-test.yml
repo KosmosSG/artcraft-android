@@ -1,4 +1,4 @@
-name: film PhotoCraft Clear Glass 2 ARM64 isolated test
+name: film Clear controls and save UI R1 ARM64 test
 'on':
   push:
     branches:

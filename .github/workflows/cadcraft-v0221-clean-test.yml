@@ -1,4 +1,4 @@
-name: cad PhotoCraft Clear Glass 4 ARM64 isolated test
+name: cad Clear controls and save UI R1 ARM64 test
 on:
   push:
     branches:

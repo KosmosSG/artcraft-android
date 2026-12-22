@@ -97,8 +97,11 @@ def wheel(s,app):
             seg=seg.replace('(if active { Color32::from_rgb(255, 185, 79) }','(if glass && !active {'+ink+'} else if active { Color32::from_rgb(255, 185, 79) }').replace('(if dark { Color32::from_rgb(190, 190, 191) }','(if glass && !active {'+ink+'} else if dark { Color32::from_rgb(190, 190, 191) }')
         s=s[:i]+seg+s[j:]
     else:raise ValueError(app)
-    # Keep small icon strokes, remove the outer and center branding rings.
-    s=re.sub(r'(?m)^([ \t]*)(\w+)\.circle_stroke\(\s*(?:center|c)\s*,[^;]+?\);',r'\1// Glass supplies the wheel rim.',s)
+    # Neutral outer glass rim, logo-colour stroke on the hub only.
+    s=re.sub(r'(?m)^[ \t]*\w+\.circle_stroke\(\s*(?:center|c)\s*,\s*(?:R \* scale|radius(?: - 1\.5)?)\s*,[^;]+?\);','',s)
+
+    s=s.replace(' * 0.32',' * 0.37')
+    assert 'radius * 0.37, Stroke::new(2.0, ACCENT)' in s
     return s
 
 def stage(root,app):
@@ -278,6 +281,17 @@ def ac_finish(root,app):
         for file in t.rglob('*.rs'):
             if set(file.parts)&{'target','vendor','.git'}:continue
             s=file.read_text()
+            if 'fn dc_launcher_menu(' in s and 'dc-launcher-icon.rgba' in s:
+                s=once(s,'egui::Button::image(image).frame(false).min_size(egui::vec2(26.0, 26.0))','egui::Button::image(image).frame(false).min_size(egui::vec2(26.0, 32.0))')
+                file.write_text(s)
+            if file.name=='v016_android.rs' and 'fn handle_keys(' in s:
+                i=s.index('let dialog =',s.index('fn handle_keys('))
+                s=s[:i]+"""let pen=android_activity::dc_stylus_native_hover_sample()
+            .or_else(||bridge.dc_stylus_hover_point().ok().flatten())
+            .map(|(x,y)|egui::pos2(x,y)/ctx.pixels_per_point());
+        egui::glass::menu_hover(raw,pen);
+        """+s[i:]
+                file.write_text(s)
             if '"Appearance"' not in s or 'egui::glass::panel_menu(ui);' not in s:continue
             pattern=r'ui\.menu_button\("(App Updates|Appearance|Stylus Wheel|Touch Shortcut Pad|About [^"]+)",\s*\|ui\|\s*\{'
             groups=[]
@@ -309,4 +323,5 @@ AC_JAVA='    private int acDp(float value) {\n        return Math.round(value * 
 AC_PREVIEW='        android.widget.TextView preview=new android.widget.TextView(this);\n        preview.setTextSize(13);\n        preview.setTextColor(fg);\n        preview.setPadding(0,ecDp(8),0,0);\n        body.addView(preview);\n        Runnable refreshName=()->{\n            String raw=filename.getText().toString().trim();\n            String suffix=ecProjectExtension(raw);\n            if(!suffix.isEmpty())raw=raw.substring(0,raw.length()-suffix.length()).trim();\n            preview.setText(raw.isEmpty() ? "Enter a file name" : "File to save: "+raw+(formats.getSelectedItemPosition()==1?".ecprojx":".ecproj"));\n        };\n        formats.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){\n            public void onItemSelected(android.widget.AdapterView<?> p,android.view.View v,int i,long n){refreshName.run();}\n            public void onNothingSelected(android.widget.AdapterView<?> p){refreshName.run();}\n        });\n        filename.addTextChangedListener(new android.text.TextWatcher(){\n            public void beforeTextChanged(CharSequence v,int i,int n,int c){}\n            public void onTextChanged(CharSequence v,int i,int n,int c){refreshName.run();}\n            public void afterTextChanged(android.text.Editable v){}\n        });\n        refreshName.run();\n'
 
 if __name__=='__main__':stage(Path(sys.argv[1]).resolve(),sys.argv[2])
+
 

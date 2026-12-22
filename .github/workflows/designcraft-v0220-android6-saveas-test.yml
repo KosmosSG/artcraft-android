@@ -1,4 +1,4 @@
-name: design Clear controls and save UI R1 ARM64 test
+name: design Glass hub and pen hover R2 ARM64 test
 # Engineering-only preflight; isolated package, no production signer or release.
 on:
   push:
@@ -395,4 +395,5 @@ jobs:
           path: ${{ runner.temp }}/designcraft-builder/logs/
           retention-days: 3
           if-no-files-found: ignore
+
 

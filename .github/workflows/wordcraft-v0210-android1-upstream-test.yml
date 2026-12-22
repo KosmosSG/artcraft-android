@@ -1,4 +1,4 @@
-name: word Glass hub and pen hover R2 ARM64 test
+name: word Glass hub and pen hover R3 ARM64 test
 
 on:
   workflow_dispatch:
@@ -1761,6 +1761,8 @@ jobs:
           assert source.count(command) == 1
           shell.write_text(source.replace(command, 'build --release --locked 2>&1 | tee "$ROOT/$LOG"'))
           PY
+          # Resolve transitive changes after the two precise updates, before the locked tree and audit.
+          sed -i '/^cargo update -p url --precise 2.5.9$/a cargo metadata --format-version 1 --filter-platform aarch64-linux-android > /dev/null' patches/wordcraft/audit-android-lock.sh
           cargo install cargo-audit --locked --version 0.22.1
           bash -n builder/lib/build-common.sh
 

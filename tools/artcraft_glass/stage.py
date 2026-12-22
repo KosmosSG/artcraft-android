@@ -285,12 +285,23 @@ def ac_finish(root,app):
             if set(file.parts)&{'target','vendor','.git'}:continue
             s=file.read_text()
             if 'fn dc_launcher_menu(' in s and 'dc-launcher-icon.rgba' in s:
-                s=once(s,'egui::Button::image(image).frame(false).min_size(egui::vec2(26.0, 26.0))','egui::Button::image(image).frame(false).min_size(egui::vec2(26.0, 32.0))')
-                # Preserve the menu hit target and inset the logo within its 32pt toolbar.
-                s=once(s,'let picture = egui::ColorImage::from_rgba_unmultiplied([96, 96], rgba);',"""let mut padded=vec![0u8;96*136*4];
-            padded[96*40*4..].copy_from_slice(rgba);
-            let picture=egui::ColorImage::from_rgba_unmultiplied([96,136],&padded);""")
-                s=once(s,'texture.id(), egui::vec2(22.0, 22.0)','texture.id(), egui::vec2(21.0, 29.75)')
+                i=s.index("let image = egui::Image::from_texture((texture.id()",s.index("fn dc_launcher_menu("))
+                j=s.index("egui::containers::menu::MenuButton::from_button(button)",i)
+                k=s.index("\n}",j)
+                s=s[:i]+"""let button=egui::Button::new("").frame(false).min_size(egui::vec2(28.0,32.0));
+    let (dc_response,_) = """+s[j:k]+"""
+    ui.painter().image(texture.id(),egui::Rect::from_center_size(dc_response.rect.center(),egui::Vec2::splat(20.0)),
+        egui::Rect::from_min_max(egui::pos2(0.,0.),egui::pos2(1.,1.)),egui::Color32::WHITE);"""+s[k:]
+                file.write_text(s)
+            if file.name=='app_bar.rs' and 'dc_launcher_menu' in s:
+                i=s.index('let home = {')
+                j=s.index('if home.clicked() {',i)
+                s=s[:i]+"""let home=ui.push_id("app_bar_home",|ui|ui.add(egui::Button::new("").frame(false).selected(no_doc).min_size(egui::vec2(28.,32.)))).inner.on_hover_text(tr("Home"));
+                    let tint=ui.style().interact(&home).fg_stroke.color;
+                    let c=home.rect.center();
+                    let points=[(-9.,-1.),(0.,-9.),(9.,-1.),(7.,-1.),(7.,8.),(2.,8.),(2.,2.),(-2.,2.),(-2.,8.),(-7.,8.),(-7.,-1.)];
+                    ui.painter().add(egui::Shape::closed_line(points.into_iter().map(|(x,y)|c+egui::vec2(x,y)).collect(),egui::Stroke::new(1.55,tint)));
+                    """+s[j:]
                 file.write_text(s)
             if file.name=='v016_android.rs' and 'fn handle_keys(' in s:
                 i=s.index('let dialog =',s.index('fn handle_keys('))

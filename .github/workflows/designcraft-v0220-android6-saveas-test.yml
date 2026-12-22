@@ -1,4 +1,4 @@
-name: design Adaptive glass R4 ARM64 test
+name: design adaptive light glass R7 ARM64 test
 # Engineering-only preflight; isolated package, no production signer or release.
 on:
   push:

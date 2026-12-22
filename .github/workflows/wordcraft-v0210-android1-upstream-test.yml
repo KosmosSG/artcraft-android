@@ -1,4 +1,4 @@
-name: word adaptive light glass R7 ARM64 test
+name: word adaptive light glass R7b ARM64 test
 
 on:
   workflow_dispatch:
@@ -1333,7 +1333,7 @@ jobs:
           assert "WC_ESCAPE_BACK_V3" in activity.read_text()
           assert "wcGestureBackProgress" in activity.read_text()
           assert "wcKeyboardBack(event)" in Path("wordcraft/android/WordCraftExtension.java.inc").read_text()
-          assert "self.ctx.global_style().visuals.dark_mode" in shell.read_text()
+          assert "egui::glass::wc_dark(&self.ctx)" in shell.read_text()
           assert "WC_PHYSICAL_ESCAPE_V1" in Path("wordcraft/android/WordCraftExtension.java.inc").read_text()
           assert "WC_NATIVE_ID" in shell.read_text()
           assert "android_commit_path" in (root/"app/commands.rs").read_text()

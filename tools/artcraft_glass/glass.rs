@@ -54,7 +54,7 @@ pub fn panel_menu(ui:&mut egui::Ui) {
 pub fn frame(ctx:&Context,base:Frame,wheel:bool,radius:u8)->Frame {
     let active=if wheel {ctx.data(|d|d.get_temp::<u8>(Id::new("dk.wheel.effective")).unwrap_or(0)!=0)} else {panel_active(ctx)};
     if !active {return base;}
-    let dark=if base.fill.a()==0 {ctx.global_style().visuals.dark_mode} else {base.fill.g()<128};
+    let dark=if wheel || base.fill.a()==0 {ctx.global_style().visuals.dark_mode} else {base.fill.g()<128};
     let _ = radius;
     panel_frame(base,wheel,dark)
 }
@@ -150,7 +150,7 @@ pub fn lens(p:&egui::Painter,c:egui::Pos2,r:f32)->bool {
     if !wheel(p.ctx()){return false;}
     p.add(egui::Shape::Callback(epaint::PaintCallback{
         rect:egui::Rect::from_center_size(c,egui::Vec2::splat(2.0*r)),
-        callback:std::sync::Arc::new(("dk.wheel.glass",r,true,true))
+        callback:std::sync::Arc::new(("dk.wheel.glass",r,p.ctx().global_style().visuals.dark_mode,true))
     }));
     true
 }

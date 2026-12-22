@@ -162,7 +162,7 @@ fn clear_at(q:vec2f)->vec3f {
     let regular = mix(vivid/(1.0+1.20*lum),tint,0.29);
     let transparent_ink = vivid*(0.76-0.35*e);
     let ink = select(regular,transparent_ink,clear_material);
-    let paper = mix(vivid,vec3<f32>(0.96,0.98,1.0),select(0.74,0.57,clear_material)-0.24*lum);
+    let paper = mix(vivid,vec3<f32>(0.96,0.98,1.0),select(0.80,0.68,clear_material)-0.28*lum);
     let facing = dot(n,-safe_unit(p.motion.xy));
     let front = pow(max(facing,0.0),4.5);
     let back = pow(max(-facing,0.0),4.5);
@@ -189,7 +189,7 @@ pub(crate) fn marker(p: &epaint::ClippedPrimitive) -> Option<(epaint::Rect,Marke
     (m.0=="dk.optical.glass.v3" || m.0=="dk.wheel.glass").then_some((c.rect,*m))
 }
 #[derive(Default)]
-struct Motion { last:f64, opened:f64, down:bool, since:f64, from:f32, press:f32, point:[f32;2] }
+struct Motion { last:f64, down:bool, since:f64, from:f32, press:f32, point:[f32;2] }
 pub(crate) struct GlassState {
     history:[[wgpu::Texture;2];6], flip:[usize;6], meter:wgpu::RenderPipeline,
     motion:[Motion;6], snapshot:wgpu::Texture, scratch:wgpu::Texture, pipeline:wgpu::RenderPipeline, blur_x:wgpu::RenderPipeline, blur_y:wgpu::RenderPipeline }
@@ -225,16 +225,16 @@ impl GlassState {
         let now=ctx.input(|i|i.time);
         let a=&mut self.motion[slot];
         let fresh=a.last==0. || now-a.last>0.55;
-        if fresh {*a=Motion{opened:now,..Default::default()};}
+        if fresh {*a=Motion::default();}
         a.last=now;
         let down=touch[2]>0.;
         if down!=a.down {a.down=down;a.since=now;a.from=a.press;}
         if down {a.point=[touch[0],touch[1]];}
         let t=((now-a.since)/if down{0.18}else{0.32}).clamp(0.,1.) as f32;
         a.press=a.from+((if down{1.0}else{0.0})-a.from)*(1.-(1.-t)*(1.-t));
-        let enter=((now-a.opened)/0.25).clamp(0.,1.) as f32;
-        let reveal=if m.0=="dk.wheel.glass" {1.-(1.-enter).powi(3)} else {1.0};
-        if enter<1. || t<1. {ctx.request_repaint();}
+        // Idle frames must retain full optical coverage, including the first pen hover.
+        let reveal=1.0;
+        if t<1. && (down || a.from>0.) {ctx.request_repaint();}
         let (light,clear)=ctx.data(|d|(
             d.get_temp::<[f32;2]>(egui::Id::new("dk.glass.light")).unwrap_or([0.866,0.5]),
             d.get_temp::<u8>(egui::Id::new(if m.0=="dk.wheel.glass" {"dk.wheel.effective"} else {"dk.panel.mode"}))==Some(2)));

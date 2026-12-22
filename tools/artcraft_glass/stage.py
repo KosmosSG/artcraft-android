@@ -42,7 +42,7 @@ def wheel(s,app):
     i=win.end()+match.end()
     s=s[:i]+'\n                egui::glass::settings(ui);'+s[i:]
     white='Color32::from_black_alpha(24)'
-    ink='Color32::from_rgb(242,242,242)'
+    ink='if ui.ctx().global_style().visuals.dark_mode {Color32::from_gray(242)}else{Color32::from_gray(30)}'
     def wrap(s,start,end,call):
         i=s.index(start);j=s.index(end,i)
         return s[:i]+'let glass=egui::glass::lens('+call+');\n        if !glass {\n        '+s[i:j]+'}\n        '+s[j:]
@@ -100,7 +100,10 @@ def wheel(s,app):
     # Neutral outer glass rim, logo-colour stroke on the hub only.
     s=re.sub(r'(?m)^[ \t]*\w+\.circle_stroke\(\s*(?:center|c)\s*,\s*(?:R \* scale|radius(?: - 1\.5)?)\s*,[^;]+?\);','',s)
 
-    s=s.replace(' * 0.32',' * 0.37')
+    s=once(s,'ctx.style_of(egui::Theme::Dark).as_ref()', 'ctx.global_style().as_ref()')
+    s=once(s,'.fill(Color32::from_rgb(48, 48, 50))','.fill(ctx.global_style().visuals.window_fill)')
+    s=once(s,'Color32::from_rgba_unmultiplied(176, 176, 179, 88)', 'if glass && !ui.visuals().dark_mode {Color32::from_black_alpha(90)} else {Color32::from_white_alpha(84)}')
+    s=s.replace(' * 0.32' ,' * 0.37')
     assert 'radius * 0.37, Stroke::new(2.0, ACCENT)' in s
     return s
 
@@ -283,6 +286,11 @@ def ac_finish(root,app):
             s=file.read_text()
             if 'fn dc_launcher_menu(' in s and 'dc-launcher-icon.rgba' in s:
                 s=once(s,'egui::Button::image(image).frame(false).min_size(egui::vec2(26.0, 26.0))','egui::Button::image(image).frame(false).min_size(egui::vec2(26.0, 32.0))')
+                # Preserve the menu hit target and inset the logo within its 32pt toolbar.
+                s=once(s,'let picture = egui::ColorImage::from_rgba_unmultiplied([96, 96], rgba);',"""let mut padded=vec![0u8;96*136*4];
+            padded[96*40*4..].copy_from_slice(rgba);
+            let picture=egui::ColorImage::from_rgba_unmultiplied([96,136],&padded);""")
+                s=once(s,'texture.id(), egui::vec2(22.0, 22.0)','texture.id(), egui::vec2(21.0, 29.75)')
                 file.write_text(s)
             if file.name=='v016_android.rs' and 'fn handle_keys(' in s:
                 i=s.index('let dialog =',s.index('fn handle_keys('))

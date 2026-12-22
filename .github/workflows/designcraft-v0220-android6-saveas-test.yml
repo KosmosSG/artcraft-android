@@ -1,4 +1,4 @@
-name: design Glass hub and pen hover R2 ARM64 test
+name: design Adaptive glass R4 ARM64 test
 # Engineering-only preflight; isolated package, no production signer or release.
 on:
   push:

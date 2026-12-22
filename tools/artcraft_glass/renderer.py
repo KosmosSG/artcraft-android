@@ -373,7 +373,16 @@ def stage(egui):
                 if wheel_menu {d.get_temp::<u8>(crate::Id::new("dk.wheel.effective")).unwrap_or(0)!=0}
                 else {d.get_temp::<bool>(crate::Id::new("dk.glass.gpu.capable")).unwrap_or(false)});
 
-'''+anchor)
+'''+anchor+'''
+            if ready {
+                let v=ui.visuals_mut();
+                let highlight=if v.dark_mode {crate::Color32::from_white_alpha(55)} else {crate::Color32::from_black_alpha(48)};
+                v.widgets.hovered.bg_fill=highlight;
+                v.widgets.hovered.weak_bg_fill=highlight;
+                v.widgets.hovered.bg_stroke=crate::Stroke::new(0.8,highlight);
+                v.widgets.hovered.corner_radius=crate::CornerRadius::same(7);
+            }
+''')
     anchor="            let frame = frame.unwrap_or_else(|| Frame::popup(ui.style()));"
     popup.write_text(once(s,anchor,anchor+'''
             // Transparent shells defer to the inner surface painter.
@@ -432,4 +441,5 @@ def stage(egui):
     s=once(s,anchor,"            }\n            if glass_active && !capture && let Some(state)=&self.screen_capture_state { state.present(output_frame.as_ref(),&mut encoder); }\n"+anchor)
     p.write_text(s)
     print("PASS: staged GPU region blur and edge lens; actual device rendering pending")
+
 

@@ -155,3 +155,20 @@ pub fn lens(p:&egui::Painter,c:egui::Pos2,r:f32)->bool {
     true
 }
 
+
+
+/// Relay proximity without generating a contact or changing the keyboard focus.
+pub fn menu_hover(raw:&mut egui::RawInput, pen:Option<egui::Pos2>) {
+    use egui::Event;
+    std::thread_local! { static LAST:std::cell::Cell<Option<egui::Pos2>>=const {std::cell::Cell::new(None)}; }
+    let pos=pen.filter(|p|p.x.is_finite() && p.y.is_finite());
+    let prev=LAST.with(|last|last.replace(pos));
+    if raw.events.iter().any(|e|matches!(e,Event::PointerButton{..}|Event::Touch{..})) {return;}
+    if let Some(p)=pos {
+        if prev!=pos || raw.events.iter().any(|e|matches!(e,Event::PointerMoved(_)|Event::PointerGone)) {
+            raw.events.push(Event::PointerMoved(p));
+        }
+    } else if prev.is_some() && !raw.events.iter().any(|e|matches!(e,Event::PointerMoved(_))) {
+        raw.events.push(Event::PointerGone);
+    }
+}

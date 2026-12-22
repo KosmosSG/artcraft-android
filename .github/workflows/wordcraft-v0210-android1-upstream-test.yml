@@ -1,4 +1,4 @@
-name: word Clear controls and save UI R1 ARM64 test
+name: word Glass hub and pen hover R2 ARM64 test
 
 on:
   workflow_dispatch:
@@ -1956,3 +1956,4 @@ jobs:
         if: always()
         shell: bash
         run: rm -rf builder/keys
+

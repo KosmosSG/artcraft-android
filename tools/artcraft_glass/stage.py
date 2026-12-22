@@ -72,8 +72,10 @@ def wheel(s,app):
         s=once(s,'mix(normal, BRAND, 0.76) } else { normal }','mix(normal, BRAND, 0.76) } else if glass {'+white+'} else { normal }')
         s=once(s,'tinted(Color32::from_rgb(208, 204, 207), opacity)','tinted(if glass && !active {'+ink+'} else {Color32::from_rgb(208,204,207)},opacity)')
     else:raise ValueError(app)
-    # Keep small icon strokes, remove the outer and center branding rings.
-    s=re.sub(r'(?m)^([ \t]*)(\w+)\.circle_stroke\(\s*(?:center|c)\s*,[^;]+?\);',r'\1// Glass supplies the wheel rim.',s)
+    # Neutral outer glass rim, logo-colour stroke on the hub only.
+    s=re.sub(r'(?m)^[ \t]*\w+\.circle_stroke\(\s*(?:center|c)\s*,\s*(?:R \* scale|radius(?: - 1\.5)?)\s*,[^;]+?\);','',s)
+    a='pub fn filter_input(&mut self, raw: &mut egui::RawInput, screen: Rect) {'
+    s=once(s,a,a+'\n        if !self.visible { egui::glass::menu_hover(raw,self.pen_hover); }')
     return s
 
 def stage(root,app):
@@ -116,6 +118,34 @@ android-activity = {version="0.6.1",features=["game-activity"]}""",file=out)
     assert {'egui','egui-wgpu','eframe'}<=names,names
     tomllib.loads(s)
     m.write_text(s)
+    # Custom framework menus paint behind transparent egui frames.
+    pin='21804e1e7e523b7d17d6ad6b80d401eee3e14320'
+    shared=root.parent/'glass-craft-libs'
+    url='https://github.com/storytold/craft-libs'
+    subprocess.run(['git','init','-q',str(shared)],check=True)
+    subprocess.run(['git','fetch','--depth=1',url,pin],cwd=shared,check=True)
+    subprocess.run(['git','checkout','-q','--detach',pin],cwd=shared,check=True)
+    needed={pkg['name'] for pkg in tomllib.loads((root/'Cargo.lock').read_text())['package'] if pkg.get('source','').startswith('git+'+url+'?rev='+pin)}
+    patches={}
+    for cargo in shared.rglob('Cargo.toml'):
+        try:name=tomllib.loads(cargo.read_text()).get('package',{}).get('name')
+        except (ValueError,UnicodeError):continue
+        if name in needed and 'tests' not in cargo.parts and 'fixtures' not in cargo.parts:
+            assert name not in patches,name
+            patches[name]=cargo.parent
+    assert 'craft-ui-contract' in patches
+    with m.open('a') as out:
+        print('\n[patch."'+url+'"]',file=out)
+        for name,target in sorted(patches.items()):print(f'{name} = {{ path = "{target}" }}',file=out)
+    p=shared/'crates/ui-contract/src/primitives/surface.rs'
+    hook='        let mut shapes = Surface::shapes(&surface_style(tokens, kind), None, rect, Corners::All, direction, self.painter.pixels_per_point());'
+    p.write_text(once(p.read_text(),hook,'''        if matches!(kind,SurfaceKind::Popup | SurfaceKind::Dialog)
+            && egui::glass::panel_active(self.painter.ctx()) {
+            let dark=surface_style(tokens,kind).fill.g()<128;
+            self.painter.set(self.slot,egui::glass::surface(rect,false,dark));
+            return;
+        }
+'''+hook))
     found=[]
     menus=[]
     for p in root.rglob('*.rs'):
@@ -177,6 +207,45 @@ def ac_finish(root,app):
                 s=s[:start]+region+'\n        acSaveWindow('+hit[1]+');'+s[end:]
                 j=s.rindex('}')
                 s=s[:j]+AC_JAVA+s[j:]
+            if 'wcShowSaveFormat(' in s:
+                s=once(s,'private void pcFormatBackdrop(', """private android.view.SurfaceView wcFindSurface(android.view.View view) {
+        if(view instanceof android.view.SurfaceView && view.isShown() &&
+           ((android.view.SurfaceView)view).getHolder().getSurface().isValid())
+            return (android.view.SurfaceView)view;
+        if(view instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group=(android.view.ViewGroup)view;
+            for(int i=0;i<group.getChildCount();i++) {
+                android.view.SurfaceView result=wcFindSurface(group.getChildAt(i));
+                if(result!=null)return result;
+            }
+        }
+        return null;
+    }
+    private void pcFormatBackdrop(""")
+                s=once(s,'getWindow().getDecorView().getLocationOnScreen(origin);',"""android.view.View decor=getWindow().getDecorView();
+        android.view.SurfaceView surface=wcFindSurface(decor);
+        android.view.View source=surface!=null?surface:decor;
+        source.getLocationOnScreen(origin);""")
+                s=once(s,'android.view.PixelCopy.request(getWindow(),new android.graphics.Rect(x,y,x+w,y+h),bmp,',"""android.graphics.Rect crop=new android.graphics.Rect(x,y,x+w,y+h);
+            if(surface!=null){
+                android.graphics.Rect bounds=surface.getHolder().getSurfaceFrame();
+                float sx=bounds.width()/(float)Math.max(1,source.getWidth());
+                float sy=bounds.height()/(float)Math.max(1,source.getHeight());
+                crop.set(Math.round(x*sx),Math.round(y*sy),Math.round((x+w)*sx),Math.round((y+h)*sy));
+            }
+            android.view.PixelCopy.OnPixelCopyFinishedListener done=""")
+                i=s.index('android.view.PixelCopy.OnPixelCopyFinishedListener done=')
+                j=s.index('},new android.os.Handler(android.os.Looper.getMainLooper()));',i)
+                s=s[:j]+"""};
+            android.os.Handler main=new android.os.Handler(android.os.Looper.getMainLooper());
+            if(surface!=null)android.view.PixelCopy.request(surface,crop,bmp,done,main);
+            else android.view.PixelCopy.request(getWindow(),crop,bmp,done,main);"""+s[j+len('},new android.os.Handler(android.os.Looper.getMainLooper()));'):]
+                s=once(s,'w.setBackgroundDrawable(pcFormatTint(false));',"""w.setBackgroundDrawable(pcFormatTint(glassMode==2));
+                if(android.os.Build.VERSION.SDK_INT>=31 && getWindowManager().isCrossWindowBlurEnabled()) {
+                    w.setBackgroundBlurRadius(wcDp(glassMode==2?18:28));
+                }""")
+                s=s.replace('int step=Math.max(2,wcDp(2));','int step=2;').replace('radius=clear ? 3 : 5;', 'radius=clear ? 5 : 8;')
+                assert 'request(surface,crop,bmp,done,main)' in s
             file.write_text(s)
             saves.append(str(file))
         for file in t.rglob('*.rs'):
@@ -213,4 +282,5 @@ AC_JAVA='    private int acDp(float value) {\n        return Math.round(value * 
 AC_PREVIEW='        android.widget.TextView preview=new android.widget.TextView(this);\n        preview.setTextSize(13);\n        preview.setTextColor(fg);\n        preview.setPadding(0,ecDp(8),0,0);\n        body.addView(preview);\n        Runnable refreshName=()->{\n            String raw=filename.getText().toString().trim();\n            String suffix=ecProjectExtension(raw);\n            if(!suffix.isEmpty())raw=raw.substring(0,raw.length()-suffix.length()).trim();\n            preview.setText(raw.isEmpty() ? "Enter a file name" : "File to save: "+raw+(formats.getSelectedItemPosition()==1?".ecprojx":".ecproj"));\n        };\n        formats.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){\n            public void onItemSelected(android.widget.AdapterView<?> p,android.view.View v,int i,long n){refreshName.run();}\n            public void onNothingSelected(android.widget.AdapterView<?> p){refreshName.run();}\n        });\n        filename.addTextChangedListener(new android.text.TextWatcher(){\n            public void beforeTextChanged(CharSequence v,int i,int n,int c){}\n            public void onTextChanged(CharSequence v,int i,int n,int c){refreshName.run();}\n            public void afterTextChanged(android.text.Editable v){}\n        });\n        refreshName.run();\n'
 
 if __name__=='__main__':stage(Path(sys.argv[1]).resolve(),sys.argv[2])
+
 

@@ -1,4 +1,4 @@
-name: effect Glass hub and pen hover R2 ARM64 test
+name: effect Adaptive glass R4 ARM64 test
 # CI is restricted to this integration branch; never signs or publishes a production release.
 # Fresh official upstream candidate based on the published Android.6 baseline.
 

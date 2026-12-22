@@ -42,7 +42,7 @@ def wheel(s,app):
     i=win.end()+match.end()
     s=s[:i]+'\n                egui::glass::settings(ui);'+s[i:]
     white='Color32::from_black_alpha(24)'
-    ink='Color32::from_rgb(242,242,242)'
+    ink='if ui.ctx().global_style().visuals.dark_mode {Color32::from_gray(242)}else{Color32::from_gray(30)}'
     def wrap(s,start,end,call):
         i=s.index(start);j=s.index(end,i)
         return s[:i]+'let glass=egui::glass::lens('+call+');\n        if !glass {\n        '+s[i:j]+'}\n        '+s[j:]
@@ -50,7 +50,7 @@ def wheel(s,app):
         a=s.index('let painter = ui.painter();',s.index('fn paint(&self, ui:'))
         s=s[:a]+wrap(s[a:],'let painter = ui.painter();','for slot in 0..8','ui.painter(),center,R*scale').replace('let painter = ui.painter();','',1)
         s=once(s,'let glass=egui::glass::lens(', 'let painter=ui.painter(); let glass=egui::glass::lens(')
-        s=once(s,'points, shade, stroke','points, if glass && !active {'+white+'.gamma_multiply(self.opacity_percent/100.0)} else {shade}, stroke')
+        s=once(s,'points, shade, stroke','points, if glass && !active {'+white+'.gamma_multiply(self.opacity_percent/100.0)} else {shade}, if glass && !active {Stroke::NONE}else{stroke}')
         s=once(s,'let color = Color32::from_rgb(232, 232, 243);','let color=if glass && !active {'+ink+'} else {Color32::from_rgb(232,232,243)};')
     elif app=='filmcraft':
         s=wrap(s,'// PhotoCraft: twelve close','let symbols=Self::icon_atlas','painter,center,radius')
@@ -102,6 +102,16 @@ def wheel(s,app):
     a='fn capture(&mut self, ctx: &Context, raw: &mut RawInput, blocked: bool) {'
     s=once(s,a,a+'\n        if !self.open { egui::glass::menu_hover(raw,self.pen_hover); }')
     s=once(s,'self.paint(ui, rect.center(), self.scale(), self.hover.and_then','self.paint(ui, rect.center(), self.scale(), self.pen_hover.or(self.hover).and_then')
+    hub='painter.circle_filled(center, INNER * scale, BLUE);'
+    s=once(s,hub,'''if glass {
+            let divider=if ui.ctx().global_style().visuals.dark_mode {Color32::from_white_alpha(100)}else{Color32::from_black_alpha(96)};
+            for i in 0..8 {
+                let angle=-PI/2.0-PI/8.0+i as f32*PI/4.0;
+                let axis=vec2(angle.cos(),angle.sin())*scale;
+                painter.line_segment([center+axis*INNER,center+axis*R],Stroke::new(0.95,divider));
+            }
+        }
+        '''+hub)
     return s
 
 def stage(root,app):

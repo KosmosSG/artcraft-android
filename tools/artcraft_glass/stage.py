@@ -174,6 +174,32 @@ def stage(root,app):
         assert {'egui','egui-wgpu','eframe'}<=names,names
         tomllib.loads(s)
         m.write_text(s)
+    # Same pinned checkout the Android builder already uses for dialog keys and SAF.
+    import os
+    home=Path(os.environ.get("CARGO_HOME",Path.home()/".cargo"))
+    rev="9888a585552d872ec94734daf064f96a0a25c41e"
+    [shared]=(home/"git/checkouts").glob("craft-libs-*/"+rev[:7]+"*")
+    assert subprocess.check_output(["git","-C",str(shared),"rev-parse","HEAD"],text=True).strip()==rev
+    surface=shared/"crates/ui-contract/src/primitives/surface.rs"
+    anchor="        let shapes = Surface::shapes(&surface_style(tokens, kind), None, rect, Corners::All, direction, self.painter.pixels_per_point());"
+    if "egui::glass::surface(" not in surface.read_text():
+        surface.write_text(once(surface.read_text(),anchor,"""        #[cfg(target_os="android")]
+        if matches!(kind, SurfaceKind::Dialog | SurfaceKind::Popup)
+            && egui::glass::panel_active(self.painter.ctx()) {
+            let dark=surface_style(tokens,kind).fill.g()<128;
+            self.painter.set(self.slot,egui::glass::surface(rect,false,dark));
+            return;
+        }
+"""+anchor))
+    unsaved=shared/"crates/ui-panels/src/dialog/unsaved.rs"
+    anchor="        let mut prompt = Prompt::new(title, message).alert().answers(footer);"
+    if "let compact_pdf_title" not in unsaved.read_text():
+        unsaved.write_text(once(unsaved.read_text(),anchor,"""        let compact_pdf_title=self.document_wording && self.scope!=CloseScope::Revert && title.as_str().chars().count()>58;
+        let (title,message)=if compact_pdf_title {
+            (words.unsaved_title.clone(),Label::from(format!("{}\\n{}",title.as_str(),message.as_str())))
+        } else {(title,message)};
+"""+anchor))
+    print("Verified PDF dialog surface and long document title hooks")
     found=[]
     menus=[]
     paths=[root]

@@ -1,4 +1,4 @@
-name: pdf Glass hub and pen hover R2 ARM64 test
+name: pdf Adaptive glass R4 ARM64 test
 on:
   push:
     branches: [integration/pdf-photocraft-clear-20261220]

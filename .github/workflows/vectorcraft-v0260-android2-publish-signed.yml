@@ -145,7 +145,8 @@ jobs:
 
           This stable update installs over Android.1. The test app remains separate.
           MD
-          if ! gh release create "$TAG" -R "$PUBLIC_REPO" --target "$SOURCE_SHA" --draft --title "VectorCraft v0.26.0-android.2 — Stable ARM64" --notes-file release-notes.md --latest=false; then
+          gh api "repos/$PUBLIC_REPO/compare/$SOURCE_SHA...$GITHUB_SHA" | jq -e '.status=="ahead" and ([.files[].filename]==[".github/workflows/vectorcraft-v0260-android2-publish-signed.yml"])'
+          if ! gh release create "$TAG" -R "$PUBLIC_REPO" --target "$GITHUB_SHA" --draft --title "VectorCraft v0.26.0-android.2 — Stable ARM64" --notes-file release-notes.md --latest=false; then
             echo "::error::Release creation failed. Correct GITHUB_TOKEN permissions (Contents read/write on KosmosSG/artcraft-android) then rerun this publication-only workflow."
             exit 1
           fi

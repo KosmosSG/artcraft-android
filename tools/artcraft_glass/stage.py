@@ -17,12 +17,23 @@ def windows(egui):
         let wheel=crate::glass::wheel_layer(area.id) ||
             title.text().as_deref().unwrap_or("").contains("Stylus Wheel");
         let lens=if wheel {crate::glass::wheel(ctx)} else {crate::glass::panel_active(ctx)};
-        let style=if lens {ctx.style_of(crate::Theme::Light)} else {ctx.global_style()};''')
+        let style=ctx.global_style();''')
     a='        let window_title_frame = title_frame.unwrap_or(window_frame);'
     s=once(s,a,'''        let window_frame=crate::glass::frame(ctx,window_frame,wheel,18);
         let window_title_frame=if lens {window_frame} else {title_frame.unwrap_or(window_frame)};''')
-    a='        let mut area_content_ui = area.content_ui(ctx);'
-    w.write_text(once(s,a,a+'\n        if lens {crate::glass::light_visuals(&mut area_content_ui);}'))
+    s=once(s,'let mut header_frame = frame.shadow(Shadow::NONE);\n        if active {','''let mut header_frame = frame.shadow(Shadow::NONE);
+        if frame.fill == crate::Color32::from_white_alpha(1) && frame.stroke.width==0.5 && frame.stroke.color.b()==210 {
+            // Keep a single continuous glass pane under the header.
+            header_frame=header_frame.fill(crate::Color32::from_white_alpha(if active {13} else {6})).stroke(crate::Stroke::NONE);
+        } else if active {''')
+    w.write_text(s)
+    modal=src/'containers/modal.rs'
+    anchor='            let frame = frame.unwrap_or_else(|| Frame::popup(ui.style()));'
+    modal.write_text(once(modal.read_text(),anchor,anchor+'''
+            crate::glass::ensure(ui.ctx());
+            let frame=if crate::glass::panel_active(ui.ctx()) && frame.fill.a()!=0 {
+                crate::glass::panel_frame(frame,false,ui.visuals().dark_mode)
+            } else {frame};'''))
 
 def wheel(s,app):
     win=re.search(r'Window::new\("(?:Stylus Wheel[^"]*|Customize Stylus Wheel)"\)',s)
@@ -30,8 +41,8 @@ def wheel(s,app):
     match=re.search(r'\.show\(&?ctx,\s*\|ui\|\s*\{',s[win.end():])
     i=win.end()+match.end()
     s=s[:i]+'\n                egui::glass::settings(ui);'+s[i:]
-    white='Color32::from_white_alpha(74)'
-    ink='Color32::from_rgb(34,39,48)'
+    white='Color32::from_black_alpha(24)'
+    ink='Color32::from_rgb(242,242,242)'
     def wrap(s,start,end,call):
         i=s.index(start);j=s.index(end,i)
         return s[:i]+'let glass=egui::glass::lens('+call+');\n        if !glass {\n        '+s[i:j]+'}\n        '+s[j:]
@@ -86,8 +97,10 @@ def wheel(s,app):
             seg=seg.replace('(if active { Color32::from_rgb(255, 185, 79) }','(if glass && !active {'+ink+'} else if active { Color32::from_rgb(255, 185, 79) }').replace('(if dark { Color32::from_rgb(190, 190, 191) }','(if glass && !active {'+ink+'} else if dark { Color32::from_rgb(190, 190, 191) }')
         s=s[:i]+seg+s[j:]
     else:raise ValueError(app)
-    # Keep small icon strokes, remove the outer and center branding rings.
-    s=re.sub(r'(?m)^([ \t]*)(\w+)\.circle_stroke\(\s*(?:center|c)\s*,[^;]+?\);',r'\1// Glass supplies the wheel rim.',s)
+    # Neutral outer glass rim, logo-colour stroke on the hub only.
+    s=re.sub(r'(?m)^[ \t]*\w+\.circle_stroke\(\s*(?:center|c)\s*,\s*(?:R \* scale|radius(?: - 1\.5)?)\s*,[^;]+?\);','',s)
+    a='fn capture(&mut self, ctx: &Context, raw: &mut RawInput, blocked: bool) {'
+    s=once(s,a,a+'\n        if !self.open && !self.swallow_contact { egui::glass::menu_hover(raw,self.pen_hover); }')
     return s
 
 def stage(root,app):
@@ -191,6 +204,7 @@ def ac_finish(root,app):
             inner.install_framework(&cc.egui_ctx);
             let shell = AndroidShell::new(''')
         file.write_text(s)
+    removed=0
     saves=[]
     for t in targets:
         if not t.exists():continue
@@ -230,6 +244,14 @@ def ac_finish(root,app):
         for file in t.rglob('*.rs'):
             if set(file.parts)&{'target','vendor','.git'}:continue
             s=file.read_text()
+            if 'ui.button("Test Open PDF picker")' in s:
+                for label in ("Test Open PDF picker","Input diagnostics…"):
+                    pattern=r'(?m)^[ \t]*if ui\.button\("'+re.escape(label)+r'"\)\.clicked\(\) \{[^{}]*\}\s*\n'
+                    s,n=re.subn(pattern,'',s)
+                    assert n==1,(file,label,n)
+                    removed+=n
+                assert 'ui.button("About PDFCraft")' in s
+                file.write_text(s)
             if '"Appearance"' not in s or 'egui::glass::panel_menu(ui);' not in s:continue
             pattern=r'ui\.menu_button\("(App Updates|Appearance|Stylus Wheel|Touch Shortcut Pad|About [^"]+)",\s*\|ui\|\s*\{'
             groups=[]
@@ -254,6 +276,7 @@ def ac_finish(root,app):
             s=s.replace('egui::glass::panel_menu(ui);','ui.set_min_width(150.0); egui::glass::panel_menu(ui);')
             s=s.replace('ui.menu_button("Appearance",','ui.spacing_mut().interact_size.y=24.0; ui.spacing_mut().item_spacing.y=5.0; ui.menu_button("Appearance",')
             file.write_text(s)
+    assert removed>=2,removed
     print('Save As glass:',saves,flush=True)
     if app in ('effectcraft','wordcraft','vectorcraft','cadcraft'):assert saves,app
 
@@ -261,3 +284,4 @@ AC_JAVA='    private int acDp(float value) {\n        return Math.round(value * 
 AC_PREVIEW='        android.widget.TextView preview=new android.widget.TextView(this);\n        preview.setTextSize(13);\n        preview.setTextColor(fg);\n        preview.setPadding(0,ecDp(8),0,0);\n        body.addView(preview);\n        Runnable refreshName=()->{\n            String raw=filename.getText().toString().trim();\n            String suffix=ecProjectExtension(raw);\n            if(!suffix.isEmpty())raw=raw.substring(0,raw.length()-suffix.length()).trim();\n            preview.setText(raw.isEmpty() ? "Enter a file name" : "File to save: "+raw+(formats.getSelectedItemPosition()==1?".ecprojx":".ecproj"));\n        };\n        formats.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){\n            public void onItemSelected(android.widget.AdapterView<?> p,android.view.View v,int i,long n){refreshName.run();}\n            public void onNothingSelected(android.widget.AdapterView<?> p){refreshName.run();}\n        });\n        filename.addTextChangedListener(new android.text.TextWatcher(){\n            public void beforeTextChanged(CharSequence v,int i,int n,int c){}\n            public void onTextChanged(CharSequence v,int i,int n,int c){refreshName.run();}\n            public void afterTextChanged(android.text.Editable v){}\n        });\n        refreshName.run();\n'
 
 if __name__=='__main__':stage(Path(sys.argv[1]).resolve(),sys.argv[2])
+

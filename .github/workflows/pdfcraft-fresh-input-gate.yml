@@ -1,4 +1,4 @@
-name: pdf Clear controls and save UI R1 ARM64 test
+name: pdf Glass hub and pen hover R2 ARM64 test
 on:
   push:
     branches: [integration/pdf-photocraft-clear-20261220]
@@ -378,3 +378,4 @@ jobs:
             output/pdfcraft-manifest.txt
           if-no-files-found: error
           retention-days: 30
+

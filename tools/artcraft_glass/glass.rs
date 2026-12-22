@@ -54,18 +54,22 @@ pub fn panel_menu(ui:&mut egui::Ui) {
 pub fn frame(ctx:&Context,base:Frame,wheel:bool,radius:u8)->Frame {
     let active=if wheel {ctx.data(|d|d.get_temp::<u8>(Id::new("dk.wheel.effective")).unwrap_or(0)!=0)} else {panel_active(ctx)};
     if !active {return base;}
-    base.fill(Color32::from_white_alpha(8))
-        .stroke(Stroke::new(0.5,Color32::from_rgb(if wheel {212} else {210},210,210)))
-        .corner_radius(radius)
-        .shadow(egui::epaint::Shadow{offset:[0,5],blur:18,spread:0,color:Color32::from_black_alpha(23)})
+    let dark=if base.fill.a()==0 {ctx.global_style().visuals.dark_mode} else {base.fill.g()<128};
+    let _ = radius;
+    panel_frame(base,wheel,dark)
 }
-pub fn light_visuals(ui:&mut egui::Ui) {
-    ui.style_mut().visuals=ui.ctx().style_of(egui::Theme::Light).visuals.clone();
-    let v=&mut ui.style_mut().visuals;
-    v.selection.bg_fill=Color32::from_black_alpha(32);
-    v.selection.stroke=Stroke::new(1.,Color32::from_gray(25));
-    v.widgets.hovered.weak_bg_fill=Color32::from_black_alpha(24);
-    v.widgets.active.weak_bg_fill=Color32::from_black_alpha(42);
+/// Preserve the app's content palette. Encode the background in a frame marker.
+pub(crate) fn panel_frame(base:Frame,wheel:bool,dark:bool)->Frame {
+    base.fill(Color32::from_white_alpha(1))
+        .stroke(Stroke::new(0.5,Color32::from_rgb(if wheel {212} else {210},if dark {209} else {210},210)))
+        .corner_radius(14u8).shadow(Default::default())
+}
+/// Same optical path for custom surfaces and egui menus.
+pub fn surface(rect:egui::Rect,wheel:bool,dark:bool)->egui::Shape {
+    let tag=if wheel {"dk.wheel.glass"} else {"dk.optical.glass.v3"};
+    egui::Shape::Callback(epaint::PaintCallback{
+        rect,callback:std::sync::Arc::new((tag,14.0f32,dark,false))
+    })
 }
 #[cfg(test)]
 mod tests {
@@ -146,7 +150,25 @@ pub fn lens(p:&egui::Painter,c:egui::Pos2,r:f32)->bool {
     if !wheel(p.ctx()){return false;}
     p.add(egui::Shape::Callback(epaint::PaintCallback{
         rect:egui::Rect::from_center_size(c,egui::Vec2::splat(2.0*r)),
-        callback:std::sync::Arc::new(("dk.wheel.glass",r,false,true))
+        callback:std::sync::Arc::new(("dk.wheel.glass",r,true,true))
     }));
     true
+}
+
+
+
+/// Relay proximity without generating a contact or changing the keyboard focus.
+pub fn menu_hover(raw:&mut egui::RawInput, pen:Option<egui::Pos2>) {
+    use egui::Event;
+    std::thread_local! { static LAST:std::cell::Cell<Option<egui::Pos2>>=const {std::cell::Cell::new(None)}; }
+    let pos=pen.filter(|p|p.x.is_finite() && p.y.is_finite());
+    let prev=LAST.with(|last|last.replace(pos));
+    if raw.events.iter().any(|e|matches!(e,Event::PointerButton{..}|Event::Touch{..})) {return;}
+    if let Some(p)=pos {
+        if prev!=pos || raw.events.iter().any(|e|matches!(e,Event::PointerMoved(_)|Event::PointerGone)) {
+            raw.events.push(Event::PointerMoved(p));
+        }
+    } else if prev.is_some() && !raw.events.iter().any(|e|matches!(e,Event::PointerMoved(_))) {
+        raw.events.push(Event::PointerGone);
+    }
 }

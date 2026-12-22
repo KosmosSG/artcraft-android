@@ -76,12 +76,12 @@ fn subpixel(q: vec2f) -> vec3f {
 // refraction, instead of sampling a sparse 5x5 grid after bending it.
 // Full-resolution contiguous Gaussian. No gaps between texels or block upscaling.
 fn diffuse(q:vec2f,axis:vec2f)->vec4f {
-    let sigma=clamp(p.optics.y,2.,7.);
+    let sigma=clamp(p.optics.y,2.,16.);
     var rgb=tap(q);
     var total=1.;
-    for(var i=1;i<=18;i=i+1){
+    for(var i=1;i<=i32(ceil(2.5*sigma));i=i+1){
         let x=f32(i)/sigma;
-        let weight=exp(-0.5*x*x);
+        let weight=exp(-0.5*x*x)*(1.-smoothstep(2.,2.5,x));
         let delta=axis*f32(i);
         rgb+=(tap(q+delta)+tap(q-delta))*weight;
         total+=2.*weight;
@@ -173,7 +173,7 @@ fn clear_at(q:vec2f)->vec3f {
     let glow = glow_in*pow(clamp(1.0-(-d-3.0)/band_w,0.0,1.0),1.5)*cov;
     let hair = clamp(1.0-abs(d+1.0)/2.0,0.0,1.0)*cov;
     let spec = (hair*0.70*(front+back)+glow*0.10*front)*(1.0-0.35*press);
-    let result = clamp(select(ink,max(paper,vec3f(0.63)),light)+vec3<f32>(spec),vec3<f32>(0.0),vec3<f32>(1.0));
+    let result = clamp(select(ink,paper,light)+vec3<f32>(spec),vec3<f32>(0.0),vec3<f32>(1.0));
     return vec4f(mix(raw_at(base),result,cov*p.motion.z),1.);
 }
 '''
@@ -233,13 +233,14 @@ impl GlassState {
         let t=((now-a.since)/if down{0.18}else{0.32}).clamp(0.,1.) as f32;
         a.press=a.from+((if down{1.0}else{0.0})-a.from)*(1.-(1.-t)*(1.-t));
         let enter=((now-a.opened)/0.25).clamp(0.,1.) as f32;
-        let reveal=1.-(1.-enter).powi(3);
+        let reveal=if m.0=="dk.wheel.glass" {1.-(1.-enter).powi(3)} else {1.0};
         if enter<1. || t<1. {ctx.request_repaint();}
         let (light,clear)=ctx.data(|d|(
             d.get_temp::<[f32;2]>(egui::Id::new("dk.glass.light")).unwrap_or([0.866,0.5]),
             d.get_temp::<u8>(egui::Id::new(if m.0=="dk.wheel.glass" {"dk.wheel.effective"} else {"dk.panel.mode"}))==Some(2)));
         // Marker bit 3 distinguishes standard lenses (true) from menu lenses (false).
-        let blur=if clear {0.64} else {0.92};
+        // PhotoCraft uses sigma 2 at mip 2 for Clear and mip 3 for dense Regular.
+        let blur=if clear || (scale<=1.15 && !m.3) {8.0} else {16.0};
         let clip=rect.intersect(clip);
         let w=target.width(); let h=target.height();
         let x=(clip.min.x*scale).floor().clamp(0.,w as f32) as u32;
@@ -253,7 +254,7 @@ impl GlassState {
         let mut dst=self.snapshot.as_image_copy(); dst.origin=src.origin;
         encoder.copy_texture_to_texture(src,dst,wgpu::Extent3d{width:ex-sx,height:ey-sy,depth_or_array_layers:1});
         let data:[f32;24]=[rect.min.x*scale,rect.min.y*scale,rect.max.x*scale,rect.max.y*scale,
-            sx as f32,sy as f32,ex as f32,ey as f32,m.1*scale,(7.5*scale*blur).clamp(1.,18.),
+            sx as f32,sy as f32,ex as f32,ey as f32,m.1*scale,blur,
             if m.2{1.}else{0.},if !m.3 {1.}else{0.},0.,0.,0.,scale,a.point[0]*scale,a.point[1]*scale,a.press,if clear{1.}else{0.},
             light[0],light[1],reveal,if fresh{1.}else{0.}];
         let params=device.create_buffer_init(&wgpu::util::BufferInitDescriptor{label:Some("glass_params"),contents:bytemuck::cast_slice(&data),usage:wgpu::BufferUsages::UNIFORM});
@@ -324,23 +325,10 @@ impl GlassState {
 }
 '''
 FRAME = r'''
-        let recipe = if stroke.color == Color32::from_rgb(185,185,185) { Some((true,true)) }
-            else if stroke.color == Color32::from_rgb(210,210,210) { Some((false,true)) }
-            else if stroke.color == Color32::from_rgb(211,210,210) { Some((false,false)) }
-            else if stroke.color == Color32::from_rgb(212,210,210) { Some((false,true)) }
-            else if stroke.color == Color32::from_rgb(213,210,210) { Some((false,false)) }
-            else { None };
-        if fill.a() < 255 {
-            if let Some((dark,liquid)) = recipe {
-                let tag=if stroke.color.r()>=212 {"dk.wheel.glass"} else {"dk.optical.glass.v3"};
-                let marker=Shape::Callback(epaint::PaintCallback{
-                    rect:widget_rect,callback:std::sync::Arc::new((tag,corner_radius.nw as f32,dark,liquid)),
-                });
-                let mut shapes=Vec::with_capacity(3);
-                if shadow != Default::default() { shapes.push(Shape::from(shadow.as_shape(widget_rect,corner_radius))); }
-                shapes.push(marker); shapes.push(frame_shape);
-                return Shape::Vec(shapes);
-            }
+        // The marker replaces fill and stroke. The shader paints the rim.
+        if fill == Color32::from_white_alpha(1) && stroke.width == 0.5 &&
+           stroke.color.b()==210 && matches!(stroke.color.r(),210|212) && matches!(stroke.color.g(),209|210) {
+            return crate::glass::surface(widget_rect,stroke.color.r()==212,stroke.color.g()==209);
         }
 '''
 SEGMENT = r'''
@@ -384,25 +372,23 @@ def stage(egui):
             let ready = matches!(kind, PopupKind::Menu | PopupKind::Popup) && ui.ctx().data(|d|
                 if wheel_menu {d.get_temp::<u8>(crate::Id::new("dk.wheel.effective")).unwrap_or(0)!=0}
                 else {d.get_temp::<bool>(crate::Id::new("dk.glass.gpu.capable")).unwrap_or(false)});
+
+'''+anchor+'''
             if ready {
-                let pale=ui.ctx().style_of(crate::Theme::Light).visuals.clone();
-                ui.style_mut().visuals=pale;
-                let v=&mut ui.style_mut().visuals;
-                v.selection.bg_fill=crate::Color32::from_black_alpha(35);
-                v.selection.stroke=crate::Stroke::new(1.,crate::Color32::from_gray(25));
-                v.widgets.hovered.weak_bg_fill=crate::Color32::from_black_alpha(22);
-                v.widgets.active.weak_bg_fill=crate::Color32::from_black_alpha(42);
+                ui.style_mut().visuals=crate::Visuals::dark();
+                let v=ui.visuals_mut();
+                let highlight=if v.dark_mode {crate::Color32::from_white_alpha(55)} else {crate::Color32::from_black_alpha(48)};
+                v.widgets.hovered.bg_fill=highlight;
+                v.widgets.hovered.weak_bg_fill=highlight;
+                v.widgets.hovered.bg_stroke=crate::Stroke::new(0.8,highlight);
+                v.widgets.hovered.corner_radius=crate::CornerRadius::same(7);
             }
-'''+anchor)
+''')
     anchor="            let frame = frame.unwrap_or_else(|| Frame::popup(ui.style()));"
     popup.write_text(once(s,anchor,anchor+'''
-            // DK_LIGHT_MENU_V6. Preserve the original margins and anchor geometry.
-            let frame = if ready {
-                let mut lens=frame.corner_radius(16u8)
-                    .stroke((0.5,crate::Color32::from_rgb(if wheel_menu {213} else {211},210,210)))
-                    .fill(crate::Color32::from_white_alpha(8));
-                lens.shadow=epaint::Shadow {offset:[0,5],blur:18,spread:0,color:crate::Color32::from_black_alpha(23)};
-                lens
+            // Transparent shells defer to the inner surface painter.
+            let frame = if ready && frame.fill.a()!=0 {
+                crate::glass::panel_frame(frame,wheel_menu,ui.visuals().dark_mode)
             } else {frame};'''))
     frame=egui/"crates/egui/src/containers/frame.rs"
     frame.write_text(once(frame.read_text(),"        if shadow == Default::default() {\n            frame_shape",FRAME+"\n        if shadow == Default::default() {\n            frame_shape"))
@@ -456,3 +442,5 @@ def stage(egui):
     s=once(s,anchor,"            }\n            if glass_active && !capture && let Some(state)=&self.screen_capture_state { state.present(output_frame.as_ref(),&mut encoder); }\n"+anchor)
     p.write_text(s)
     print("PASS: staged GPU region blur and edge lens; actual device rendering pending")
+
+

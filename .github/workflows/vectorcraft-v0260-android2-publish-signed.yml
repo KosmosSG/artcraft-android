@@ -1,0 +1,176 @@
+name: Publish verified VectorCraft Android.2 from approved run 50956113019
+on:
+  push:
+    branches: [release/vectorcraft-v0260-android2-clear-20261222]
+    paths: [.github/workflows/vectorcraft-v0260-android2-publish-signed.yml]
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: vectorcraft-v0260-android2-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'KosmosSG/artcraft-android'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PUBLIC_REPO: KosmosSG/artcraft-android
+      SOURCE_SHA: 4bc0c3d289f49332ed8e57c732752ebb6df43929
+      TAG: vectorcraft-v0.26.0-android.2
+      APK_NAME: VectorCraft-v0.26.0-android.2-arm64-v8a.apk
+      APK_SHA: 979d79a80f6a2a71ae3ecfbbe6aab4ff10c96c8d5eee5ab7dd4ce5bf88ce7e87
+      CERT_SHA: 7fc384231187a50f7ac3d6fe45e1f0c5b728e195ef24e783b087dce0d3af93f5
+    steps:
+      - name: Assemble signed public assets and verify the exact APK before publication
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$PUBLIC_REPO/actions/runs/50982133526" | jq -e --arg sha "$SOURCE_SHA" '.head_sha==$sha and .conclusion=="success"'
+          mkdir signed
+          cat > parts <<'EOF'
+          835db1af165f68fd18acca2d6ec3ca1cdeca5be7
+          b59418a2f7b8f8acab7899552fb127486d2de2c5
+          16630058611962d2e29cc2225332ec486a246023
+          4ad14ed3d7eb77cc6a8692d1fa7a5c9ce6af91f6
+          96837544308ab31f3389f0fad201c9e874d37788
+          4a925229b462f60a7f788937260ae2097aba5c0f
+          3af90688ca193926b9241ccc0d065d9102e1251e
+          26dab28a2c3e1c7510864490d50029d2cba21fa9
+          244fd9bd32bd71608bb9db751659c85fc5b0587a
+          0b16323cb61132f370bf68b88a9a02b4d35b8f47
+          6968b16e239d89ae69a3a43f28d18c217e909c8b
+          9812cf7bb565f1db9042ff275cdcfd0aebf376c1
+          cb5d102af85852d2dc8dc3efe46780109486de61
+          86711feb813f65db2f68f93d6c5af20a77445f11
+          f239520e00827eba82767fa1d36ea367028011de
+          6c6ec8063d09885cff0d15e95ee9fcb04a74b97f
+          c293bb4ca02c24153733f3e236a71e7d7d1b6191
+          f0ddbd9a46571606465ae2169d9ebeb2eae0bf59
+          9d8b11e0177571e472cf719df6e8feac07601db2
+          5dd1842ec3ac8d4b7ce23bc2fbd21f78eb8a9b66
+          a75269cc561cdd5908bbdeac7bb13d7aefd5c5bc
+          927d1a349be6fc5c246370d95d94c5d0dfd40f7f
+          c705d2f55c7549bb2c3f21d07785cea8f4debf03
+          70609d9a6250d4d180748549be28714c062ba2d6
+          4b3382a23c4860a9294995aa7048475a1cb343a9
+          0eade32eb75cd3310f9ef8896092830feac871c1
+          3d2c82f2f9bdf9a9722ed9c04ca30070880ab1d4
+          afb3ab96486d01713bf404b14dd705e4e5238561
+          d383058b5885ab5e33298e76718d7ea3928caea2
+          b093c9bbcff64c67e54063b4dac6d48fad575b38
+          8715c1b036bb01c9819c6a3ac7014f8a6b2e3c46
+          360011732e9bec66e2655f57f919e971d9221529
+          1d94e08c9bb350310fa89368363b414da92edbb8
+          1ea8ad0598ba8f2947ffccd77c608a220f261c86
+          05d3345a9f0831a67c697e9c2aadf148ed54dbc6
+          efd2f5c649693b07f2a0d7057b2b15ed10123d65
+          4a413accefe2e6a61bb93b379cb42a97bd4b2217
+          0dc37cbf66c51fbf5ab287f62c3a89704155c481
+          eb0f9366ba4f36d3851bab426d7e6d976810614b
+          558af51fb560d41e4ec5851d879b13d3ac92189b
+          45c68b69dba1b10b9717f4c6b560e58d579fe300
+          0ba6f16b249a067cd817742984acbb7320c9bb76
+          727bfbea4300f26f9f818e7702bcf1561e095d08
+          54800f046f21316c496d44d9c74c1f4872ed6adf
+          2a32f9124f0e893c4704dbdb3af17df97ee91060
+          c95306f1885df8d1d45b8964aee0d18455767c80
+          b2071706c5457807a5a01d7327f543a74f9fe945
+          27ef7d587ed947a553b565d8431fe0435cfd31ca
+          7846ecce61ff6cd8f9d85596b6d1b4e7ee06ff78
+          87e79c07f075ca1e91bec042818d4809861517a5
+          99e25df1271f36c01c10d14b3c82680df5a83d0b
+          a50d759ac16173cb2452396af2d9db2fa7155c6a
+          7ea98ef46ef6c9acf09ea6112977dbf2d3f3fa46
+          6ebbbe1c8333bf80d5de2475fff40b2a8bb60381
+          31d075ea798bcbd9c5c1afd54f23eb808f5f2056
+          44252d6243e7c1870aa82f5925cdab9d9ae787b8
+          1b37428ccdc3faa8750adad16e6a5b2d7604a216
+          f3d98188f3e105094b0bbe63f537fa2caa12a1d2
+          0c79948dd7d9604981284bc1d333b3beea602722
+          EOF
+          while read -r oid; do
+            gh api "repos/$PUBLIC_REPO/git/blobs/$oid" --jq .content | base64 -d >> "signed/$APK_NAME"
+          done < parts
+          printf '%s  %s\n' "$APK_SHA" "signed/$APK_NAME" | sha256sum -c -
+          echo "ewogICJhcHAiOiAiVmVjdG9yQ3JhZnQiLAogICJ0YWciOiAidmVjdG9yY3JhZnQtdjAuMjYuMC1hbmRyb2lkLjIiLAogICJhcGsiOiAiVmVjdG9yQ3JhZnQtdjAuMjYuMC1hbmRyb2lkLjItYXJtNjQtdjhhLmFwayIsCiAgImFwa19zaGEyNTYiOiAiOTc5ZDc5YTgwZjZhMmE3MWFlM2VjZmJiZTZhYWI0ZmYxMGM5NmM4ZDVlZWU1YWI3ZGQ0Y2U1YmY4OGNlN2U4NyIsCiAgImNlcnRpZmljYXRlX3NoYTI1NiI6ICI3ZmMzODQyMzExODdhNTBmN2FjM2Q2ZmU0NWUxZjBjNWI3MjhlMTk1ZWYyNGU3ODNiMDg3ZGNlMGQzYWY5M2Y1IiwKICAicGFja2FnZSI6ICJjb20uYXJ0Y3JhZnQudmVjdG9yY3JhZnQiLAogICJ2ZXJzaW9uX25hbWUiOiAiMC4yNi4wLWFuZHJvaWQuMiIsCiAgInZlcnNpb25fY29kZSI6IDE2Nzg0OTI2LAogICJ1cGdyYWRlc19mcm9tIjogIjAuMjYuMC1hbmRyb2lkLjEiLAogICJzb3VyY2VfY29tbWl0IjogIjUwYjM3MmExYWM0MDZiMmU5NzE3YmZmNDRhOGI4NGY5MzUwZDBmZDAiLAogICJidWlsZGVyX2NvbW1pdCI6ICI1MjMwOGZiY2IyNmQ4ZDg2MjVmMzVmYzFmMDQ4ODEzZjhlMWUxMmE4IiwKICAidXBzdHJlYW1fY29tbWl0IjogIjhiM2UxMzIyMTBkMjBhNGE4ZmJlYjI2YzZhMTMyMTVhZDJiMGMwMDUiLAogICJwZXJtYW5lbnRfb3JpZ2luYWxfc2lnbmluZ192ZXJpZmllZCI6IHRydWUsCiAgIm9yaWdpbmFsX3NpZ25pbmdfa2V5X3ByaXZhdGUiOiB0cnVlLAogICJkZXZpY2VfdmVyaWZpY2F0aW9uIjogIk93bmVyIHRlc3RlZCBpc29sYXRlZCBDbGVhciBjYW5kaWRhdGUsIHJ1biA1MDk1NjExMzAxOTsgcHJvZHVjdGlvbiBwYWNrYWdlIG5vdCBzZXBhcmF0ZWx5IGRldmljZSB0ZXN0ZWQiLAogICJwcm9kdWN0aW9uX2NvbXBpbGVfcnVuIjogNTA5ODIxMzM1MjYsCiAgInByb2R1Y3Rpb25fY29tcGlsZV9jb21taXQiOiAiNGJjMGMzZDI4OWY0OTMzMmVkOGU1N2M3MzI3NTJlYmI2ZGY0MzkyOSIsCiAgImFwa19ieXRlcyI6IDE3NjE3MzQ3OSwKICAicmVsZWFzZV9jaGFubmVsIjogInN0YWJsZSBvd25lci1hdXRob3JpemVkIgp9Cg==" | base64 -d > signed/verification.json
+          echo "OTc5ZDc5YTgwZjZhMmE3MWFlM2VjZmJiZTZhYWI0ZmYxMGM5NmM4ZDVlZWU1YWI3ZGQ0Y2U1YmY4OGNlN2U4NyAgVmVjdG9yQ3JhZnQtdjAuMjYuMC1hbmRyb2lkLjItYXJtNjQtdjhhLmFwawo=" | base64 -d > signed/SHA256SUMS.txt
+          echo "ewogICJhcGtfYnl0ZXMiOiAxNzY0NTM3NjgsCiAgIm5hdGl2ZV9saWJyYXJ5X3Jhd19ieXRlcyI6IDM3NDIzNjkxMiwKICAibGFyZ2VzdF9lbnRyaWVzIjogWwogICAgewogICAgICAicGF0aCI6ICJsaWIvYXJtNjQtdjhhL2xpYnZlY3RvcmNyYWZ0X2FuZHJvaWQuc28iLAogICAgICAicmF3X2J5dGVzIjogMzc0MjM2OTEyLAogICAgICAiY29tcHJlc3NlZF9ieXRlcyI6IDE2ODgyNjc4MwogICAgfSwKICAgIHsKICAgICAgInBhdGgiOiAiY2xhc3Nlcy5kZXgiLAogICAgICAicmF3X2J5dGVzIjogMTk3NDA3MiwKICAgICAgImNvbXByZXNzZWRfYnl0ZXMiOiAxOTc0MDcyCiAgICB9LAogICAgewogICAgICAicGF0aCI6ICJhc3NldHMvYXBwLWljb24vdmVjdG9yY3JhZnQtbmlnaHRseS5pY25zIiwKICAgICAgInJhd19ieXRlcyI6IDk2Njc4MCwKICAgICAgImNvbXByZXNzZWRfYnl0ZXMiOiA5NjA3OTcKICAgIH0sCiAgICB7CiAgICAgICJwYXRoIjogImFzc2V0cy9hcHAtaWNvbi92ZWN0b3JjcmFmdC5zdmciLAogICAgICAicmF3X2J5dGVzIjogNzI0OTE3LAogICAgICAiY29tcHJlc3NlZF9ieXRlcyI6IDI0NTAyOQogICAgfSwKICAgIHsKICAgICAgInBhdGgiOiAiYXNzZXRzL2FwcC1pY29uL3ZlY3RvcmNyYWZ0LmljbnMiLAogICAgICAicmF3X2J5dGVzIjogNzA3OTMyLAogICAgICAiY29tcHJlc3NlZF9ieXRlcyI6IDY5NjQxNQogICAgfSwKICAgIHsKICAgICAgInBhdGgiOiAiYXNzZXRzL2FwcC1pY29uL3ZlY3RvcmNyYWZ0LW5pZ2h0bHktMTAyNC5wbmciLAogICAgICAicmF3X2J5dGVzIjogNjYxNTc1LAogICAgICAiY29tcHJlc3NlZF9ieXRlcyI6IDY2MTU3NQogICAgfSwKICAgIHsKICAgICAgInBhdGgiOiAiYXNzZXRzL2ZvbnRzL1NvdXJjZVNhbnMzLVJlZ3VsYXIudHRmIiwKICAgICAgInJhd19ieXRlcyI6IDQzMTE5NiwKICAgICAgImNvbXByZXNzZWRfYnl0ZXMiOiAyMDIxMTUKICAgIH0sCiAgICB7CiAgICAgICJwYXRoIjogImFzc2V0cy9mb250cy9Tb3VyY2VTYW5zMy1Cb2xkLnR0ZiIsCiAgICAgICJyYXdfYnl0ZXMiOiA0MjgxNzYsCiAgICAgICJjb21wcmVzc2VkX2J5dGVzIjogMjAyMjY4CiAgICB9LAogICAgewogICAgICAicGF0aCI6ICJhc3NldHMvZm9udHMvU291cmNlU2FuczMtU2VtaWJvbGQudHRmIiwKICAgICAgInJhd19ieXRlcyI6IDQyNTkwNCwKICAgICAgImNvbXByZXNzZWRfYnl0ZXMiOiAyMDEyNjEKICAgIH0sCiAgICB7CiAgICAgICJwYXRoIjogImFzc2V0cy9mb250cy9JbnRlci1TZW1pQm9sZC50dGYiLAogICAgICAicmF3X2J5dGVzIjogNDE5NzQ0LAogICAgICAiY29tcHJlc3NlZF9ieXRlcyI6IDIwMTg1NQogICAgfSwKICAgIHsKICAgICAgInBhdGgiOiAiYXNzZXRzL2ZvbnRzL0ludGVyLU1lZGl1bS50dGYiLAogICAgICAicmF3X2J5dGVzIjogNDE3MzAwLAogICAgICAiY29tcHJlc3NlZF9ieXRlcyI6IDIwMDk2MQogICAgfSwKICAgIHsKICAgICAgInBhdGgiOiAiYXNzZXRzL2ZvbnRzL0ludGVyLVJlZ3VsYXIudHRmIiwKICAgICAgInJhd19ieXRlcyI6IDQxMTY0MCwKICAgICAgImNvbXByZXNzZWRfYnl0ZXMiOiAxOTczNDYKICAgIH0KICBdLAogICJyZWxlYXNlX3N5bWJvbHNfc3RyaXBwZWQiOiB0cnVlLAogICJ1bnVzZWRfYW5kcm9pZHhfZ2FtZWFjdGl2aXR5X3JlbW92ZWQiOiB0cnVlLAogICJuYXRpdmVfbGlicmFyeV9jb21wcmVzc2VkX2luX2FwayI6IHRydWUsCiAgIm5hdGl2ZV9saWJyYXJ5X2V4dHJhY3RlZF9hdF9pbnN0YWxsIjogdHJ1ZSwKICAicHJldmlvdXNfdW5jb21wcmVzc2VkX2Fwa19ieXRlcyI6IDE2MzQwNzk0NCwKICAiYXBrX2Rvd25sb2FkX2J5dGVzX3NhdmVkIjogLTEzMDQ1ODI0LAogICJzaWduZWRfYXBrX2J5dGVzIjogMTc2MTczNDc5LAogICJwcmV2aW91c19wdWJsaXNoZWRfYXBrX2J5dGVzIjogMTc2MDEzNzM1LAogICJwdWJsaXNoZWRfYXBrX2J5dGVzX3NhdmVkIjogLTE1OTc0NCwKICAibG9zc2xlc3NfZGVmbGF0ZV9sZXZlbCI6IDkKfQo=" | base64 -d > signed/size-report.json
+          echo "ewogICJhcHByb3ZlZF9ydW4iOiA1MDk1NjExMzAxOSwKICAicHJvZHVjdGlvbl9ydW4iOiA1MDk4MjEzMzUyNiwKICAicnVsZXMiOiBbCiAgICB7CiAgICAgICJydWxlIjogMSwKICAgICAgIm5hbWUiOiAiQ29kZSByZXZpZXciLAogICAgICAic3RhdHVzIjogImJlc3QtZWZmb3J0IiwKICAgICAgImV2aWRlbmNlIjogIkNsZWFyIGNhbmRpZGF0ZSBzb3VyY2UgYW5kIGNvbXBpbGVkIGdhdGVzIHBhc3NlZDsgcHJvZHVjdGlvbiBwYWNrYWdpbmcgY2hhbmdlcyByZXZpZXdlZC4iCiAgICB9LAogICAgewogICAgICAicnVsZSI6IDIsCiAgICAgICJuYW1lIjogIlBlcmZvcm1hbmNlIG9wdGltaXNhdGlvbiIsCiAgICAgICJzdGF0dXMiOiAicGFydGlhbCIsCiAgICAgICJldmlkZW5jZSI6ICJQcmVzZXJ2ZWQgcmFzdGVyIGFuZCByZWxlYXNlIHJlc291cmNlIG9wdGltaXNhdGlvbjsgbm8gbmV3IGRldmljZSBiZW5jaG1hcmsuIgogICAgfSwKICAgIHsKICAgICAgInJ1bGUiOiAzLAogICAgICAibmFtZSI6ICJNZW1vcnkgb3B0aW1pc2F0aW9uIiwKICAgICAgInN0YXR1cyI6ICJ1bnZlcmlmaWVkIiwKICAgICAgImV2aWRlbmNlIjogIk5vIGRldmljZSBtZW1vcnkgcHJvZmlsaW5nLiIKICAgIH0sCiAgICB7CiAgICAgICJydWxlIjogNCwKICAgICAgIm5hbWUiOiAiR1BVIG9wdGltaXNhdGlvbiIsCiAgICAgICJzdGF0dXMiOiAidW52ZXJpZmllZCIsCiAgICAgICJldmlkZW5jZSI6ICJObyBkZXZpY2UgR1BVIHByb2ZpbGluZy4iCiAgICB9LAogICAgewogICAgICAicnVsZSI6IDUsCiAgICAgICJuYW1lIjogIklucHV0IG9wdGltaXNhdGlvbiIsCiAgICAgICJzdGF0dXMiOiAicGFydGlhbCIsCiAgICAgICJldmlkZW5jZSI6ICJPd25lciBhY2NlcHRlZCBpc29sYXRlZCBDbGVhciBjYW5kaWRhdGU7IGNvbXBpbGVkIGlucHV0IGdhdGVzIHBhc3NlZC4iCiAgICB9LAogICAgewogICAgICAicnVsZSI6IDYsCiAgICAgICJuYW1lIjogIkJhdHRlcnkgYW5kIHRoZXJtYWwiLAogICAgICAic3RhdHVzIjogInVudmVyaWZpZWQiLAogICAgICAiZXZpZGVuY2UiOiAiTm8gZGV2aWNlIG1lYXN1cmVtZW50LiIKICAgIH0sCiAgICB7CiAgICAgICJydWxlIjogNywKICAgICAgIm5hbWUiOiAiU2VjdXJpdHkgaGFyZGVuaW5nIiwKICAgICAgInN0YXR1cyI6ICJwYXJ0aWFsIiwKICAgICAgImV2aWRlbmNlIjogIk9yaWdpbmFsIHNpZ25lciwgcGFja2FnZS92ZXJzaW9uLCBwYXlsb2FkIGFuZCBzaWduYXR1cmUgdmVyaWZpZWQuIgogICAgfSwKICAgIHsKICAgICAgInJ1bGUiOiA4LAogICAgICAibmFtZSI6ICJVSS9VWCBvcHRpbWlzYXRpb24iLAogICAgICAic3RhdHVzIjogInBhcnRpYWwiLAogICAgICAiZXZpZGVuY2UiOiAiT3duZXIgYWNjZXB0ZWQgQ2xlYXIgY2FuZGlkYXRlOyBwcm9kdWN0aW9uIHBhY2thZ2Ugbm90IHNlcGFyYXRlbHkgZGV2aWNlIHRlc3RlZC4iCiAgICB9LAogICAgewogICAgICAicnVsZSI6IDksCiAgICAgICJuYW1lIjogIkFQSyBzaXplIG9wdGltaXNhdGlvbiIsCiAgICAgICJzdGF0dXMiOiAiYmVzdC1lZmZvcnQiLAogICAgICAiZXZpZGVuY2UiOiAiTG9zc2xlc3MgbWF4aW11bSBERUZMQVRFOyBzaXplIHJlY29yZGVkLCBub3QgYSByZWxlYXNlIGNhcC4iCiAgICB9LAogICAgewogICAgICAicnVsZSI6IDEwLAogICAgICAibmFtZSI6ICJSZWdyZXNzaW9uIHZlcmlmaWNhdGlvbiIsCiAgICAgICJzdGF0dXMiOiAicGFydGlhbCIsCiAgICAgICJldmlkZW5jZSI6ICJTdWNjZXNzZnVsIENsZWFyIGNhbmRpZGF0ZSBjb21waWxlZCBnYXRlcyBhbmQgb3duZXIgYWNjZXB0YW5jZTsgcHJvZHVjdGlvbiBwYWNrYWdlIGNoZWNrZWQuIgogICAgfQogIF0KfQo=" | base64 -d > signed/golden-pretest-evidence.json
+          (cd signed && sha256sum --check SHA256SUMS.txt)
+          jq -e --arg sha "$APK_SHA" --arg cert "$CERT_SHA" --arg src "$SOURCE_SHA" '.apk_sha256==$sha and .certificate_sha256==$cert and .production_compile_commit==$src and .version_code==16784926 and .source_commit=="50b372a1ac406b2e9717bff44a8b84f9350d0fd0"' signed/verification.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Recheck signed APK without accessing signing material
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          "$SDKMANAGER" --install 'build-tools;35.0.0'
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          APK="signed/$APK_NAME"
+          "$BT/aapt" dump badging "$APK" > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='com.artcraft.vectorcraft' versionCode='16784926' versionName='0.26.0-android.2'" "$RUNNER_TEMP/badging.txt"
+          "$BT/apksigner" verify --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/signer.txt"
+          "$BT/apksigner" verify --min-sdk-version 24 --max-sdk-version 24 --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/signer-v2.txt"
+          grep -Eix 'Verified using v2 scheme \(APK Signature Scheme v2\):[[:space:]]*true' "$RUNNER_TEMP/signer-v2.txt"
+          grep -Eix 'Verified using v3 scheme \(APK Signature Scheme v3\):[[:space:]]*true' "$RUNNER_TEMP/signer.txt"
+          for report in "$RUNNER_TEMP/signer.txt" "$RUNNER_TEMP/signer-v2.txt"; do
+            grep -Fix "Signer #1 certificate SHA-256 digest: $CERT_SHA" "$report"
+          done
+          echo "PASS: original VectorCraft certificate, V2/V3 signatures and production identity"
+      - name: Publish with repository release permissions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN" || { echo "::error::Missing GITHUB_TOKEN"; exit 1; }
+          if gh release view "$TAG" -R "$PUBLIC_REPO" >/dev/null 2>&1; then
+            echo "::error::Release already exists; inspect and verify existing assets before any further action"; exit 1
+          fi
+          if gh api "repos/$PUBLIC_REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo "::error::Tag already exists; no overwrite or movement"; exit 1
+          fi
+          cat > release-notes.md <<'MD'
+          VectorCraft v0.26.0 Android.2 for ARM64
+
+          - Use the Vc menu to switch Liquid Glass on or off and choose Clear or Regular.
+          - Save As uses a blurred backdrop and previews the filename with its extension.
+          - Stylus Wheel customisation uses translucent controls. The wheel keeps its orange Vc centre outline.
+
+          This stable update installs over Android.1. The test app remains separate.
+          MD
+          if ! gh release create "$TAG" -R "$PUBLIC_REPO" --target "$SOURCE_SHA" --draft --title "VectorCraft v0.26.0-android.2 — Stable ARM64" --notes-file release-notes.md --latest=false; then
+            echo "::error::Release creation failed. Correct GITHUB_TOKEN permissions (Contents read/write on KosmosSG/artcraft-android) then rerun this publication-only workflow."
+            exit 1
+          fi
+          gh release upload "$TAG" -R "$PUBLIC_REPO" "signed/$APK_NAME" signed/SHA256SUMS.txt signed/verification.json signed/size-report.json signed/golden-pretest-evidence.json
+          mkdir -p confirmed
+          gh release download "$TAG" -R "$PUBLIC_REPO" -p "$APK_NAME" -p SHA256SUMS.txt -D confirmed
+          (cd confirmed && sha256sum --check SHA256SUMS.txt)
+          cmp "signed/$APK_NAME" "confirmed/$APK_NAME"
+          id="$(gh release view "$TAG" -R "$PUBLIC_REPO" --json databaseId --jq .databaseId)"
+          gh api "repos/$PUBLIC_REPO/releases/$id/assets" > assets.json
+          jq -e --arg name "$APK_NAME" --arg digest "sha256:$APK_SHA" --argjson bytes "$(stat -c%s "signed/$APK_NAME")" '[.[]|select(.name==$name and .state=="uploaded" and .size==$bytes and .digest==$digest)]|length==1' assets.json
+          for asset in SHA256SUMS.txt verification.json size-report.json golden-pretest-evidence.json; do
+            jq -e --arg name "$asset" '[.[]|select(.name==$name and .state=="uploaded")]|length==1' assets.json
+          done
+          gh release edit "$TAG" -R "$PUBLIC_REPO" --draft=false --prerelease=false --latest=false
+          gh release view "$TAG" -R "$PUBLIC_REPO" --json tagName,isDraft,isPrerelease,url,assets | jq -e --arg tag "$TAG" --arg apk "$APK_NAME" '.tagName==$tag and .isDraft==false and .isPrerelease==false and (.assets|any(.name==$apk))'
+      - name: Verify anonymous public APK and stable updater metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://github.com/$PUBLIC_REPO/releases/download/$TAG"
+          curl --fail --location --silent --show-error --retry 3 "$base/$APK_NAME" -o "$RUNNER_TEMP/published.apk"
+          printf '%s  %s\n' "$APK_SHA" "$RUNNER_TEMP/published.apk" | sha256sum -c -
+          cmp "signed/$APK_NAME" "$RUNNER_TEMP/published.apk"
+          curl --fail --location --silent --show-error --retry 3 "$base/SHA256SUMS.txt" -o "$RUNNER_TEMP/public-SHA256SUMS.txt"
+          cmp signed/SHA256SUMS.txt "$RUNNER_TEMP/public-SHA256SUMS.txt"
+          curl --fail --silent --show-error --retry 3 "https://api.github.com/repos/$PUBLIC_REPO/releases/tags/$TAG" | jq -e --arg tag "$TAG" --arg name "$APK_NAME" --arg url "$base/$APK_NAME" '.tag_name==$tag and .draft==false and .prerelease==false and (.assets|any(.name==$name and .browser_download_url==$url))'
+          echo "PASS: anonymous public APK byte-identical; stable tag and canonical updater asset available"

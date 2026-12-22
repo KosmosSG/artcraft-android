@@ -54,7 +54,7 @@ pub fn panel_menu(ui:&mut egui::Ui) {
 pub fn frame(ctx:&Context,base:Frame,wheel:bool,radius:u8)->Frame {
     let active=if wheel {ctx.data(|d|d.get_temp::<u8>(Id::new("dk.wheel.effective")).unwrap_or(0)!=0)} else {panel_active(ctx)};
     if !active {return base;}
-    let dark=if wheel || base.fill.a()==0 {ctx.global_style().visuals.dark_mode} else {base.fill.g()<128};
+    let dark=wc_dark(ctx);
     let _ = radius;
     panel_frame(base,wheel,dark)
 }
@@ -109,7 +109,7 @@ pub fn wheel(ctx:&Context)->bool {
 }
 pub fn settings(ui:&mut egui::Ui) {
     if wheel(ui.ctx()) {
-        let v=ui.visuals_mut();
+        wc_theme(ui); let v=ui.visuals_mut();
         let dark=v.dark_mode;
         let ink=if dark {Color32::WHITE} else {Color32::BLACK};
         v.override_text_color=Some(ink);
@@ -150,7 +150,7 @@ pub fn lens(p:&egui::Painter,c:egui::Pos2,r:f32)->bool {
     if !wheel(p.ctx()){return false;}
     p.add(egui::Shape::Callback(epaint::PaintCallback{
         rect:egui::Rect::from_center_size(c,egui::Vec2::splat(2.0*r)),
-        callback:std::sync::Arc::new(("dk.wheel.glass",r,true,true))
+        callback:std::sync::Arc::new(("dk.wheel.glass",r,wc_dark(p.ctx()),true))
     }));
     true
 }
@@ -170,5 +170,17 @@ pub fn menu_hover(raw:&mut egui::RawInput, pen:Option<egui::Pos2>) {
         }
     } else if prev.is_some() && !raw.events.iter().any(|e|matches!(e,Event::PointerMoved(_))) {
         raw.events.push(Event::PointerGone);
+    }
+}
+
+
+pub fn wc_dark(ctx:&Context)->bool {
+    let mode=ctx.data(|d| d.get_temp::<String>(Id::new("wc_menu_interface_theme")));
+    match mode.as_deref(){Some("light")=>false,Some("dark")=>true,_=>ctx.global_style().visuals.dark_mode}
+}
+pub fn wc_theme(ui:&mut egui::Ui){
+    let dark=wc_dark(ui.ctx());
+    if ui.visuals().dark_mode!=dark {
+        *ui.visuals_mut()=if dark {egui::Visuals::dark()}else{egui::Visuals::light()};
     }
 }

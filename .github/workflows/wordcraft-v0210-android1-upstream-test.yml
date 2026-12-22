@@ -1,4 +1,4 @@
-name: word Adaptive glass R6 ARM64 test
+name: word adaptive light glass R7 ARM64 test
 
 on:
   workflow_dispatch:
@@ -754,6 +754,7 @@ jobs:
                   return base + "." + exts[selected];
               }
               // WC_FILMCRAFT_STYLE_SAVE_V2: compact desktop-style dropdown, no always-open radio list.
+              private boolean wcPanelDark=true;
               private int wcGlassMode() {
                   String base=System.getenv("XDG_CONFIG_HOME");
                   if (base==null) base=System.getenv("HOME");
@@ -786,6 +787,7 @@ jobs:
                   android.graphics.drawable.GradientDrawable tint = new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
                           clear ? new int[]{0xb511151d,0xc20a0c12,0xbc10131a}
                                 : new int[]{0xd21b1e25,0xdf101217,0xd8171920});
+                  if (!wcPanelDark) tint.setColors(clear ? new int[]{0xc8f4f8ff,0xb3dde8f3,0xc6edf3fa} : new int[]{0xdaf4f8ff,0xcddde8f3,0xd6edf3fa});
                   tint.setCornerRadius(wcDp(12));
                   tint.setStroke(wcDp(1),0x48ffffff);
                   return tint;
@@ -901,13 +903,13 @@ jobs:
                   }
               }
               private void wcShowSaveFormat(long id, String stem, String[] names, String[] exts, boolean dark) {
-                  final int glassMode=wcGlassMode();
+                  final int glassMode=wcGlassMode(); wcPanelDark=dark;
                   final boolean glass=glassMode!=0 && dark;
                   final int bg = glass ? 0 : dark ? 0xff202020 : 0xffffffff;
                   final int fg = dark ? 0xffeeeeee : 0xff20242a;
-                  final int muted = glass ? 0xffe4e8ef : dark ? 0xffb8b8b8 : 0xff667085;
-                  final int edge = glass ? 0x58ffffff : dark ? 0xff414141 : 0xffd5d9df;
-                  final int field = glass ? 0x54000000 : dark ? 0xff303030 : 0xfff4f5f7;
+                  final int muted = glass && dark ? 0xffe4e8ef : dark ? 0xffb8b8b8 : 0xff667085;
+                  final int edge = glass ? (dark ? 0x58ffffff : 0x55283948) : dark ? 0xff414141 : 0xffd5d9df;
+                  final int field = glass ? (dark ? 0x54000000 : 0x88ffffff) : dark ? 0xff303030 : 0xfff4f5f7;
                   final int active = dark ? 0xff3b465a : 0xffe7efff;
                   final int blue = 0xff2458c6;
                   final android.app.Dialog dialog = new android.app.Dialog(this);
@@ -1179,7 +1181,7 @@ jobs:
                   let types: Vec<_> = request.filters.iter().filter_map(|f| f.extensions.first().map(|ext|
                       serde_json::json!({"name": f.name, "ext": ext}))).collect();
                   let suggested = if types.len() > 1 && bytes.is_none() {
-                      format!("WC_SAVE_TYPES:{}", serde_json::json!({"name": name, "types": types, "dark": self.ctx.global_style().visuals.dark_mode}))
+                      format!("WC_SAVE_TYPES:{}", serde_json::json!({"name": name, "types": types, "dark": egui::glass::wc_dark(&self.ctx)}))
                   } else { name };
                   let mut pending = self.state.wc_saves.lock().unwrap_or_else(|e| e.into_inner());
                   let busy = pending.values().any(|t| t.answer.is_none());

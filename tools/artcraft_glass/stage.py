@@ -35,7 +35,7 @@ def wheel(s,app):
     i=win.end()+match.end()
     s=s[:i]+'\n                egui::glass::settings(ui);'+s[i:]
     white='Color32::from_black_alpha(25)'
-    ink='Color32::from_gray(242)'
+    ink='if egui::glass::wc_dark(ctx){Color32::from_gray(242)}else{Color32::from_gray(30)}'
     def wrap(s,start,end,call):
         i=s.index(start);j=s.index(end,i)
         return s[:i]+'let glass=egui::glass::lens('+call+');\n        if !glass {\n        '+s[i:j]+'}\n        '+s[j:]
@@ -185,7 +185,7 @@ def ac_finish(root,app):
                 s=s.replace('glass=glassMode!=0 && dark;', 'glass=glassMode!=0; if(glass)dark=true;').replace('glass=material!=0 && dark;', 'glass=material!=0; if(glass)dark=true;')
                 s=s.replace('glass=glassMode!=0; if(glass)dark=true;', 'glass=glassMode!=0;').replace('glass=material!=0; if(glass)dark=true;', 'glass=material!=0;')
                 if app=='wordcraft':
-                    s=s.replace('String[] exts, boolean dark) {','String[] exts, boolean appDark) {\n        final boolean dark=wcGlassMode()!=0 || appDark;')
+                    s=s.replace('String[] exts, boolean dark) {','String[] exts, boolean appDark) {\n        final boolean dark=appDark;')
                 if app=='cadcraft':s=s.replace('boolean dark = !lightTheme;', 'boolean dark = cadGlassMode()!=0 || !lightTheme;')
             else:
                 if app=='effectcraft' and 'ecShowProjectSaveDialog' in s:

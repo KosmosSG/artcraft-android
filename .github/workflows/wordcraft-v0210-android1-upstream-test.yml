@@ -1,4 +1,4 @@
-name: word Adaptive glass R5 ARM64 test
+name: word Adaptive glass R6 ARM64 test
 
 on:
   workflow_dispatch:

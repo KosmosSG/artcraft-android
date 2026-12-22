@@ -132,23 +132,13 @@ android-activity = {version="0.6.1",features=["game-activity"]}""",file=out)
     m.write_text(s)
     # Custom framework menus paint behind transparent egui frames.
     pin='21804e1e7e523b7d17d6ad6b80d401eee3e14320'
-    shared=root.parent/'glass-craft-libs'
-    url='https://github.com/storytold/craft-libs'
-    subprocess.run(['git','init','-q',str(shared)],check=True)
-    subprocess.run(['git','fetch','--depth=1',url,pin],cwd=shared,check=True)
-    subprocess.run(['git','checkout','-q','--detach',pin],cwd=shared,check=True)
-    needed={pkg['name'] for pkg in tomllib.loads((root/'Cargo.lock').read_text())['package'] if pkg.get('source','').startswith('git+'+url+'?rev='+pin)}
-    patches={}
-    for cargo in shared.rglob('Cargo.toml'):
-        try:name=tomllib.loads(cargo.read_text()).get('package',{}).get('name')
-        except (ValueError,UnicodeError):continue
-        if name in needed and 'tests' not in cargo.parts and 'fixtures' not in cargo.parts:
-            assert name not in patches,name
-            patches[name]=cargo.parent
-    assert 'craft-ui-contract' in patches
-    with m.open('a') as out:
-        print('\n[patch."'+url+'"]',file=out)
-        for name,target in sorted(patches.items()):print(f'{name} = {{ path = "{target}" }}',file=out)
+    # Keep Cargo's original pinned graph, including its vendored PDF crates.
+    # Stage the Android surface in the disposable runner's resolved checkout.
+    import os
+    subprocess.run(["cargo","metadata","--filter-platform","aarch64-linux-android","--format-version","1"],stdout=subprocess.DEVNULL,check=True)
+    home=Path(os.environ.get("CARGO_HOME",Path.home()/".cargo"))
+    [shared]=(home/"git/checkouts").glob("craft-libs-*/"+pin[:7]+"*")
+    assert subprocess.check_output(["git","-C",str(shared),"rev-parse","HEAD"],text=True).strip()==pin
     p=shared/'crates/ui-contract/src/primitives/surface.rs'
     hook='        let mut shapes = Surface::shapes(&surface_style(tokens, kind), None, rect, Corners::All, direction, self.painter.pixels_per_point());'
     p.write_text(once(p.read_text(),hook,'''        if matches!(kind,SurfaceKind::Popup | SurfaceKind::Dialog)

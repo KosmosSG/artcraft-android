@@ -208,6 +208,16 @@ def stage(root,app):
     for p in (file for directory in paths for file in directory.rglob('*.rs')):
         if any(k in p.relative_to(root.parent.parent).parts for k in ['vendor','target','.git']): continue
         src=p.read_text()
+        if p.name=="export_ui.rs" and "android_pdfcraft_filename" in src:
+            anchor='let valid = fields.text("android_pdfcraft_filename").and_then(save_as_stem).is_some();'
+            src=once(src,anchor,anchor+"""
+        let ext=match fields.text("android_pdfcraft_filetype").unwrap_or("pdf") {"jpeg"=>"jpg","tiff"=>"tif",v=>v};
+        let caption=fields.text("android_pdfcraft_filename").and_then(save_as_stem).map(|base|{
+            let short=if base.chars().count()>32 {format!("{}…{}",base.chars().take(18).collect::<String>(),base.chars().skip(base.chars().count()-12).collect::<String>())}else{base};
+            format!("File format  ·  {short}.{ext}")
+        }).unwrap_or_else(||"File format".to_owned());""")
+            src=once(src,'Param::new("android_pdfcraft_filetype", "File format",','Param::new("android_pdfcraft_filetype", Label::from(caption),')
+            p.write_text(src)
         new,n=re.subn(r'(\.menu_button\("Appearance",\s*\|ui\|\s*\{)',r'\1 egui::glass::panel_menu(ui);',src)
         if n:menus.append(str(p))
         if 'Window::new("Stylus Wheel' in src or 'Window::new("Customize Stylus Wheel")' in src:
@@ -271,6 +281,9 @@ def ac_finish(root,app):
             if set(file.parts)&{'target','vendor','.git'}:continue
             s=file.read_text()
             if 'ui.button("Test Open PDF picker")' in s:
+                anchor='let response = response.on_hover_text("PDFCraft Android settings");'
+                s=once(s,anchor,anchor+"""
+            ui.ctx().data_mut(|d|d.insert_temp(egui::Id::new("pc.menu.dark"),self.theme_preference==craft::theme::ModeChoice::Dark));""")
                 for label in ("Test Open PDF picker","Input diagnostics…"):
                     pattern=r'(?m)^[ \t]*if ui\.button\("'+re.escape(label)+r'"\)\.clicked\(\) \{[^{}]*\}\s*\n'
                     s,n=re.subn(pattern,'',s)

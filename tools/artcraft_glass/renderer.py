@@ -160,9 +160,9 @@ fn clear_at(q:vec2f)->vec3f {
     let e = smoothstep(0.35,0.75,mix(lum,pane_lum,0.10));
     let tint = mix(vec3<f32>(0.12,0.155,0.19),vec3<f32>(0.075,0.09,0.12),e);
     let regular = mix(vivid/(1.0+1.20*lum),tint,0.29);
-    let transparent_ink = vivid*(0.76-0.35*e);
+    let transparent_ink = vivid*(0.62-0.33*e)+vec3<f32>(0.035,0.04,0.055);
     let ink = select(regular,transparent_ink,clear_material);
-    let paper = mix(vivid,vec3<f32>(0.96,0.98,1.0),select(0.80,0.68,clear_material)-0.28*lum);
+    let paper = mix(vivid*0.83,vec3<f32>(0.82,0.875,0.94),select(0.77,0.64,clear_material)-0.24*lum);
     let facing = dot(n,-safe_unit(p.motion.xy));
     let front = pow(max(facing,0.0),4.5);
     let back = pow(max(-facing,0.0),4.5);
@@ -173,7 +173,7 @@ fn clear_at(q:vec2f)->vec3f {
     let glow = glow_in*pow(clamp(1.0-(-d-3.0)/band_w,0.0,1.0),1.5)*cov;
     let hair = clamp(1.0-abs(d+1.0)/2.0,0.0,1.0)*cov;
     let spec = (hair*0.70*(front+back)+glow*0.10*front)*(1.0-0.35*press);
-    let result = clamp(select(ink,paper,light)+vec3<f32>(spec),vec3<f32>(0.0),vec3<f32>(1.0));
+    let result = clamp(select(ink,paper*(1.0-0.17*hair),light)+vec3<f32>(spec),vec3<f32>(0.0),vec3<f32>(1.0));
     return vec4f(mix(raw_at(base),result,cov*p.motion.z),1.);
 }
 '''
@@ -240,7 +240,7 @@ impl GlassState {
             d.get_temp::<u8>(egui::Id::new(if m.0=="dk.wheel.glass" {"dk.wheel.effective"} else {"dk.panel.mode"}))==Some(2)));
         // Marker bit 3 distinguishes standard lenses (true) from menu lenses (false).
         // PhotoCraft uses sigma 2 at mip 2 for Clear and mip 3 for dense Regular.
-        let blur=if clear || (scale<=1.15 && !m.3) {8.0} else {16.0};
+        let blur=if clear || (scale<=1.15 && !m.3) {11.0} else {16.0};
         let clip=rect.intersect(clip);
         let w=target.width(); let h=target.height();
         let x=(clip.min.x*scale).floor().clamp(0.,w as f32) as u32;
@@ -375,8 +375,12 @@ def stage(egui):
 
 '''+anchor+'''
             if ready {
-                ui.style_mut().visuals=crate::Visuals::dark();
+                let dark=ui.ctx().data(|d|d.get_temp::<bool>(crate::Id::new("pc.menu.dark"))).unwrap_or(ui.visuals().dark_mode);
+                *ui.visuals_mut()=if dark {crate::Visuals::dark()}else{crate::Visuals::light()};
                 let v=ui.visuals_mut();
+                v.widgets.inactive.bg_fill=crate::Color32::TRANSPARENT;
+                v.widgets.inactive.weak_bg_fill=crate::Color32::TRANSPARENT;
+                v.widgets.inactive.bg_stroke=crate::Stroke::NONE;
                 let highlight=if v.dark_mode {crate::Color32::from_white_alpha(55)} else {crate::Color32::from_black_alpha(48)};
                 v.widgets.hovered.bg_fill=highlight;
                 v.widgets.hovered.weak_bg_fill=highlight;

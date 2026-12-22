@@ -1,4 +1,4 @@
-name: word Glass hub and pen hover R3 ARM64 test
+name: word Adaptive glass R4 ARM64 test
 
 on:
   workflow_dispatch:
@@ -784,8 +784,8 @@ jobs:
 
               private android.graphics.drawable.GradientDrawable pcFormatTint(boolean clear) {
                   android.graphics.drawable.GradientDrawable tint = new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                          clear ? new int[]{0x680a0a0a,0x80050505,0x72090909}
-                                : new int[]{0xbf202020,0xcc121212,0xc51a1a1a});
+                          clear ? new int[]{0xb511151d,0xc20a0c12,0xbc10131a}
+                                : new int[]{0xd21b1e25,0xdf101217,0xd8171920});
                   tint.setCornerRadius(wcDp(12));
                   tint.setStroke(wcDp(1),0x48ffffff);
                   return tint;
@@ -905,7 +905,7 @@ jobs:
                   final boolean glass=glassMode!=0 && dark;
                   final int bg = glass ? 0 : dark ? 0xff202020 : 0xffffffff;
                   final int fg = dark ? 0xffeeeeee : 0xff20242a;
-                  final int muted = dark ? 0xffb8b8b8 : 0xff667085;
+                  final int muted = glass ? 0xffe4e8ef : dark ? 0xffb8b8b8 : 0xff667085;
                   final int edge = glass ? 0x58ffffff : dark ? 0xff414141 : 0xffd5d9df;
                   final int field = glass ? 0x54000000 : dark ? 0xff303030 : 0xfff4f5f7;
                   final int active = dark ? 0xff3b465a : 0xffe7efff;

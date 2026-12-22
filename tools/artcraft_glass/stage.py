@@ -21,6 +21,11 @@ def windows(egui):
     a='        let window_title_frame = title_frame.unwrap_or(window_frame);'
     s=once(s,a,'''        let window_frame=crate::glass::frame(ctx,window_frame,wheel,18);
         let window_title_frame=if lens {window_frame} else {title_frame.unwrap_or(window_frame)};''')
+    s=once(s,'let mut header_frame = frame.shadow(Shadow::NONE);\n        if active {','''let mut header_frame = frame.shadow(Shadow::NONE);
+        if frame.fill == crate::Color32::from_white_alpha(1) && frame.stroke.width==0.5 && frame.stroke.color.b()==210 {
+            // Keep a single continuous glass pane under the header.
+            header_frame=header_frame.fill(crate::Color32::from_white_alpha(if active {13} else {6})).stroke(crate::Stroke::NONE);
+        } else if active {''')
     w.write_text(s)
 
 def wheel(s,app):
@@ -76,6 +81,13 @@ def wheel(s,app):
     s=re.sub(r'(?m)^[ \t]*\w+\.circle_stroke\(\s*(?:center|c)\s*,\s*(?:R \* scale|radius(?: - 1\.5)?)\s*,[^;]+?\);','',s)
     a='pub fn filter_input(&mut self, raw: &mut egui::RawInput, screen: Rect) {'
     s=once(s,a,a+'\n        if !self.visible { egui::glass::menu_hover(raw,self.pen_hover); }')
+    anchor='let heading = if dark { CYAN } else { HUB };'
+    s=once(s,anchor,'''let optical=egui::glass::wheel(ui.ctx());
+                    let (panel_fill,row_fill,border)=if !optical {(panel_fill,row_fill,border)}
+                        else if dark {(Color32::from_black_alpha(42),Color32::from_white_alpha(12),Color32::from_white_alpha(46))}
+                        else {(Color32::from_white_alpha(48),Color32::from_black_alpha(9),Color32::from_black_alpha(40))};
+                    '''+anchor)
+    s=s.replace('panel(ui).show(ui, |ui| {','panel(ui).show(ui, |ui| { if optical {ui.set_min_width((ui.available_width()-4.0).max(0.0));}')
     return s
 
 def stage(root,app):

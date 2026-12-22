@@ -1,4 +1,4 @@
-name: pdf adaptive light glass R7 ARM64 test
+name: pdf adaptive light glass R7b ARM64 test
 on:
   push:
     branches: [integration/pdf-photocraft-clear-20261220]

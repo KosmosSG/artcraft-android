@@ -199,6 +199,39 @@ def stage(root,app):
             (words.unsaved_title.clone(),Label::from(format!("{}\\n{}",title.as_str(),message.as_str())))
         } else {(title,message)};
 """+anchor))
+    dialog=shared/"crates/ui-patterns/src/patterns/form_dialogs/dialog.rs"
+    rows='let mut show_rows = |ui: &mut Ui, values: &mut DialogFields| rows = body.show(ui, &mut shown_tab, values);'
+    if rows in dialog.read_text():
+        dialog.write_text(once(dialog.read_text(),rows,"""let mut show_rows = |ui: &mut Ui, values: &mut DialogFields| {
+                #[cfg(target_os="android")]
+                let start=(values.get("android_pdfcraft_filename").is_some() && egui::glass::panel_active(ui.ctx()))
+                    .then(|| ui.painter().add(egui::Shape::Noop));
+                rows=body.show(ui,&mut shown_tab,values);
+                #[cfg(target_os="android")]
+                if let Some(start)=start {
+                    // Tint the wide field plates only. Preserve text, carets, focus rings and dropdown icons.
+                    fn wash(shape:&mut egui::Shape){
+                        match shape {
+                            egui::Shape::Vec(parts)=>for part in parts {wash(part);},
+                            egui::Shape::Rect(r) if r.rect.width()>88. && r.rect.height()>13. && r.fill.a()>230 => {
+                                let c=r.fill;
+                                if c.r().abs_diff(c.b())<26 && c.g().abs_diff(c.b())<26 {
+                                    r.fill=egui::Color32::from_rgba_unmultiplied(c.r(),c.g(),c.b(),138);
+                                    r.corner_radius=egui::CornerRadius::same(7);
+                                }
+                            },
+                            _=>{}
+                        }
+                    }
+                    let layer=ui.painter().layer_id();
+                    ui.ctx().graphics_mut(|g|{
+                        let list=g.entry(layer);
+                        for at in start.0+1..list.next_idx().0 {
+                            list.mutate_shape(egui::layers::ShapeIdx(at),|clipped|wash(&mut clipped.shape));
+                        }
+                    });
+                }
+            };"""))
     print("Verified PDF dialog surface and long document title hooks")
     found=[]
     menus=[]
@@ -209,14 +242,15 @@ def stage(root,app):
         if any(k in p.relative_to(root.parent.parent).parts for k in ['vendor','target','.git']): continue
         src=p.read_text()
         if p.name=="export_ui.rs" and "android_pdfcraft_filename" in src:
-            anchor='let valid = fields.text("android_pdfcraft_filename").and_then(save_as_stem).is_some();'
-            src=once(src,anchor,anchor+"""
-        let ext=match fields.text("android_pdfcraft_filetype").unwrap_or("pdf") {"jpeg"=>"jpg","tiff"=>"tif",v=>v};
-        let caption=fields.text("android_pdfcraft_filename").and_then(save_as_stem).map(|base|{
-            let short=if base.chars().count()>32 {format!("{}…{}",base.chars().take(18).collect::<String>(),base.chars().skip(base.chars().count()-12).collect::<String>())}else{base};
-            format!("File format  ·  {short}.{ext}")
-        }).unwrap_or_else(||"File format".to_owned());""")
-            src=once(src,'Param::new("android_pdfcraft_filetype", "File format",','Param::new("android_pdfcraft_filetype", Label::from(caption),')
+            anchor='Param::new("android_pdfcraft_filetype", "File format",'
+            k=src.index('.values(Bind::bound(fields))',src.index(anchor))
+            src=src[:k]+""".below(|ui,values| {
+            let ext=match values.text("android_pdfcraft_filetype").unwrap_or("pdf") {"jpeg"=>"jpg","tiff"=>"tif",v=>v};
+            if let Some(stem)=values.text("android_pdfcraft_filename").and_then(save_as_stem) {
+                ui.add(egui::Label::new(egui::RichText::new(format!("{stem}.{ext}")).small()).wrap());
+            }
+        })
+        """+src[k:]
             p.write_text(src)
         new,n=re.subn(r'(\.menu_button\("Appearance",\s*\|ui\|\s*\{)',r'\1 egui::glass::panel_menu(ui);',src)
         if n:menus.append(str(p))

@@ -94,16 +94,9 @@ mod tests {
 pub fn wheel_layer(id: Id)->bool {
     ["pc-wheel-customize","vc-wheel-settings","pdf-wheel-settings","effectcraft-stylus-customize","filmcraft.stylus.settings","wc_stylus_wheel_settings","lightcraft.android.wheel.settings.window","dc-wheel-customize-dialog","cadcraft_android_wheel_customize"].iter().any(|s|Id::new(*s)==id)
 }
-fn wheel_choice(ctx:&Context)->u8 {
-    ensure(ctx);
-    let key=Id::new("artcraft.wheel.choice");
-    ctx.data_mut(|d|*d.get_temp_mut_or_insert_with(key,||{
-        path().and_then(|p|std::fs::read_to_string(p.with_extension("wheel.v1")).ok())
-            .and_then(|s|s.trim().parse::<u8>().ok()).filter(|i|*i<=3).unwrap_or(0)
-    }))
-}
 pub fn wheel(ctx:&Context)->bool {
-    let mode=effective_wheel(ctx,wheel_choice(ctx));
+    ensure(ctx);
+    let mode=effective_wheel(ctx,0);
     ctx.data_mut(|d|d.insert_temp(Id::new("dk.wheel.effective"),mode));
     mode!=0
 }
@@ -127,24 +120,6 @@ pub fn settings(ui:&mut egui::Ui) {
             state.corner_radius=7u8.into();
         }
     }
-    let mut choice=wheel_choice(ui.ctx());
-    let before=choice;
-    let items=["Follow panel style","Standard","Liquid Glass – Regular","Liquid Glass – Clear"];
-    ui.horizontal_wrapped(|ui|{
-        ui.label("Wheel style");
-        egui::ComboBox::from_id_salt("artcraft-wheel-mode").selected_text(items[choice as usize]).show_ui(ui,|ui|{
-            for (idx,item) in items.iter().enumerate(){ui.selectable_value(&mut choice,idx as u8,*item);}
-        });
-    });
-    if choice!=before {
-        ui.ctx().data_mut(|d|d.insert_temp(Id::new("artcraft.wheel.choice"),choice));
-        if let Some(p)=path(){
-            if let Some(dir)=p.parent(){let _=std::fs::create_dir_all(dir);}
-            if let Err(e)=std::fs::write(p.with_extension("wheel.v1"),choice.to_string()){eprintln!("Wheel style: {e}");}
-        }
-        ui.ctx().request_repaint();
-    }
-    ui.collapsing("Panel appearance",panel_menu);
 }
 pub fn lens(p:&egui::Painter,c:egui::Pos2,r:f32)->bool {
     if !wheel(p.ctx()){return false;}

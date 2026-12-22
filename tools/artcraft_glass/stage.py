@@ -85,8 +85,12 @@ def wheel(s,app):
             seg=seg.replace('(if active { Color32::from_rgb(255, 185, 79) }','(if glass && !active {'+ink+'} else if active { Color32::from_rgb(255, 185, 79) }').replace('(if dark { Color32::from_rgb(190, 190, 191) }','(if glass && !active {'+ink+'} else if dark { Color32::from_rgb(190, 190, 191) }')
         s=s[:i]+seg+s[j:]
     else:raise ValueError(app)
-    # Keep small icon strokes, remove the outer and center branding rings.
-    s=re.sub(r'(?m)^([ \t]*)(\w+)\.circle_stroke\(\s*(?:center|c)\s*,[^;]+?\);',r'\1// Glass supplies the wheel rim.',s)
+    if app=='vectorcraft':
+        # Glass supplies the outer wheel rim; preserve the Vc center hub outline (#FF9F00).
+        s=re.sub(r'(?m)^([ \t]*)(\w+)\.circle_stroke\(\s*(?:center|c)\s*,\s*R\b[^;]+?\);',r'\1// Glass supplies the wheel rim.',s)
+    else:
+        # Keep small icon strokes, remove the outer and center branding rings.
+        s=re.sub(r'(?m)^([ \t]*)(\w+)\.circle_stroke\(\s*(?:center|c)\s*,[^;]+?\);',r'\1// Glass supplies the wheel rim.',s)
     return s
 
 def stage(root,app):

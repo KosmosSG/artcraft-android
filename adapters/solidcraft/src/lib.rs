@@ -8,7 +8,8 @@ mod mobile_text_bar;
 mod touch_gestures;
 mod mcp_http;
 use solidcraft_engine::Session;
-use solidcraft_ui_egui::{SolveApp, Services};
+// v0.57 groups the Open dialog filters; the SAF host ignores the groups and opens any type.
+use solidcraft_ui_egui::{OpenFilter, SolveApp, Services};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -1197,7 +1198,7 @@ fn saf_services(bridge: saf::Bridge, state: Arc<SafState>, _inbox: SafInbox) -> 
         // Run every SAF wait on a worker thread so the frame loop continues pumping `Suspended` /
         // `Resumed` lifecycle events and tears down/rebuilds the wgpu surface around the picker
         // instead of panicking with `ERROR_NATIVE_WINDOW_IN_USE_KHR` on resume.
-        pick_open: Some(Box::new(move |_exts: &[&str]| {
+        pick_open: Some(Box::new(move |_filters: &[OpenFilter]| {
             let bridge = open_bridge.clone_ref();
             let state = Arc::clone(&open_state);
             run_picker_worker(move || saf_open_paths_worker(&bridge, &state, false).into_iter().next())
@@ -1437,13 +1438,10 @@ fn persist_write(dir: &std::path::Path, name: &str, bytes: &[u8]) {
 /// this file". A user who changes the scale by hand keeps it: the sidecar already says it was
 /// applied, so nothing is re-applied.
 #[allow(dead_code)]
-fn device_scale_first_time(dir: &std::path::Path) -> bool {
-    let marker = dir.join("device_class");
-    if std::fs::read_to_string(&marker).ok().is_some_and(|saved| saved.trim() == "scaled") {
-        return false;
-    }
-    persist_write(dir, "device_class", b"scaled");
-    true
+fn device_scale_pending(dir: &std::path::Path) -> bool {
+    // Check only: the marker is written after the seeded scale has been saved (see
+    // AndroidShell::new), so a launch that dies in between retries instead of losing it.
+    !std::fs::read_to_string(dir.join("device_class")).ok().is_some_and(|saved| saved.trim() == "scaled")
 }
 
 fn persist_load(inner: &mut SolveApp, dir: &std::path::Path) {
@@ -1490,7 +1488,31 @@ impl AndroidShell {
     fn new(mut inner: SolveApp, app: AndroidApp, saf_bridge: saf::Bridge, saf_state: std::sync::Arc<SafState>, saf_inbox: SafInbox) -> Self {
         let persist = persist_dir(&app);
         if let Some(dir) = &persist {
+            // Seed the mobile UI scale before loading: the app applies its ui_scale
+            // preference every frame, overwriting the creation-time zoom. Only a prefs file
+            // still at the upstream default (1.0) is seeded; a user's own choice is kept.
+            // With no prefs file yet, seeding waits for the launch that creates one.
+            let mut mark_scaled = false;
+            if device_is_high_density(&app) == Some(true) && device_scale_pending(dir) {
+                if let Some(bytes) = persist_read(dir, "prefs.json") {
+                    mark_scaled = true;
+                    if let Ok(mut value) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+                        let current = value.get("ui_scale").and_then(|v| v.as_f64());
+                        if current.is_none() || (current.unwrap() - 1.0).abs() < 0.001 {
+                            if let Some(obj) = value.as_object_mut() {
+                                obj.insert("ui_scale".to_string(), serde_json::json!(0.75));
+                                if let Ok(encoded) = serde_json::to_vec(&value) {
+                                    persist_write(dir, "prefs.json", &encoded);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             persist_load(&mut inner, dir);
+            if mark_scaled {
+                persist_write(dir, "device_class", b"scaled");
+            }
         }
         Self { inner, app, modifiers: egui::Modifiers::default(), fullscreen_applied: false, probe: InputProbe::default(), bars_theme: None, back_pending: false, closing: false, close_asked: false, saf_bridge, saf_state, saf_inbox, intent_warmup: 2, persist, persist_last: None }
     }
@@ -1644,13 +1666,14 @@ impl AndroidShell {
     /// app. `close_requested` is the desktop's own check — the desktop runs it when its window
     /// closes — so the app opens the same "Do you want to quit without saving unsaved changes?"
     /// prompt it shows on the desktop instead of vanishing with unsaved work.
-    fn request_close(&mut self) {
+    fn request_close(&mut self, ctx: &egui::Context) {
         if self.closing {
             return;
         }
         log::info!("Android: the app asked to close");
-        self.closing = true;
-        finish_activity(&self.app);
+        // SolidCraft fields the desktop window-close path itself (dirty checks, on_exit):
+        // send a real viewport Close and let it decide, instead of finishing behind its back.
+        ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
     }
 
     /// Emit egui `Copy`/`Cut`/`Paste` events for Ctrl/Cmd+C/X/V key presses.
@@ -1726,7 +1749,7 @@ impl eframe::App for AndroidShell {
                     // dismissed); don't ask it again straight away.
                     self.close_asked = false;
                 } else {
-                    self.request_close();
+                    self.request_close(ui.ctx());
                 }
             }
         }
@@ -1734,7 +1757,7 @@ impl eframe::App for AndroidShell {
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         mobile_text_bar::process_raw_input(ctx, raw);
-        touch_gestures::process_raw_input(ctx, raw);
+        touch_gestures::process_taps_only(ctx, raw); // native pinch/pan via winit PanGesture; builder layer only adds tap undo/redo
         self.probe.observe(raw);
         self.refresh_fullscreen(raw);
         apply_android_modifiers(&mut self.modifiers, raw);
@@ -1792,7 +1815,7 @@ fn android_main(android_app: android_activity::AndroidApp) {
     let (control_tx, control_rx) = std::sync::mpsc::channel();
     if let Ok(mut g) = CONTROL_TX.lock() { *g = Some(control_tx); }
     let inner = SolveApp::new(Session::default(), platform_services).with_control(control_rx);
-    let _mcp_endpoint = mcp_http::start_mcp_service("SolidCraft".into(), "0.40.0-rc.3".into(), Arc::new(|| ALIVE.load(Ordering::Relaxed)));
+    let _mcp_endpoint = mcp_http::start_mcp_service("SolidCraft".into(), "0.40.0-rc.3".into(), Arc::new(|| ALIVE.load(Ordering::Relaxed)), app_data_dir(&android_app));
     let mut shell = AndroidShell::new(inner, android_app.clone(), saf_bridge, saf_state, saf_inbox);
     let mut options = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu,

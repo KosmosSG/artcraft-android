@@ -32,7 +32,6 @@ import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.util.DisplayMetrics;
-import android.util.Log;
 import android.view.ActionMode;
 import android.view.DragEvent;
 import android.view.DragAndDropPermissions;
@@ -90,12 +89,35 @@ import java.util.concurrent.atomic.AtomicInteger;
  * hand-edit it in the app checkout. Put persistent customizations in an adapter under adapters/.
  */
 public final class __CLASS__ extends NativeActivity {
+
+    /**
+     * Stderr logger used instead of the platform logger: diagnostics still reach
+     * logcat for on-device debugging, but no platform logger calls (which would
+     * expose diagnostic strings in release builds) are shipped.
+     */
+    private static final class ALogger {
+        private static int emit(char level, String tag, String msg, Throwable tr) {
+            System.err.format("%c/%s: %s%n", level, tag == null ? "" : tag, msg);
+            if (tr != null) {
+                tr.printStackTrace(System.err);
+            }
+            return 0;
+        }
+        static int i(String tag, String msg) { return emit('I', tag, msg, null); }
+        static int i(String tag, String msg, Throwable tr) { return emit('I', tag, msg, tr); }
+        static int w(String tag, String msg) { return emit('W', tag, msg, null); }
+        static int w(String tag, String msg, Throwable tr) { return emit('W', tag, msg, tr); }
+        static int e(String tag, String msg) { return emit('E', tag, msg, null); }
+        static int e(String tag, String msg, Throwable tr) { return emit('E', tag, msg, tr); }
+    }
     private static final String TAG = "__TAG__";
     private static final int REQ_OPEN = 0x5043;
     private static final int REQ_SAVE = 0x5044;
     private static final int REQ_FOLDER = 0x5046;
     private static final int REQ_PERMISSIONS = 0x5045;
     private static final String PREFS = "__PACKAGE___saf_uri_map";
+    /** Marks a {@code uri:} entry whose document the Save picker created (key: this prefix + staged path). */
+    private static final String SAVE_TARGET_MARKER = "save:";
     private final ConcurrentLinkedQueue<String> results = new ConcurrentLinkedQueue<>();
     /**
      * Font import results (File &gt; Add Font File… / Add Font Folder…). They have their own queue
@@ -135,11 +157,23 @@ public final class __CLASS__ extends NativeActivity {
     private View.OnApplyWindowInsetsListener chainedInsetsListener;
 
     private final ConcurrentLinkedQueue<String> imeQueue = new ConcurrentLinkedQueue<>();
-    private ArtCraftInputView inputView;
+    private volatile ArtCraftInputView inputView;
+    private boolean lastHardwareKeyboardActive = false;
+
+    private boolean isHardwareKeyboardActive() {
+        try {
+            Configuration cfg = getResources().getConfiguration();
+            return cfg.keyboard == Configuration.KEYBOARD_QWERTY
+                    && cfg.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
 
     private void wakeNativeLoop() {
         try {
             com.artcraft.ime.ArtCraftIme.wake();
+            return;
         } catch (Throwable ignored) {}
         Runnable r = () -> {
             try {
@@ -163,6 +197,21 @@ public final class __CLASS__ extends NativeActivity {
         return (event.getSource() & InputDevice.SOURCE_KEYBOARD) != InputDevice.SOURCE_KEYBOARD;
     }
 
+    private void enqueueImeDelta(int deleteCodePoints, String insertText) {
+        boolean queued = false;
+        for (int i = 0; i < deleteCodePoints; i++) {
+            imeQueue.add("\b");
+            queued = true;
+        }
+        if (insertText != null && !insertText.isEmpty()) {
+            imeQueue.add(insertText);
+            queued = true;
+        }
+        if (queued) {
+            wakeNativeLoop();
+        }
+    }
+
     public void onImeCommit(String text) {
         if (text == null || text.isEmpty()) return;
         imeQueue.add(text);
@@ -170,8 +219,16 @@ public final class __CLASS__ extends NativeActivity {
     }
 
     public void onImeDelete() {
-        imeQueue.add("\b");
-        wakeNativeLoop();
+        onImeDelete(1);
+    }
+
+    public void onImeDelete(int count) {
+        for (int i = 0; i < count; i++) {
+            imeQueue.add("\b");
+        }
+        if (count > 0) {
+            wakeNativeLoop();
+        }
     }
 
     public void onImeEnter() {
@@ -193,24 +250,84 @@ public final class __CLASS__ extends NativeActivity {
         imeShowWithFlags(true);
     }
 
+    private void resetImeComposingSync() {
+        try {
+            if (inputView != null && inputView.getVisibility() == View.VISIBLE) {
+                inputView.clearEditable();
+                InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (imm != null) {
+                    imm.restartInput(inputView);
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static boolean isImeResetKey(KeyEvent event) {
+        if (event == null || event.getAction() != KeyEvent.ACTION_DOWN) {
+            return false;
+        }
+        int code = event.getKeyCode();
+        if (code == KeyEvent.KEYCODE_UNKNOWN
+                || code == KeyEvent.KEYCODE_SHIFT_LEFT || code == KeyEvent.KEYCODE_SHIFT_RIGHT
+                || code == KeyEvent.KEYCODE_CTRL_LEFT || code == KeyEvent.KEYCODE_CTRL_RIGHT
+                || code == KeyEvent.KEYCODE_ALT_LEFT || code == KeyEvent.KEYCODE_ALT_RIGHT
+                || code == KeyEvent.KEYCODE_META_LEFT || code == KeyEvent.KEYCODE_META_RIGHT
+                || code == KeyEvent.KEYCODE_CAPS_LOCK || code == KeyEvent.KEYCODE_NUM_LOCK
+                || code == KeyEvent.KEYCODE_SCROLL_LOCK || code == KeyEvent.KEYCODE_FUNCTION) {
+            return false;
+        }
+        if (event.isCtrlPressed() || event.isMetaPressed() || event.isAltPressed()) {
+            return true;
+        }
+        switch (code) {
+            case KeyEvent.KEYCODE_DPAD_LEFT:
+            case KeyEvent.KEYCODE_DPAD_RIGHT:
+            case KeyEvent.KEYCODE_DPAD_UP:
+            case KeyEvent.KEYCODE_DPAD_DOWN:
+            case KeyEvent.KEYCODE_MOVE_HOME:
+            case KeyEvent.KEYCODE_MOVE_END:
+            case KeyEvent.KEYCODE_PAGE_UP:
+            case KeyEvent.KEYCODE_PAGE_DOWN:
+            case KeyEvent.KEYCODE_TAB:
+            case KeyEvent.KEYCODE_ENTER:
+            case KeyEvent.KEYCODE_NUMPAD_ENTER:
+            case KeyEvent.KEYCODE_ESCAPE:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    public void imeResetComposing() {
+        if (inputView == null) {
+            return;
+        }
+        Runnable r = this::resetImeComposingSync;
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            r.run();
+        } else {
+            runOnUiThread(r);
+        }
+    }
+
     private void imeShowWithFlags(boolean implicit) {
         imeShowImplicitFlag = implicit;
         runOnUiThread(() -> {
             try {
                 if (inputView != null) {
-                    inputView.setVisibility(View.VISIBLE);
-                    inputView.setFocusable(true);
-                    inputView.setFocusableInTouchMode(true);
                     boolean wasVisible = inputView.getVisibility() == View.VISIBLE && inputView.isFocused();
                     if (!wasVisible) {
+                        inputView.clearEditable();
                         inputView.setVisibility(View.VISIBLE);
                         inputView.setFocusable(true);
                         inputView.setFocusableInTouchMode(true);
                         inputView.requestFocus();
                     }
-                    InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-                    if (imm != null) {
-                        imm.showSoftInput(inputView, implicit ? InputMethodManager.SHOW_IMPLICIT : 0);
+                    if (!implicit || !wasVisible) {
+                        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+                        if (imm != null) {
+                            imm.showSoftInput(inputView, implicit ? InputMethodManager.SHOW_IMPLICIT : 0);
+                        }
                     }
                 }
             } catch (Throwable ignored) {}
@@ -266,36 +383,73 @@ public final class __CLASS__ extends NativeActivity {
                 inputView.setVisibility(View.GONE);
                 inputView.setFocusable(false);
                 inputView.setFocusableInTouchMode(false);
+                lastHardwareKeyboardActive = isHardwareKeyboardActive();
             }
         } catch (Throwable e) {
-            Log.e(TAG, "Failed to install input view", e);
+            ALogger.e(TAG, "Failed to install input view", e);
         }
     }
 
     private final class ObservableEditable extends SpannableStringBuilder {
+        // The mirror carries IME typing and composing; a long paragraph pasted through the
+        // keyboard must fit without resetting it mid-paste.
+        private static final int MIRROR_MAX_CHARS = 64 * 1024;
+        private static final int MIRROR_KEEP_CHARS = 4096;
+
         @Override
         public SpannableStringBuilder replace(int start, int end, CharSequence tb, int tbstart, int tbend) {
             if (inputView != null && !inputView.suppressingWatcher) {
-                int deleteCount = end - start;
-                if (deleteCount > 0) {
-                    for (int i = 0; i < deleteCount; i++) {
-                        onImeDelete();
+                int safeStart = Math.max(0, Math.min(start, length()));
+                int safeEnd = Math.max(safeStart, Math.min(end, length()));
+                int oldLen = safeEnd - safeStart;
+                int safeTbStart = (tb != null) ? Math.max(0, Math.min(tbstart, tb.length())) : 0;
+                int safeTbEnd = (tb != null) ? Math.max(safeTbStart, Math.min(tbend, tb.length())) : 0;
+                int newLen = safeTbEnd - safeTbStart;
+
+                CharSequence oldSeq = oldLen > 0 ? subSequence(safeStart, safeEnd) : "";
+                CharSequence newSeq = (newLen > 0 && tb != null) ? tb.subSequence(safeTbStart, safeTbEnd) : "";
+
+                // Diff by Unicode code-point boundaries so extending a composing word ("hell" -> "hello")
+                // emits only the new suffix ("o") instead of N backspaces + the full word, and so
+                // supplementary-plane characters (emoji) delete as 1 code point instead of 2 UTF-16 units.
+                int prefix = 0;
+                while (prefix < oldLen && prefix < newLen) {
+                    int cpOld = Character.codePointAt(oldSeq, prefix);
+                    int cpNew = Character.codePointAt(newSeq, prefix);
+                    if (cpOld != cpNew) {
+                        break;
                     }
-                }
-                int insertCount = tbend - tbstart;
-                if (insertCount > 0 && tb != null) {
-                    String inserted = tb.subSequence(tbstart, tbend).toString();
-                    if (!inserted.isEmpty()) {
-                        onImeCommit(inserted);
+                    int step = Character.charCount(cpOld);
+                    if (prefix + step > oldLen || prefix + step > newLen) {
+                        break;
                     }
+                    prefix += step;
                 }
+
+                int deleteCodePoints = (prefix < oldLen)
+                        ? Character.codePointCount(oldSeq, prefix, oldLen)
+                        : 0;
+                String inserted = (prefix < newLen)
+                        ? newSeq.subSequence(prefix, newLen).toString()
+                        : "";
+                enqueueImeDelta(deleteCodePoints, inserted);
             }
             SpannableStringBuilder result = super.replace(start, end, tb, tbstart, tbend);
-            if (inputView != null && !inputView.suppressingWatcher && length() > 2000) {
+            // Long typing or a pasted paragraph can outgrow the mirror. When nothing is
+            // composing, reset it whole: the next commit queues only its own text. While a
+            // word is composing, keep the tail up to and including it instead, so the input
+            // method's final commit still diffs against a suffix of the document.
+            if (inputView != null && !inputView.suppressingWatcher && length() > MIRROR_MAX_CHARS) {
+                boolean composing = BaseInputConnection.getComposingSpanStart(this) >= 0;
                 inputView.suppressingWatcher = true;
                 try {
-                    super.delete(0, length() - 500);
-                    Selection.setSelection(this, length());
+                    if (composing) {
+                        super.delete(0, length() - MIRROR_KEEP_CHARS);
+                        Selection.setSelection(this, length());
+                    } else {
+                        super.clear();
+                        Selection.setSelection(this, 0);
+                    }
                 } finally {
                     inputView.suppressingWatcher = false;
                 }
@@ -316,9 +470,14 @@ public final class __CLASS__ extends NativeActivity {
             setWillNotDraw(true);
         }
 
+        public boolean hasEditableContent() {
+            return editable.length() > 0 || BaseInputConnection.getComposingSpanStart(editable) >= 0;
+        }
+
         public void clearEditable() {
             suppressingWatcher = true;
             try {
+                BaseInputConnection.removeComposingSpans(editable);
                 editable.clear();
                 Selection.setSelection(editable, 0);
             } finally {
@@ -331,7 +490,8 @@ public final class __CLASS__ extends NativeActivity {
             suppressingWatcher = true;
             try {
                 int len = editable.length();
-                editable.delete(len - 1, len);
+                int count = Character.charCount(Character.codePointBefore(editable, len));
+                editable.delete(Math.max(0, len - count), len);
                 Selection.setSelection(editable, editable.length());
             } finally {
                 suppressingWatcher = false;
@@ -350,7 +510,13 @@ public final class __CLASS__ extends NativeActivity {
 
         @Override
         public InputConnection onCreateInputConnection(EditorInfo outAttrs) {
-            outAttrs.inputType = InputType.TYPE_CLASS_TEXT;
+            int inputType = InputType.TYPE_CLASS_TEXT;
+            if (isHardwareKeyboardActive()) {
+                inputType |= InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
+            }
+            outAttrs.inputType = inputType;
+            outAttrs.initialSelStart = Selection.getSelectionStart(editable);
+            outAttrs.initialSelEnd = Selection.getSelectionEnd(editable);
             outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN;
             outAttrs.contentMimeTypes = new String[] {
                 "image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif", "image/*"
@@ -368,7 +534,7 @@ public final class __CLASS__ extends NativeActivity {
                             try {
                                 inputContentInfo.requestPermission();
                             } catch (Exception e) {
-                                Log.e(TAG, "InputContentInfo requestPermission failed", e);
+                                ALogger.e(TAG, "InputContentInfo requestPermission failed", e);
                                 return false;
                             }
                         }
@@ -388,7 +554,7 @@ public final class __CLASS__ extends NativeActivity {
                                         }
                                     } catch (Throwable ignored) {}
                                 } catch (Exception e) {
-                                    Log.e(TAG, "Could not stage committed content: " + uri, e);
+                                    ALogger.e(TAG, "Could not stage committed content: " + uri, e);
                                 } finally {
                                     try {
                                         inputContentInfo.releasePermission();
@@ -402,24 +568,51 @@ public final class __CLASS__ extends NativeActivity {
                 }
 
                 @Override
-                public boolean sendKeyEvent(KeyEvent event) {
-                    if (event != null && !isFromSoftKeyboard(event)) {
-                        return super.sendKeyEvent(event);
+                public boolean deleteSurroundingText(int beforeLength, int afterLength) {
+                    // The mirror Editable only holds text typed through the IME since the last
+                    // reset, not the document: a backspace over document text deletes nothing
+                    // in the mirror and the watcher diff stays silent, so the editor never sees
+                    // it. Delete from the mirror ourselves (watcher suppressed there) and queue
+                    // the deletions directly, one \b per code point.
+                    for (int i = 0; i < beforeLength; i++) {
+                        deleteLastFromEditable();
                     }
-                    if (event != null && isFromSoftKeyboard(event)) {
-                        if (event.getAction() == KeyEvent.ACTION_DOWN) {
-                            if (event.getKeyCode() == KeyEvent.KEYCODE_DEL) {
-                                deleteLastFromEditable();
-                                onImeDelete();
-                                return true;
-                            } else if (event.getKeyCode() == KeyEvent.KEYCODE_ENTER) {
-                                onImeEnter();
-                                return true;
-                            }
-                        } else if (event.getAction() == KeyEvent.ACTION_UP) {
-                            if (event.getKeyCode() == KeyEvent.KEYCODE_DEL || event.getKeyCode() == KeyEvent.KEYCODE_ENTER) {
-                                return true;
-                            }
+                    if (beforeLength > 0) {
+                        onImeDelete(beforeLength);
+                    }
+                    if (afterLength > 0) {
+                        suppressingWatcher = true;
+                        try {
+                            super.deleteSurroundingText(0, afterLength);
+                        } finally {
+                            suppressingWatcher = false;
+                        }
+                    }
+                    return true;
+                }
+
+                @Override
+                public boolean deleteSurroundingTextInCodePoints(int beforeLength, int afterLength) {
+                    return deleteSurroundingText(beforeLength, afterLength);
+                }
+
+                @Override
+                public boolean sendKeyEvent(KeyEvent event) {
+                    // DEL/ENTER from any keyboard (soft or hardware) queue directly: the mirror
+                    // may be empty or just reset, in which case letting the default
+                    // implementation delete from it queues nothing and the editor never deletes.
+                    if (event != null && event.getAction() == KeyEvent.ACTION_DOWN) {
+                        if (event.getKeyCode() == KeyEvent.KEYCODE_DEL) {
+                            deleteLastFromEditable();
+                            onImeDelete();
+                            return true;
+                        } else if (event.getKeyCode() == KeyEvent.KEYCODE_ENTER) {
+                            onImeEnter();
+                            return true;
+                        }
+                    } else if (event != null && event.getAction() == KeyEvent.ACTION_UP) {
+                        if (event.getKeyCode() == KeyEvent.KEYCODE_DEL || event.getKeyCode() == KeyEvent.KEYCODE_ENTER) {
+                            return true;
                         }
                     }
                     return super.sendKeyEvent(event);
@@ -429,6 +622,46 @@ public final class __CLASS__ extends NativeActivity {
                 public boolean performEditorAction(int actionCode) {
                     onImeEnter();
                     return true;
+                }
+
+                @Override
+                public boolean performContextMenuAction(int id) {
+                    // Keyboards and the selection toolbar deliver Paste as a context menu
+                    // action. BaseInputConnection handles it only for a TextView target and
+                    // this view is not one, so read the clipboard and commit its text through
+                    // the mirror, which queues the IME delta the editor applies.
+                    if (id == android.R.id.paste) {
+                        try {
+                            android.content.ClipboardManager clipboard = (android.content.ClipboardManager) getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                            if (clipboard != null && clipboard.hasPrimaryClip()) {
+                                ClipData clip = clipboard.getPrimaryClip();
+                                // Only paste textual clips: this app itself puts a
+                                // content:// URI clip on the clipboard when an image is
+                                // copied, and coerceToText would insert that URI as text.
+                                boolean textual = false;
+                                android.content.ClipDescription description = clip != null ? clip.getDescription() : null;
+                                if (description != null) {
+                                    for (int i = 0; i < description.getMimeTypeCount(); i++) {
+                                        String mime = description.getMimeType(i);
+                                        if (mime != null && mime.startsWith("text/") && !mime.equals("text/uri-list")) {
+                                            textual = true;
+                                            break;
+                                        }
+                                    }
+                                }
+                                // A URI item (a file/URI clip) is not document text: never
+                                // resolve or paste its URI string.
+                                if (textual && clip.getItemCount() > 0 && clip.getItemAt(0).getUri() == null) {
+                                    CharSequence text = clip.getItemAt(0).coerceToText(ArtCraftInputView.this.getContext());
+                                    if (text != null && text.length() > 0) {
+                                        commitText(text, 1);
+                                    }
+                                }
+                            }
+                        } catch (Throwable ignored) {}
+                        return true;
+                    }
+                    return super.performContextMenuAction(id);
                 }
             };
         }
@@ -489,7 +722,7 @@ public final class __CLASS__ extends NativeActivity {
                         return false;
                 }
             } catch (Throwable error) {
-                Log.e(TAG, "Could not handle a dragged file", error);
+                ALogger.e(TAG, "Could not handle a dragged file", error);
                 return false;
             }
         }
@@ -518,18 +751,31 @@ public final class __CLASS__ extends NativeActivity {
     public String safFilesDir() { return appStorageDir().getAbsolutePath(); }
 
     /**
-     * True when the screen is less dense (below 600 dpi) — phones — so the launch applies the app's
-     * own scale; denser screens (tablets and high-density displays) stay at Auto.
-     *
-     * The test is {@link DisplayMetrics#densityDpi}, the screen's density as Android reports it
-     * (160 dpi is the baseline where one dp is one pixel), including the user's Display Size
-     * setting, because that is the density the app is actually drawn at.
+     * True on phones: the display's smallest side is below 600 dp, so the launch applies the
+     * app's own phone scale; tablets, desktops and PC-class devices (ChromeOS, DeX) stay at Auto.
+     * It measures the display (getRealMetrics), not this window, so a phone-sized window on a
+     * large screen is not taken for a phone. It is a width-in-dp test, not a density test: a
+     * high-density phone is still a phone, and a low-density tablet is not.
      */
     public boolean isHighDensityDevice() {
         try {
-            return getResources().getConfiguration().smallestScreenWidthDp < 600;
+            // The display's smallest width, not this window's: a phone-sized window on a
+            // Chromebook, in DeX or in a freeform window is still on a large screen and must not
+            // get the phone interface scale (#199, #212). PC-class devices never do.
+            android.content.pm.PackageManager pm = getPackageManager();
+            if (pm.hasSystemFeature("android.hardware.type.pc")
+                    || pm.hasSystemFeature("org.chromium.arc")
+                    || pm.hasSystemFeature("org.chromium.arc.device_management")) {
+                return false;
+            }
+            android.util.DisplayMetrics real = new android.util.DisplayMetrics();
+            getWindowManager().getDefaultDisplay().getRealMetrics(real);
+            if (real.density <= 0f) {
+                return getResources().getConfiguration().smallestScreenWidthDp < 600;
+            }
+            return Math.min(real.widthPixels, real.heightPixels) / real.density < 600f;
         } catch (Throwable error) {
-            Log.w(TAG, "Could not read screen size; leaving UI scale at Auto", error);
+            ALogger.w(TAG, "Could not read screen size; leaving UI scale at Auto", error);
             return false;
         }
     }
@@ -563,7 +809,7 @@ public final class __CLASS__ extends NativeActivity {
                 }
             }
         } catch (Throwable t) {
-            android.util.Log.w("ArtcraftStorage", "Legacy migration error: " + t.getMessage());
+            ALogger.w("ArtcraftStorage", "Legacy migration error: " + t.getMessage());
         }
     }
 
@@ -654,7 +900,7 @@ public final class __CLASS__ extends NativeActivity {
                     }
                 }
             } catch (Exception e) {
-                Log.e(TAG, "Could not request file access", e);
+                ALogger.e(TAG, "Could not request file access", e);
             }
             // Microphone permission is only requested by apps that need it via safRequestMicrophonePermission()
         });
@@ -826,7 +1072,7 @@ public final class __CLASS__ extends NativeActivity {
             window.setStatusBarColor(0x00000000);
             window.setNavigationBarColor(0x00000000);
         } catch (Throwable error) {
-            Log.i(TAG, "This device does not accept transparent system bars", error);
+            ALogger.i(TAG, "This device does not accept transparent system bars", error);
         }
     }
 
@@ -923,7 +1169,7 @@ public final class __CLASS__ extends NativeActivity {
                 dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_UNKNOWN));
             } catch (Throwable ignored) {}
         } catch (Throwable error) {
-            Log.i(TAG, "Could not inset the interface below the window's title bar", error);
+            ALogger.i(TAG, "Could not inset the interface below the window's title bar", error);
         }
     }
 
@@ -954,7 +1200,7 @@ public final class __CLASS__ extends NativeActivity {
             // laid out, which is the first moment its insets are known.
             decor.requestApplyInsets();
         } catch (Throwable error) {
-            Log.i(TAG, "Could not watch the window's title-bar insets", error);
+            ALogger.i(TAG, "Could not watch the window's title-bar insets", error);
         }
     }
 
@@ -982,9 +1228,21 @@ public final class __CLASS__ extends NativeActivity {
     public void onConfigurationChanged(android.content.res.Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         refreshWindowInsets();
+        boolean hwKeyboard = (newConfig.keyboard == Configuration.KEYBOARD_QWERTY
+                && newConfig.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO);
+        if (hwKeyboard != lastHardwareKeyboardActive) {
+            lastHardwareKeyboardActive = hwKeyboard;
+            if (inputView != null && inputView.getVisibility() == View.VISIBLE) {
+                inputView.clearEditable();
+                InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (imm != null) {
+                    imm.restartInput(inputView);
+                }
+            }
+        }
         int uiMode = newConfig.uiMode & Configuration.UI_MODE_NIGHT_MASK;
         boolean isDark = (uiMode == Configuration.UI_MODE_NIGHT_YES);
-        Log.i(TAG, "System theme changed: " + (isDark ? "dark" : "light"));
+        ALogger.i(TAG, "System theme changed: " + (isDark ? "dark" : "light"));
         // Wake native event loop so egui immediately re-renders with the new theme
         try {
             dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_UNKNOWN));
@@ -1028,7 +1286,7 @@ public final class __CLASS__ extends NativeActivity {
                     insetsController.setAppearanceLightNavigationBars(lightTheme);
                 }
             } catch (Throwable error) {
-                Log.e(TAG, "Could not style the system-bar icons", error);
+                ALogger.e(TAG, "Could not style the system-bar icons", error);
             }
         });
     }
@@ -1049,14 +1307,14 @@ public final class __CLASS__ extends NativeActivity {
                 decor.post(() -> suppressLongClick(decor));
             }
         } catch (Throwable error) {
-            Log.i(TAG, "Could not suppress selection handles on the content views", error);
+            ALogger.i(TAG, "Could not suppress selection handles on the content views", error);
         }
     }
 
     private void suppressLongClick(View view) {
         if (view == null) return;
         view.setLongClickable(false);
-        view.setOnLongClickListener(v -> true);
+        view.setOnLongClickListener(v -> v != null);
         view.setOnHoverListener(null);
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
@@ -1088,10 +1346,10 @@ public final class __CLASS__ extends NativeActivity {
                 originalSpeakerphoneOn = audioManager.isSpeakerphoneOn();
                 audioManager.setMode(AudioManager.MODE_IN_COMMUNICATION);
                 audioManager.setSpeakerphoneOn(true);
-                Log.i(TAG, "Configured audio routing for telephony/speakerphone");
+                ALogger.i(TAG, "Configured audio routing for telephony/speakerphone");
             }
         } catch (Throwable error) {
-            Log.e(TAG, "Could not configure audio routing", error);
+            ALogger.e(TAG, "Could not configure audio routing", error);
         }
     }
 
@@ -1121,7 +1379,7 @@ public final class __CLASS__ extends NativeActivity {
                                 out.write(buf, 0, read);
                             }
                             out.flush();
-                            Log.i(TAG, "Extracted asset: " + target.getAbsolutePath() + " (" + target.length() + " bytes)");
+                            ALogger.i(TAG, "Extracted asset: " + target.getAbsolutePath() + " (" + target.length() + " bytes)");
                         } catch (Throwable ignored) {}
                     }
                 }
@@ -1132,6 +1390,7 @@ public final class __CLASS__ extends NativeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        getWindow().getDecorView().setFilterTouchesWhenObscured(true);
         setupAudioRouting();
         extractAssetsIfNeeded();
         applyEdgeToEdge();
@@ -1177,18 +1436,18 @@ public final class __CLASS__ extends NativeActivity {
                 audioManager.setMode(originalAudioMode);
             }
         } catch (Throwable error) {
-            Log.e(TAG, "Could not restore audio routing", error);
+            ALogger.e(TAG, "Could not restore audio routing", error);
         }
         if (isFinishing()) {
             io.shutdown();
             try {
                 if (!io.awaitTermination(20, TimeUnit.SECONDS)) {
-                    Log.w(TAG, "staged copies still copying after 20 s; ending anyway");
+                    ALogger.w(TAG, "staged copies still copying after 20 s; ending anyway");
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
-            Log.i(TAG, "finished; ending the process");
+            ALogger.i(TAG, "finished; ending the process");
             android.os.Process.killProcess(android.os.Process.myPid());
         }
         super.onDestroy();
@@ -1244,6 +1503,7 @@ public final class __CLASS__ extends NativeActivity {
      * app's own text engine can register them; nothing outside the sandbox is touched.
      */
     public void safRequestFontFiles(long id, boolean multiple) {
+    ALogger.i(TAG, "safRequestFontFiles requested (multiple=" + multiple + ")");
         runOnUiThread(() -> {
             try {
                 Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -1276,6 +1536,7 @@ public final class __CLASS__ extends NativeActivity {
         });
     }
     public void safRequestOpen(long id, boolean multiple) {
+    ALogger.i(TAG, "safRequestOpen requested (multiple=" + multiple + ")");
         runOnUiThread(() -> {
             try {
                 Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -1321,7 +1582,7 @@ public final class __CLASS__ extends NativeActivity {
                         android.view.PointerIcon.getSystemIcon(this, pointerIconType);
                 applyPointerIconRecursive(decor, icon);
             } catch (Throwable error) {
-                Log.w(TAG, "Could not set surface pointer icon", error);
+                ALogger.w(TAG, "Could not set surface pointer icon", error);
             }
         });
     }
@@ -1358,7 +1619,7 @@ public final class __CLASS__ extends NativeActivity {
                         );
                         intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, docsTreeUri);
                     } catch (Exception e) {
-                        Log.w(TAG, "Could not set initial tree URI for folder picker", e);
+                        ALogger.w(TAG, "Could not set initial tree URI for folder picker", e);
                     }
                 }
                 requestIds.put(REQ_FOLDER, id);
@@ -1460,7 +1721,7 @@ public final class __CLASS__ extends NativeActivity {
                 Uri target = renameDocument(uri, name);
                 if (!target.equals(uri)) persistPermission(target, data);
                 File stage = newStageFile(name, target);
-                rememberUri(stage, target);
+                rememberUri(stage, target, true);
                 enqueueSave(id, stage.getAbsolutePath());
             } catch (Exception e) {
                 enqueueError(id, kind, e.toString());
@@ -1505,8 +1766,9 @@ public final class __CLASS__ extends NativeActivity {
      *
      * <p>The app may write a sibling of the staged path it was handed — GridCraft appends or
      * replaces the extension after the picker returns, so "Book" becomes "Book.xlsx". The exact
-     * path has no mapping then; fall back to the staged path in the same folder with the same
-     * stem, which is what the user actually chose.</p>
+     * path has no mapping then; fall back to the Save target in the same folder with the same
+     * stem, which is what the user actually chose. A document that was opened, not saved, is
+     * never the fallback (see {@link #uriForSibling}).</p>
      *
      * <p>0B saves are prevented by flushing the output stream and ensuring the staged file is
      * fully written before commit. The commit streams the entire file to SAF, so a partial write
@@ -1519,7 +1781,7 @@ public final class __CLASS__ extends NativeActivity {
             if (uriText == null) return "NONE";
             Uri uri = Uri.parse(uriText);
             if (!"content".equalsIgnoreCase(uri.getScheme())) {
-                Log.e(TAG, "safCommit refusing non-content URI: " + uri);
+                ALogger.e(TAG, "safCommit refusing non-content URI: " + uri);
                 return "ERROR: Only content:// URIs are supported for SAF commit";
             }
             File srcFile = new File(path);
@@ -1540,12 +1802,12 @@ public final class __CLASS__ extends NativeActivity {
                         total += count;
                     }
                     target.flush();
-                    Log.i(TAG, "Committed " + total + " bytes from " + path + " to " + uri);
+                    ALogger.i(TAG, "Committed " + total + " bytes from " + path + " to " + uri);
                 }
             }
             return "OK";
         } catch (Exception e) {
-            Log.e(TAG, "Could not write a selected document", e);
+            ALogger.e(TAG, "Could not write a selected document", e);
             return "ERROR: Could not write the selected document: " + e.getMessage();
         }
     }
@@ -1616,21 +1878,60 @@ public final class __CLASS__ extends NativeActivity {
         return parent == null ? stem : new File(parent, stem).getAbsolutePath();
     }
 
-    /** The remembered URI of a staged path whose extension the app rewrote, if there is one. */
+    /**
+     * The SAF document a write to an unmapped staged {@code path} belongs to, or {@code null}.
+     * Only a document the Save picker created in the same folder qualifies (a Save target, see
+     * {@link #rememberUri(File, Uri, boolean)}): first one whose whole name the write extends
+     * ("Book" written as "Book.xlsx"), else the one Save target sharing its stem when the app replaced the
+     * extension (several such targets leave it unresolved). Nothing is resolved while a document that
+     * was opened shares the name in that folder: an opened document is only ever written back
+     * from its own exact path, and a file of another type beside it (PhotoCraft's RAW Develop
+     * writes {@code photo.xmp} beside an opened {@code photo.CR2}) is pushed neither into it nor
+     * into an older save of the same name. A skipped write is logged.
+     */
     private String uriForSibling(String path) {
+        File target = new File(path);
+        File targetParent = target.getParentFile();
+        String targetName = target.getName();
         String stem = stagedStem(path);
-        String fallback = null;
+        String extended = null;
+        int extendedLength = -1;
+        String replaced = null;
+        int replacedCount = 0;
+        String opened = null;
         try {
-            for (Map.Entry<String, ?> entry : getSharedPreferences(PREFS, MODE_PRIVATE).getAll().entrySet()) {
+            Map<String, ?> all = getSharedPreferences(PREFS, MODE_PRIVATE).getAll();
+            for (Map.Entry<String, ?> entry : all.entrySet()) {
                 if (!entry.getKey().startsWith("uri:") || !(entry.getValue() instanceof String uriText)) continue;
                 String staged = entry.getKey().substring("uri:".length());
-                if (staged.equals(stem)) return uriText;
-                if (fallback == null && stagedStem(staged).equals(stem)) fallback = uriText;
+                File stagedFile = new File(staged);
+                File stagedParent = stagedFile.getParentFile();
+                if (targetParent == null ? stagedParent != null : !targetParent.equals(stagedParent)) continue;
+                boolean extendsName = targetName.startsWith(stagedFile.getName() + ".");
+                if (!extendsName && !stagedStem(staged).equals(stem)) continue;
+                if (!all.containsKey(SAVE_TARGET_MARKER + staged)) {
+                    opened = staged;
+                } else if (extendsName) {
+                    if (stagedFile.getName().length() > extendedLength) {
+                        extended = uriText;
+                        extendedLength = stagedFile.getName().length();
+                    }
+                } else {
+                    replaced = uriText;
+                    replacedCount++;
+                }
             }
         } catch (Exception e) {
-            Log.w(TAG, "Could not look up a staged document", e);
+            ALogger.w(TAG, "Could not look up a staged document", e);
         }
-        return fallback;
+        if (extended != null && opened == null) return extended;
+        if (opened != null) {
+            ALogger.w(TAG, "Not writing " + path + " into a document: " + opened + " beside it was opened, not saved there");
+            return null;
+        }
+        if (replacedCount == 1) return replaced;
+        if (replacedCount > 1) ALogger.w(TAG, "Not writing " + path + " into a document: several saved documents share its name");
+        return null;
     }
 
     /**
@@ -1763,47 +2064,79 @@ public final class __CLASS__ extends NativeActivity {
             int flags = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
             if (flags != 0) getContentResolver().takePersistableUriPermission(uri, flags);
         } catch (Exception e) {
-            Log.i(TAG, "Provider did not offer a persistable grant for " + uri, e);
+            ALogger.i(TAG, "Provider did not offer a persistable grant for " + uri, e);
         }
     }
 
+    /** Remember the document a staged copy was opened from (see {@link #rememberUri(File, Uri, boolean)}). */
     private void rememberUri(File path, Uri uri) {
+        rememberUri(path, uri, false);
+    }
+
+    /**
+     * Map a staged path to its SAF document. {@code saveTarget} marks the document the Save picker
+     * created, the only kind {@link #uriForSibling} may resolve a sibling write to; mapping a path
+     * as opened clears the mark it may have kept from an earlier save.
+     */
+    private void rememberUri(File path, Uri uri, boolean saveTarget) {
         if (uri == null || !"content".equalsIgnoreCase(uri.getScheme())) {
-            Log.w(TAG, "Refusing to remember non-content URI for path: " + path + ", uri: " + uri);
+            ALogger.w(TAG, "Refusing to remember non-content URI for path: " + path + ", uri: " + uri);
             return;
         }
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("uri:" + path.getAbsolutePath(), uri.toString()).commit();
+        SharedPreferences.Editor edit = getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("uri:" + path.getAbsolutePath(), uri.toString());
+        if (saveTarget) edit.putBoolean(SAVE_TARGET_MARKER + path.getAbsolutePath(), true);
+        else edit.remove(SAVE_TARGET_MARKER + path.getAbsolutePath());
+        edit.commit();
     }
 
     private void copyUriToFile(Uri uri, File destination) throws Exception {
-        try (android.os.ParcelFileDescriptor pfd = getContentResolver().openFileDescriptor(uri, "r")) {
-            if (pfd != null) {
-                try (FileInputStream in = new FileInputStream(pfd.getFileDescriptor());
-                     FileOutputStream out = new FileOutputStream(destination)) {
-                    java.nio.channels.FileChannel inChannel = in.getChannel();
-                    java.nio.channels.FileChannel outChannel = out.getChannel();
-                    long size = inChannel.size();
-                    long transferred = 0;
-                    while (transferred < size) {
-                        long count = outChannel.transferFrom(inChannel, transferred, size - transferred);
-                        if (count <= 0) break;
-                        transferred += count;
-                    }
-                    if (size > 0 && transferred == size) {
-                        out.flush();
-                        return;
+        long copied = 0;
+        if ("file".equalsIgnoreCase(uri.getScheme())) {
+            String path = uri.getPath();
+            if (path == null) throw new Exception("Android gave a file URI without a path: " + uri);
+            try (InputStream in = new FileInputStream(path);
+                 FileOutputStream out = new FileOutputStream(destination)) {
+                copied = copyStreamBytes(in, out);
+            }
+        } else {
+            // Some providers report no (or a stale) size on their descriptor — cloud storage,
+            // browser download providers, web converters — so trust the bytes: read the
+            // descriptor to end-of-file instead of the size the provider reports (#294).
+            try (android.os.ParcelFileDescriptor pfd = getContentResolver().openFileDescriptor(uri, "r")) {
+                if (pfd != null) {
+                    try (FileInputStream in = new FileInputStream(pfd.getFileDescriptor());
+                         FileOutputStream out = new FileOutputStream(destination)) {
+                        copied = copyStreamBytes(in, out);
                     }
                 }
+            } catch (Exception ignored) { }
+            if (copied == 0) {
+                InputStream input = getContentResolver().openInputStream(uri);
+                if (input == null) throw new Exception("Android document provider did not open the selected file");
+                try (InputStream in = input; FileOutputStream out = new FileOutputStream(destination)) {
+                    copied = copyStreamBytes(in, out);
+                }
             }
-        } catch (Exception ignored) { }
-        InputStream input = getContentResolver().openInputStream(uri);
-        if (input == null) throw new Exception("Android document provider did not open the selected file");
-        try (InputStream in = input; FileOutputStream out = new FileOutputStream(destination)) {
-            byte[] buffer = new byte[256 * 1024];
-            int count;
-            while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
-            out.flush();
         }
+        if (copied <= 0) {
+            // Never hand the app a zero-byte "document" the user picked (#294).
+            destination.delete();
+            throw new Exception("Android document provider returned 0 bytes for " + uri);
+        }
+    }
+
+    /** Copies every byte of {@code in} to {@code out} and returns the count written. */
+    private static long copyStreamBytes(InputStream in, FileOutputStream out) throws Exception {
+        byte[] buffer = new byte[256 * 1024];
+        long total = 0;
+        int count;
+        while ((count = in.read(buffer)) != -1) {
+            if (count == 0) continue;
+            out.write(buffer, 0, count);
+            total += count;
+        }
+        out.flush();
+        return total;
     }
 
     /**
@@ -1835,10 +2168,10 @@ public final class __CLASS__ extends NativeActivity {
         }
         List<Uri> validUris = new ArrayList<>();
         for (Uri uri : uris) {
-            if (uri != null && "content".equalsIgnoreCase(uri.getScheme())) {
+            if (uri != null && ("content".equalsIgnoreCase(uri.getScheme()) || "file".equalsIgnoreCase(uri.getScheme()))) {
                 validUris.add(uri);
             } else if (uri != null) {
-                Log.w(TAG, "Rejected non-content incoming URI: " + uri);
+                ALogger.w(TAG, "Rejected non-content incoming URI: " + uri);
             }
         }
         return validUris;
@@ -1862,7 +2195,7 @@ public final class __CLASS__ extends NativeActivity {
                     rememberUri(stage, uri);
                     intentPaths.offer(stage.getAbsolutePath());
                 } catch (Exception e) {
-                    Log.e(TAG, "Could not open the file the system handed the app: " + uri, e);
+                    ALogger.e(TAG, "Could not open the file the system handed the app: " + uri, e);
                 }
             }
         });
@@ -1877,7 +2210,7 @@ public final class __CLASS__ extends NativeActivity {
             if (uri != null && "content".equalsIgnoreCase(uri.getScheme())) {
                 uris.add(uri);
             } else if (uri != null) {
-                Log.w(TAG, "Rejected non-content drag URI: " + uri);
+                ALogger.w(TAG, "Rejected non-content drag URI: " + uri);
             }
         }
         return uris;
@@ -1893,7 +2226,7 @@ public final class __CLASS__ extends NativeActivity {
         try {
             getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
         } catch (Exception e) {
-            Log.i(TAG, "Provider did not offer a persistable grant for " + uri, e);
+            ALogger.i(TAG, "Provider did not offer a persistable grant for " + uri, e);
         }
     }
 
@@ -1912,9 +2245,9 @@ public final class __CLASS__ extends NativeActivity {
                         rememberUri(stage, uri);
                         intentPaths.offer(stage.getAbsolutePath());
                         wakeNativeLoop();
-                        Log.i(TAG, "Dropped file staged: " + stage.getAbsolutePath());
+                        ALogger.i(TAG, "Dropped file staged: " + stage.getAbsolutePath());
                     } catch (Exception e) {
-                        Log.e(TAG, "Could not stage the dropped file: " + uri, e);
+                        ALogger.e(TAG, "Could not stage the dropped file: " + uri, e);
                     }
                 }
             } finally {
@@ -1949,7 +2282,7 @@ public final class __CLASS__ extends NativeActivity {
                 }
             }
         } catch (Throwable error) {
-            Log.e(TAG, "Could not install the drag-and-drop target", error);
+            ALogger.e(TAG, "Could not install the drag-and-drop target", error);
         }
     }
 
@@ -1982,11 +2315,11 @@ public final class __CLASS__ extends NativeActivity {
                     try {
                         manager.print(jobName, new PdfPrintAdapter(file, jobName, details.pageCount), details.attributes);
                     } catch (Throwable error) {
-                        Log.e(TAG, "Could not open the Android print dialog", error);
+                        ALogger.e(TAG, "Could not open the Android print dialog", error);
                     }
                 });
             } catch (Throwable error) {
-                Log.e(TAG, "Could not stage the PDF for printing", error);
+                ALogger.e(TAG, "Could not stage the PDF for printing", error);
             }
         });
         return "OK";
@@ -2028,7 +2361,7 @@ public final class __CLASS__ extends NativeActivity {
                 renderer.close();
             }
         } catch (Throwable t) {
-            Log.w(TAG, "Could not inspect PDF with PdfRenderer; falling back to default media size", t);
+            ALogger.w(TAG, "Could not inspect PDF with PdfRenderer; falling back to default media size", t);
         }
 
         if (detectedSize == null) {
@@ -2059,7 +2392,7 @@ public final class __CLASS__ extends NativeActivity {
                     }
                 }
             } catch (Throwable t) {
-                Log.w(TAG, "Could not parse print options JSON: " + optionsJson, t);
+                ALogger.w(TAG, "Could not parse print options JSON: " + optionsJson, t);
             }
         }
         if (!hasColorMode) {
@@ -2070,7 +2403,7 @@ public final class __CLASS__ extends NativeActivity {
         try {
             attributes = builder.build();
         } catch (Throwable t) {
-            Log.w(TAG, "Could not build initial PrintAttributes", t);
+            ALogger.w(TAG, "Could not build initial PrintAttributes", t);
         }
         return new PdfDetails(pageCount, attributes);
     }
@@ -2176,6 +2509,14 @@ public final class __CLASS__ extends NativeActivity {
     private boolean sideButtonHeld = false;
 
     @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (isImeResetKey(event) && !isFromSoftKeyboard(event)) {
+            resetImeComposingSync();
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
         if (e == null) return super.dispatchTouchEvent(e);
         // Translate Samsung S-Pen side-button actions (211 down, 212 up, 213 move, 214 cancel)
@@ -2187,6 +2528,9 @@ public final class __CLASS__ extends NativeActivity {
         }
 
         int action = e.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            resetImeComposingSync();
+        }
         if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
             int i = e.getActionIndex();
             int tool = e.getToolType(i);
@@ -2228,7 +2572,7 @@ public final class __CLASS__ extends NativeActivity {
 
     private void enqueueCancel(long id, String kind) {
         try { results.offer(base(id, kind, "cancel").toString()); }
-        catch (Exception e) { Log.e(TAG, "Could not encode cancellation", e); }
+        catch (Exception e) { ALogger.e(TAG, "Could not encode cancellation", e); }
     }
 
     private void enqueueError(long id, String kind, String message) {
@@ -2236,7 +2580,7 @@ public final class __CLASS__ extends NativeActivity {
             JSONObject value = base(id, kind, "error");
             value.put("message", message == null ? "Unknown Android file picker error" : message);
             results.offer(value.toString());
-        } catch (Exception e) { Log.e(TAG, "Could not encode picker error", e); }
+        } catch (Exception e) { ALogger.e(TAG, "Could not encode picker error", e); }
     }
 
     private void enqueueSave(long id, String path) {
@@ -2333,7 +2677,7 @@ public final class __CLASS__ extends NativeActivity {
                 }
                 fontEvent(id, "ok", "Imported " + paths.length() + " font file(s)", paths);
             } catch (Exception e) {
-                Log.w(TAG, "Font import failed", e);
+                ALogger.w(TAG, "Font import failed", e);
                 fontEvent(id, "error", e.toString(), paths);
             }
         }, "artcraft-font-import");
@@ -2367,6 +2711,7 @@ public final class __CLASS__ extends NativeActivity {
                         continue;
                     }
                     if (paths.length() >= FONT_MAX_FILES) { limit[0] = true; break; }
+                    if (length > FONT_MAX_ONE || (length >= 0 && copied[0] + length > FONT_MAX_BYTES)) { limit[0] = true; continue; }
                     Uri file = DocumentsContract.buildDocumentUriUsingTree(tree, childId);
                     fontCopyOne(file, cache, paths, copied, limit);
                 }
@@ -2410,7 +2755,7 @@ public final class __CLASS__ extends NativeActivity {
             copied[0] += total;
         } catch (Exception e) {
             staging.delete();
-            Log.w(TAG, "Skipping font " + name + ": " + e);
+            ALogger.w(TAG, "Skipping font " + name + ": " + e);
         }
     }
 
@@ -2425,7 +2770,7 @@ public final class __CLASS__ extends NativeActivity {
             value.put("paths", paths == null ? new JSONArray() : paths);
             fontResults.offer(value.toString());
         } catch (Exception e) {
-            Log.w(TAG, "Could not send the font import result", e);
+            ALogger.w(TAG, "Could not send the font import result", e);
         }
     }
 }

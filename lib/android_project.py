@@ -19,17 +19,18 @@ used to read — out of ``<android_dir>/Cargo.toml`` and writes, on every build:
   level up at the java/res/jniLibs trees cargo-ndk and the launcher generator produced.
 * ``<android_dir>/.artcraft-gradle.properties`` — ``MIN_SDK`` for cargo-ndk's ``--platform``.
 
-The versionCode mirrors ndk-build2's ``VersionCode::from_semver(...).to_code(1)`` so the
-Updater keeps accepting upgrades from the cargo-apk era: ``((1 << 24) | major << 16 |
-minor << 8 | patch)`` of the app's own semver core.
+The versionCode encodes the ArtCraft builder version above the upstream app semver so every
+builder release cleanly supersedes older APKs even when upstream's version is unchanged:
+``50_000_000 + builder_seq * 100_000 + app_code`` (well above legacy ``(2 << 24)`` codes and
+below Android's 31-bit signed integer limit past builder ``v2.0.0``).
 """
 
+import os
 import re
 import shutil
 import stat
 import sys
 import tomllib
-import xml.sax.saxutils
 from pathlib import Path
 
 GRADLE_PLUGIN_VERSION = "8.7.3"
@@ -39,6 +40,7 @@ GRADLE_PLUGIN_VERSION = "8.7.3"
 ACTIVITY_ATTRS = (
     ("label", "android:label"),
     ("launch_mode", "android:launchMode"),
+    ("task_affinity", "android:taskAffinity"),
     ("orientation", "android:screenOrientation"),
     ("config_changes", "android:configChanges"),
     ("window_soft_input_mode", "android:windowSoftInputMode"),
@@ -53,6 +55,11 @@ DATA_ATTRS = (
     ("path_pattern", "android:pathPattern"),
     ("path_prefix", "android:pathPrefix"),
     ("mime_type", "android:mimeType"),
+)
+SERVICE_ATTRS = (
+    ("foreground_service_type", "android:foregroundServiceType"),
+    ("permission", "android:permission"),
+    ("process", "android:process"),
 )
 
 THEMES_XML = """<?xml version="1.0" encoding="utf-8"?>
@@ -78,7 +85,13 @@ android.nonTransitiveRClass=true
 
 def _esc(value):
     """Escape a value for use inside an XML attribute (quotes included)."""
-    return xml.sax.saxutils.escape(str(value), {'"': "&quot;"})
+    return (
+        str(value)
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "&quot;")
+    )
 
 
 def _groovy(value):
@@ -95,25 +108,62 @@ def _as_list(value):
     return list(value)
 
 
-def version_code(version):
-    """ndk-build2's ``VersionCode::from_semver(version).to_code(1)``.
+BUILDER_VERSION_BASE = 50_000_000
+BUILDER_VERSION_STRIDE = 100_000
+MAX_ANDROID_VERSION_CODE = 2_147_483_647
 
-    ``from_semver`` splits on ``.``, ``-`` and ``+`` and parses the components as
-    integers; anything else is an error, as it was with cargo-apk2.
-    """
+
+def _parse_semver_core(version, label="version"):
     components = re.split(r"[.+-]", version)
     if len(components) < 3:
         raise SystemExit(
-            f"Cannot derive a versionCode from {version!r}: expected MAJOR.MINOR.PATCH."
+            f"Cannot derive a versionCode from {label} {version!r}: expected MAJOR.MINOR.PATCH."
         )
     try:
         major, minor, patch = (int(component) for component in components[:3])
         rev = int(components[3]) if len(components) > 3 and components[3].isdigit() else 0
     except ValueError:
         raise SystemExit(
-            f"Cannot derive a versionCode from {version!r}: components must be numbers."
+            f"Cannot derive a versionCode from {label} {version!r}: components must be numbers."
         ) from None
-    return (2 << 24) | (major << 16) | (minor << 8) | (patch + rev)
+    return major, minor, patch, rev
+
+
+def read_builder_version(root):
+    """Read ``BUILDER_VERSION`` from ``<root>/lib/build-common.sh``, or ``None`` if absent."""
+    build_common = Path(root) / "lib" / "build-common.sh"
+    if not build_common.is_file():
+        return None
+    match = re.search(r'^BUILDER_VERSION="([^"]+)"', build_common.read_text(encoding="utf-8"), re.M)
+    return match.group(1).strip() if match else None
+
+
+def version_code(version, builder_version=None):
+    """Compute a monotonically increasing Android ``versionCode``.
+
+    When ``builder_version`` is provided (all builder-driven APK builds), encodes the ArtCraft
+    builder release ahead of the upstream app semver so Android and the ArtCraft Launcher treat
+    rebuilds as updates even when upstream's version name did not change:
+
+        50_000_000 + (bmaj * 10_000 + bmin * 100 + bpat) * 100_000
+                   + min(major, 9) * 10_000 + min(minor, 99) * 100 + min(patch + rev, 99)
+
+    Without ``builder_version``, falls back to the legacy ``(2 << 24) | major<<16 | minor<<8 | patch``
+    formula for backwards compatibility.
+    """
+    major, minor, patch, rev = _parse_semver_core(version)
+    if not builder_version:
+        return (2 << 24) | (major << 16) | (minor << 8) | (patch + rev)
+    b_major, b_minor, b_patch, _ = _parse_semver_core(builder_version, label="builder_version")
+    builder_seq = b_major * 10_000 + b_minor * 100 + b_patch
+    app_code = min(major, 9) * 10_000 + min(minor, 99) * 100 + min(patch + rev, 99)
+    code = BUILDER_VERSION_BASE + builder_seq * BUILDER_VERSION_STRIDE + app_code
+    if code > MAX_ANDROID_VERSION_CODE:
+        raise SystemExit(
+            f"Derived versionCode {code} exceeds Android limit {MAX_ANDROID_VERSION_CODE} "
+            f"(builder={builder_version!r}, app={version!r})."
+        )
+    return code
 
 
 def manifest_xml(android_meta):
@@ -154,6 +204,8 @@ def manifest_xml(android_meta):
         app_attrs.append(f'android:hardwareAccelerated="{"true" if application["hardware_accelerated"] else "false"}"')
     else:
         app_attrs.append('android:hardwareAccelerated="true"')
+    if "uses_cleartext_traffic" in application:
+        app_attrs.append(f'android:usesCleartextTraffic="{"true" if application["uses_cleartext_traffic"] else "false"}"')
     lines.append(f'    <application {" ".join(app_attrs)}>')
 
     activities = _as_list(application.get("activity")) or [{}]
@@ -162,9 +214,20 @@ def manifest_xml(android_meta):
         # ships names its Activity, so this only mirrors the default for completeness.
         attrs = [f'android:name="{_esc(activity.get("name", ""))}"']
         attrs.append('android:hardwareAccelerated="true"')
+        # Tapjacking: drop touches that arrive while another window obscures this activity
+        # (e.g. a malicious overlay), instead of letting them land on the hidden UI.
+        attrs.append('android:filterTouchesWhenObscured="true"')
+        # StrandHogg 2.0: a task affinity shared with other apps lets a malicious activity be
+        # placed on top of ours. An empty affinity keeps the task private; apps that genuinely
+        # need one can still set `task_affinity` in their metadata.
+        if activity.get("task_affinity") is None:
+            attrs.append('android:taskAffinity=""')
         for key, attr in ACTIVITY_ATTRS:
-            if activity.get(key) is not None:
-                attrs.append(f'{attr}="{_esc(activity[key])}"')
+            value = activity.get(key)
+            if key == "orientation" and value in (None, "unspecified"):
+                value = "user"
+            if value is not None:
+                attrs.append(f'{attr}="{_esc(value)}"')
         if activity.get("exported") is not None:
             attrs.append(f'android:exported="{"true" if activity["exported"] else "false"}"')
         lines.append(f'        <activity {" ".join(attrs)}>')
@@ -188,13 +251,63 @@ def manifest_xml(android_meta):
             lines.append("            </intent-filter>")
         lines.append("        </activity>")
 
+    for service in _as_list(application.get("service")):
+        attrs = [f'android:name="{_esc(service.get("name", ""))}"']
+        for key, attr in SERVICE_ATTRS:
+            value = service.get(key)
+            if value is not None:
+                attrs.append(f'{attr}="{_esc(value)}"')
+        for key, attr in (("exported", "android:exported"), ("stop_with_task", "android:stopWithTask")):
+            if service.get(key) is not None:
+                attrs.append(f'{attr}="{"true" if service[key] else "false"}"')
+        properties = _as_list(service.get("property"))
+        if not properties:
+            lines.append(f'        <service {" ".join(attrs)} />')
+        else:
+            lines.append(f'        <service {" ".join(attrs)}>')
+            for prop in properties:
+                lines.append(
+                    f'            <property android:name="{_esc(prop["name"])}"'
+                    f' android:value="{_esc(prop["value"])}" />'
+                )
+            lines.append("        </service>")
+
     lines.append("    </application>")
     lines.append("</manifest>")
     return "\n".join(lines) + "\n"
 
 
-def build_gradle(namespace, min_sdk, target_sdk, code, version, legacy_packaging=False, root=None):
+ALL_ABIS = ("arm64-v8a", "x86_64")
+ARM_ABI_ALIASES = {"arm64", "arm64-v8a", "aarch64", "arm", "arm64v8a"}
+
+
+def target_abis(raw=None, app=None):
+    """Return the ordered ABI list to compile and package as separate APKs."""
+    if raw is None:
+        raw = os.environ.get("ARTCRAFT_ABIS", "arm64-v8a")
+    found = []
+    for token in re.split(r"[\s,;+]+", (raw or "").strip().lower()):
+        if not token:
+            continue
+        if token in ("both", "all", "universal"):
+            found = list(ALL_ABIS)
+            break
+        if "x86" in token and "x86_64" not in found:
+            found.append("x86_64")
+        if (token in ARM_ABI_ALIASES or token.startswith("arm")) and "arm64-v8a" not in found:
+            found.append("arm64-v8a")
+    if not found:
+        found = ["arm64-v8a"]
+    ordered = [abi for abi in ALL_ABIS if abi in found]
+    if app == "rscode":
+        ordered = [abi for abi in ordered if abi == "arm64-v8a"]
+    return ordered or ["arm64-v8a"]
+
+
+def build_gradle(namespace, min_sdk, target_sdk, code, version, legacy_packaging=False, root=None, abis=None):
     """The single-module root build.gradle (see the module docstring for the layout)."""
+    abis = list(abis) if abis is not None else list(ALL_ABIS)
+    abi_includes = ", ".join(f"'{abi}'" for abi in abis)
     packaging_note = (
         # The app bundles an executable next to its native library (an ffmpeg program, for
         # instance). The platform only extracts lib/<abi>/ when the native libraries are
@@ -229,10 +342,19 @@ android {{
         applicationId '{_groovy(namespace)}'
         minSdk {min_sdk}
         targetSdk {target_sdk}
-        // Mirrors ndk-build2's VersionCode so the Updater accepts upgrades from cargo-apk
-        // builds: (1 << 24) | major << 16 | minor << 8 | patch.
+        // Encodes ArtCraft builder version ahead of upstream app semver so rebuilds update cleanly.
         versionCode {code}
         versionName '{_groovy(version)}'
+    }}
+
+    // Separate APKs per ABI: never build one universal APK containing both.
+    splits {{
+        abi {{
+            enable true
+            reset()
+            include {abi_includes}
+            universalApk false
+        }}
     }}
 
     sourceSets {{
@@ -274,10 +396,14 @@ android {{
                 storePassword pass ?: 'android'
                 keyAlias alias
                 keyPassword keyPass ?: pass ?: 'android'
-                v1SigningEnabled true
-                v2SigningEnabled true
-                enableV3Signing true
-                enableV4Signing true
+                // AGP 8.7's ApkSigningConfig exposes these as Groovy properties; enable v1,
+                // v2 and v3 explicitly so the APK carries every signing scheme (#301). Note
+                // apksigner verify needs --min-sdk-version 21 to check all of them (see
+                // lib/toolchain.sh).
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+                enableV4Signing = true
             }}
         }}
     }}
@@ -321,6 +447,7 @@ def settings_gradle(app):
 pluginManagement {{
     repositories {{
         google()
+        maven {{ url 'https://maven-central.storage-download.googleapis.com/maven2' }}
         mavenCentral()
         gradlePluginPortal()
     }}
@@ -329,6 +456,7 @@ dependencyResolutionManagement {{
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {{
         google()
+        maven {{ url 'https://maven-central.storage-download.googleapis.com/maven2' }}
         mavenCentral()
     }}
 }}
@@ -346,7 +474,8 @@ def main(argv):
     sdk = android_meta.get("sdk") or {}
     min_sdk = int(sdk.get("min_sdk_version", 21))
     target_sdk = int(sdk.get("target_sdk_version", min_sdk))
-    code = version_code(version)
+    builder_version = os.environ.get("BUILDER_VERSION") or read_builder_version(root)
+    code = version_code(version, builder_version=builder_version)
 
     (android_dir / "AndroidManifest.xml").write_text(manifest_xml(android_meta))
 
@@ -363,7 +492,7 @@ def main(argv):
     extra_jni = android_dir / "extra-jniLibs"
     legacy_packaging = extra_jni.is_dir() and any(extra_jni.rglob("*"))
     (gradle_dir / "build.gradle").write_text(
-        build_gradle(android_meta["package"], min_sdk, target_sdk, code, version, legacy_packaging, root=root)
+        build_gradle(android_meta["package"], min_sdk, target_sdk, code, version, legacy_packaging, root=root, abis=target_abis(app=app))
     )
     (gradle_dir / "gradle.properties").write_text(GRADLE_PROPERTIES)
 

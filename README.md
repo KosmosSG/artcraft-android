@@ -73,9 +73,9 @@ Video editing and timeline applications on mobile require extreme throughput tha
 
 The ArtCraft applications originate from the official Storytold repositories and community creative suites. ArtCraft Android adds the Android launch environment, shared platform integrations, and app-specific adapters required to run them natively on Android.
 
-The ecosystem currently supports **46 applications**:
+The ecosystem currently supports **47 applications plus the ArtCraft Launcher**:
 - **16 Official Storytold Suite applications** (PhotoCraft, VectorCraft, FilmCraft, WordCraft, etc.)
-- **22 Community applications** with in-tree adapters and direct CI build targets (SubCraft, SolidCraft, Coiman IDE, Transit, ClothCraft, etc.)
+- **24 Community applications** with in-tree adapters and direct CI build targets (SubCraft, SolidCraft, Coiman IDE Tablet/Mobile, RSCode, Transit, ClothCraft, etc.)
 - **7 External community applications** indexed and tracked via the launcher catalog
 - **ArtCraft Launcher:** A dedicated Android dashboard for installing, launching, and updating the suite
 
@@ -85,7 +85,7 @@ The Android build process uses templates, adapters, vendored changes, and compat
 
 The ArtCraft Launcher (originally created by ArtCraft / Storytold, and adapted by us for Android) includes support for community applications alongside the official suite. If you maintain or develop an open-source creative tool, utility, or desktop app (especially those built with Rust, egui, or similar frameworks) and would like it available on Android:
 
-- **Get Listed in the Launcher:** Community apps can be included in our Android launcher's catalog (`launcher/apps/artcraft-launcher-android/app-catalog.json`), allowing Android users to discover, install, and receive release updates for your APK directly.
+- **Get Listed in the Launcher:** Community apps can be included in our Android launcher's catalog (`fdroid/catalog.json`), allowing Android users to discover, install, and receive release updates for your APK directly.
 - **Porting Assistance:** You can take advantage of our shared Android integration components, Storage Access Framework (SAF) bridges, soft-keyboard IME handling, and touch/trackpad patches to adapt your desktop app for Android.
 - **How to Apply:** If you would like your app featured in our Android build of the launcher or want help porting it, **you must contact us on the unofficial [Artcraft Android Discord](https://discord.gg/J8GhXx8tCD)**. Project maintainers are also welcome to join and apply for their own dedicated channel. (For technical porting details, see the [CI & porting guide](docs/ci-workflow.md#9-adding-new-android-ports-to-the-build-system--ci)). Heads up, we will do a security audit to check for vulnerabilities before we add any app.
 
@@ -95,12 +95,14 @@ The ArtCraft Launcher (originally created by ArtCraft / Storytold, and adapted b
 - **ArtCraft website:** [getartcraft.com](https://getartcraft.com/)
 - **Explore the apps:** [getartcraft.com/apps](https://getartcraft.com/apps)
 - **Source code:** [ArtCraft Android repository](https://github.com/MostafaXS1/artcraft-android)
+- **FAQ:** [`docs/faq.md`](docs/faq.md)
 - **Ported Applications:** [`docs/ported-apps.md`](docs/ported-apps.md)
 - **Porting Guide & Processes:** [`docs/porting-guide.md`](docs/porting-guide.md)
 - **Framework Proposal (Future Architecture):** [`docs/framework-proposal.md`](docs/framework-proposal.md)
 - **Android Fundamentals & Learning Guide:** [`docs/android-fundamentals.md`](docs/android-fundamentals.md)
 - **CI/CD Workflow:** [`docs/ci-workflow.md`](docs/ci-workflow.md)
-- **Tooling & Testing Guide:** [`docs/tooling-and-testing.md`](docs/tooling-and-testing.md)
+- **Tooling & Testing Guide:** [`docs/tooling-and-testing.md`](docs/tooling-and-testing.md) (automated tests and CI in this repo)
+- **Manual Tester Checklists:** [`docs/testing.md`](docs/testing.md) — human on-device checklists, handbook, and sample files live in [artcraft-android-testing](https://github.com/Afnankabiro/artcraft-android-testing)
 - **Adapter documentation:** [`adapters/README.md`](adapters/README.md)
 - **Architecture documentation:** [`architecture.md`](architecture.md)
 - **Changelog:** [`CHANGELOG.md`](CHANGELOG.md)
@@ -110,7 +112,7 @@ The ArtCraft Launcher (originally created by ArtCraft / Storytold, and adapted b
 
 ## Build from Source
 
-Build locally signed, 64-bit ARM Android APKs from the official Storytold repositories and supported community projects.
+Build locally signed Android APKs as separate `arm64-v8a` and `x86_64` files (never one universal APK; RSCode is `arm64-v8a` only) from the official Storytold repositories and supported community projects.
 
 ### Requirements
 
@@ -177,8 +179,10 @@ App names are passed as command-line flags, such as `-photocraft` or `-vectorcra
 - **RustGIS** (`-rustgis`): Geospatial information systems (GIS) and map analysis
 - **TraceDraw** (`-tracedraw`): Vector illustration, bezier tracing and print design
 - **Transit** (`-transit`): Digital audio workstation for sequencing and arrangement
-- **Coiman IDE** (`-coimanide`): Code editor with language servers (LSP), Git and Termux bridge
+- **Coiman IDE Tablet** (`-coiman-tablet`): Code editor with language servers (LSP), Git and Termux bridge
+- **Coiman IDE Mobile** (`-coiman-mobile`): Code editor with language servers (LSP), Git and Termux bridge for phones
 - **PCBCraft** (`-pcbcraft`): Printed circuit board design and layout
+- **RSCode** (`-rscode`): VS Code rebuilt in Rust on GPUI, with built-in Android shell backends
 - **FieldCraft** (`-fieldcraft`): Finite element analysis and physics simulation
 - **PaperCraft** (`-papercraft`): Local design canvas built in Rust and egui
 - **Ferrite** (`-ferrite`): Fast, lightweight text editor for Markdown and JSON
@@ -252,40 +256,15 @@ Builds are signed with a local development keystore stored under `keys/`. Keep t
 
 Do not use the local development key for public distribution. Use a separately managed release-signing key for public releases.
 
+The builder validates the keystore before building and verifies every finished APK with `apksigner` (v1, v2 and v3 signature schemes; see `verify_apk_signature` in `lib/toolchain.sh`).
+
 Existing source checkouts are reused to preserve local Android port work. The build does not automatically reset or overwrite local source changes. Update existing checkouts deliberately with Git and review the diff before switching versions or incorporating upstream changes.
 
 ---
 
 ## Frequently Asked Questions (FAQ)
 
-### What does it mean to be unofficial?
-ArtCraft Android is a community-driven, independent open-source initiative. We love the ArtCraft creative suite and want to make these desktop tools accessible on Android devices, but **we are not affiliated with, sponsored by, or endorsed by Storytold or the official ArtCraft project**.
-
-In practice, this means:
-- **Upstream Source Code:** The applications run the authentic desktop codebases pulled directly from upstream releases, coupled with our open-source Android runtime adapters (SAF document pickers, soft-keyboard IME, and touch/trackpad handling).
-- **Independent Maintenance:** Upstream maintainers do not develop, test, or provide support for Android. All mobile porting work, Android compatibility patches, release packaging, and device-specific fixes are managed independently by our community.
-- **Support & Issues:** For questions, bug reports, or feature requests regarding the Android ports, please use our [GitHub Issues](https://github.com/MostafaXS1/artcraft-android/issues) or join the [Artcraft Android Discord](https://discord.gg/J8GhXx8tCD) rather than contacting official ArtCraft / Storytold channels.
-
-### How can we build and port apps so fast?
-ArtCraft Android does not rewrite or maintain separate mobile forks of each application. Instead, our automated build harness pulls the exact upstream desktop Rust source code directly from official releases, applies modular Android runtime adapters (GameActivity, Storage Access Framework bridges, and native IME input), and vendors platform compatibility patches (for `winit`, `egui`, etc.). In CI, multi-tier caching (`sccache`, Cargo registry caching, and Gradle cache) allows parallel cross-compilation of all 36 applications in minutes rather than hours.
-
-### Are these stripped-down mobile editions?
-No. Every application is the full, unabridged PC desktop application running natively on Android (`aarch64-linux-android`). All desktop tools, rendering pipelines, panels, and format support are preserved.
-
-### How does file storage work on Android?
-The ports integrate with Android's Storage Access Framework (SAF). Clicking **File ▸ Open** or **Save** opens Android's native system document picker, giving you direct access to internal storage, SD cards, and connected cloud providers (Google Drive, Nextcloud, OneDrive, etc.).
-
-### Do touch gestures, stylus, mouse, and physical keyboards work?
-Yes. The runtime adapts input across form factors:
-- **Touch & Stylus:** Native two-finger scrolling, pinch zoom, and pen pressure where supported.
-- **Mouse & Trackpad:** Full cursor hover states, right-click context menus, smooth trackpad scrolling, and mouse wheel navigation.
-- **Keyboards:** Android soft keyboard (IME) with real-time text composition, as well as physical keyboard shortcut chords (`Ctrl`, `Alt`, `Shift`).
-
-### How do I install and update the applications?
-The recommended way is through the **ArtCraft Launcher** APK, which lets you browse, install, and update all official and community applications in one place. Alternatively, individual standalone APKs can be downloaded directly from [GitHub Releases](https://github.com/MostafaXS1/artcraft-android/releases/).
-
-### Can my open-source app be added to the launcher?
-Yes! If you develop an open-source Rust, egui, or desktop creative application, we can index your APK in the ArtCraft Launcher catalog. Please contact us on our [Discord](https://discord.gg/J8GhXx8tCD) to discuss inclusion.
+See the standalone [FAQ](docs/faq.md) for answers about the project, file storage, input support, installing and updating the apps, and getting your app added to the launcher.
 
 ---
 

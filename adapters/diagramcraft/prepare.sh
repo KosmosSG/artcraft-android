@@ -26,30 +26,16 @@ egui_kittest = { git = "https://github.com/storytold/egui.git", rev = "6d518fc79
 egui_system_font_provider = { git = "https://github.com/storytold/egui.git", rev = "6d518fc799681571963842f95b55a6b68431b15a" }
 eframe = { git = "https://github.com/storytold/egui.git", rev = "6d518fc799681571963842f95b55a6b68431b15a" }
 '''
-if "https://github.com/storytold/egui.git" not in s:
+dc_ui_toml = (p.parent / "crates" / "dc-ui" / "Cargo.toml").read_text() if (p.parent / "crates" / "dc-ui" / "Cargo.toml").is_file() else ""
+upstream_038 = 'eframe = { version = "0.38' in dc_ui_toml
+if upstream_038:
+    print("DiagramCraft upstream is on egui/eframe 0.38; skipping storytold 0.37 fork patches (registry 0.38 stack is used)")
+elif "https://github.com/storytold/egui.git" not in s:
     header = "[patch.crates-io]"
     s = (s.replace(header, header + "\n" + entries.strip(), 1) if header in s
          else s.rstrip() + "\n\n" + header + "\n" + entries.strip() + "\n")
     tomllib.loads(s)
     p.write_text(s)
-PY
-
-# DiagramCraft v0.2.13 asks for rfd 0.18, which has no Android backend; the builder vendors
-# the Android-compatible rfd 0.17.2 and patches it in, so ask for that version too.
-python3 - "$SRC_ABS/crates/dc-ui/Cargo.toml" <<'PY'
-from pathlib import Path
-import sys
-p = Path(sys.argv[1])
-s = p.read_text()
-old = 'rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }'
-new = 'rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }'
-if old in s:
-    p.write_text(s.replace(old, new))
-    print("Pinned dc-ui rfd to 0.17 (vendored Android backend)")
-elif 'version = "0.17"' in s:
-    print("dc-ui rfd already pinned to 0.17")
-else:
-    print("WARNING: dc-ui rfd dependency not in the expected form")
 PY
 
 # Patch dc spellcheck.rs for Android (system_dict_dirs has no default on Android)
@@ -85,6 +71,24 @@ if target_file is None:
 s = target_file.read_text()
 if 'target_os = "android"' in s and 'not supported on Android' in s:
     print(f"{target_file.name} already patched for Android")
+elif '        #[cfg(not(target_arch = "wasm32"))]\n        {' in s:
+    # Current upstream shape: the OS-openers live in a `not(wasm32)` block after the
+    # wasm `open_url` branch. Give Android its own early return ahead of that block and
+    # exclude Android from it.
+    new_anchor = '        #[cfg(not(target_arch = "wasm32"))]\n        {'
+    android_block = (
+        '        #[cfg(target_os = "android")]\n'
+        '        {\n'
+        '            // On Android there is no process to hand the link to; the app shell handles\n'
+        '            // VIEW/SEND intents instead.\n'
+        '            self.status = crate::i18n::strs().msg_could_not_open_address_e(address, "not supported on Android".to_string());\n'
+        '            return;\n'
+        '        }\n'
+        '        #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]\n'
+        '        {'
+    )
+    target_file.write_text(s.replace(new_anchor, android_block, 1))
+    print(f"Patched {target_file.name} for Android")
 else:
     pattern = r'(fn follow_hyperlink\(&mut self, address: &str, sub: &str\) \{.*?)(\n        #\[cfg\(target_os = "linux"\)\]\n        let open = "xdg-open";.*?\n        match cmd\.arg\(&address\)\.spawn\(\) \{.*?\n        \})'
     replacement = r"""\1

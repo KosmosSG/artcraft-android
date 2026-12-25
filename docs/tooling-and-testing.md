@@ -65,7 +65,7 @@ When building 35+ upstream applications against their latest stable releases, re
 python3 test/check_releases.py -v
 
 # Check specific applications
-python3 test/check_releases.py diagramcraft coimanide notecraft
+python3 test/check_releases.py diagramcraft coiman-tablet notecraft
 
 # Output machine-readable JSON (useful for automation and CI)
 python3 test/check_releases.py --json
@@ -85,7 +85,7 @@ wordcraft            stable     v0.2.1               v0.2.1               OK
 solidcraft           stable     v0.45.0              v0.45.0              OK (filtered RC)
 notecraft            stable     v0.0.15              v0.0.15              OK (filtered nightly)
 diagramcraft         stable     v0.2.18              v0.2.18              OK
-coimanide            stable     v0.6.0               v0.6.0               OK
+coiman-tablet        stable     v0.6.0               v0.6.0               OK
 earthcraft           main       main                 main                 OK (branch override)
 --------------------------------------------------------------------------------
 Audit Summary: 35 apps checked: 35 in sync, 0 desynced, 0 errors.
@@ -136,7 +136,7 @@ python3 -m unittest discover -s test -p 'test_*.py'
 - **Target:** `lib/catalog.sh`
 - **What It Verifies:**
   - Syntax validity under `bash -n`.
-  - Mapping of application flags (e.g., `-wordcraft`, `-subcraft`, `-coimanide`) to human-readable titles, Git repository URLs, and source directories.
+  - Mapping of application flags (e.g., `-wordcraft`, `-subcraft`, `-coiman-tablet`) to human-readable titles, Git repository URLs, and source directories.
   - Correct detection of custom Git remotes (e.g., SubCraft, SolidCraft, Coiman IDE, Transit).
   - Main-branch override detection for apps without release tags.
   - Validation that invalid application names trigger appropriate usage errors.
@@ -254,3 +254,24 @@ When developing new features, modifying build scripts, or updating adapters:
    ```
 5. **Idempotency Requirement:**
    Any new patch added to `lib/upstream_patches.py` or an adapter's `prepare.sh` must be idempotent: executing the script twice on the same codebase must produce the exact same outcome without throwing errors or generating duplicate blocks.
+
+---
+
+## 8. Manual Tester Checklists (separate repo)
+
+Everything above is automated testing that runs on a host or in CI. The **manual**,
+on-device testing performed by human testers against CI builds before a release
+lives in its own repo, so its sample files don't bloat this one:
+[**artcraft-android-testing**](https://github.com/Afnankabiro/artcraft-android-testing).
+
+It contains a tester handbook (downloading CI builds from GitHub Actions
+artifacts, ticking checklists in a Markdown editor, submitting results by zip),
+one checklist per app (WordCraft, PhotoCraft, FilmCraft, VectorCraft, GridCraft,
+EffectCraft, and the ArtCraft Launcher — each with a Quick/Full/Extra structure and
+a “Things that have broken before” regression list), and per-app sample files
+distributed as zips from its samples-v1 release. Start from the index in
+[`docs/testing.md`](testing.md).
+
+When a bug is found through manual testing and fixed, add one plain-language line
+describing the symptom to that app's “Things that have broken before” list in its
+checklist in the testing repo, so the check is re-run on every future release.

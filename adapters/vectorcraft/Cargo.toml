@@ -11,6 +11,7 @@ crate-type = ["cdylib"]
 vectorcraft-engine = { path = "../../crates/engine" }
 vectorcraft-mcp = { path = "../../crates/mcp" }
 vectorcraft-ui-egui = { path = "../../crates/ui-egui" }
+craft = { workspace = true }
 eframe = { workspace = true, features = ["wgpu", "persistence"] }
 egui = { workspace = true }
 egui-winit = { workspace = true }
@@ -26,7 +27,7 @@ android_logger = "0.15"
 [package.metadata.android]
 package = "com.artcraft.vectorcraft"
 apk_name = "vectorcraft"
-build_targets = ["aarch64-linux-android"]
+build_targets = ["aarch64-linux-android", "x86_64-linux-android"]
 resources = "res"
 java_sources = "java"
 

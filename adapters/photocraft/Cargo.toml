@@ -12,9 +12,9 @@ photocraft-engine = { path = "../../crates/engine" }
 photocraft-ui-egui = { path = "../../crates/ui-egui" }
 photocraft-io = { path = "../../crates/io" }
 photocraft-doc = { path = "../../crates/doc" }
-photocraft-codecs = { path = "../../crates/codecs" }
 photocraft-format = { path = "../../crates/format" }
 photocraft-automation = { path = "../../crates/automation" }
+craft = { workspace = true, features = ["ui", "control-agents"] }
 tokio = { version = "1", features = ["rt", "sync", "io-util"] }
 eframe = { workspace = true, features = ["wgpu", "persistence"] }
 egui = { workspace = true }
@@ -31,7 +31,7 @@ android_logger = "0.15"
 [package.metadata.android]
 package = "com.artcraft.photocraft"
 apk_name = "photocraft"
-build_targets = ["aarch64-linux-android"]
+build_targets = ["aarch64-linux-android", "x86_64-linux-android"]
 resources = "res"
 java_sources = "java"
 

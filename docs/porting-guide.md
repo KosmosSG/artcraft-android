@@ -412,9 +412,9 @@ graph TD
   - Audio recording and track sequencer.
   - Maps multi-track audio buffers to Android low-latency audio devices.
 
-### 32. Coiman IDE (`coimanide`) — Advanced Port with Termux Bridge
+### 32. Coiman IDE Tablet/Mobile (`coiman-tablet` / `coiman-mobile`) — Advanced Port with Termux Bridge
 * **Upstream:** [ManuelCoimbra/coiman-ide](https://github.com/ManuelCoimbra/coiman-ide)
-* **Adapter:** `adapters/coimanide`
+* **Adapter:** `adapters/coiman-tablet` (and `adapters/coiman-mobile`)
 * **Specialized Architecture:**
   1. **Binary to Library Transformation (`prepare.sh`):** Upstream Coiman IDE is a binary crate with an embedded PTY. `prepare.sh` generates `src/lib.rs`, replaces the desktop pty and `trash` crates with stubs, and switches the windowing harness to wgpu/NativeActivity.
   2. **Termux Broker IPC Bridge (`TermuxBroker.java`):** Android forbids executing third-party binaries directly. Coiman routes command executions (git, cargo, rust-analyzer, python, lldb) through Termux's `RUN_COMMAND` intent service.
@@ -464,7 +464,7 @@ graph TD
 
 ## 5. Community Applications Distributed via Launcher Catalog (7 Apps)
 
-These standalone open-source applications are compiled and distributed from their respective project repositories and indexed directly within the ArtCraft Android Launcher (`launcher/apps/artcraft-launcher-android/app-catalog.json`).
+These standalone open-source applications are compiled and distributed from their respective project repositories and indexed directly within the ArtCraft Android Launcher (`fdroid/catalog.json`).
 
 ```mermaid
 graph LR
@@ -498,13 +498,13 @@ graph LR
 * **Process:** Document layout engine tracked via Bramble Office releases.
 
 ### 40. ProCraft (`procraft`)
-* **Repository:** [artcraft-android/procraft](https://github.com/artcraft-android/procraft)
+* **Repository:** [bearcraft-studios/procraft](https://github.com/bearcraft-studios/procraft)
 * **Asset Pattern:** `procraft-*-android-arm64.apk`
 * **Package:** `io.github.artcraftandroid.procraft`
 * **Process:** Dedicated Android port repository built with Kotlin/Compose frontend and Rust brush engine; indexed for seamless updates.
 
 ### 41. CapCraft (`capcraft`)
-* **Repository:** [artcraft-android/capcraft-android](https://github.com/artcraft-android/capcraft-android)
+* **Repository:** [bearcraft-studios/capcraft-android](https://github.com/bearcraft-studios/capcraft-android)
 * **Asset Pattern:** `capcraft-android-*.apk`
 * **Package:** `io.github.artcraftandroid.capcraft`
 * **Process:** Mobile video editor reimplementation built with Jetpack Compose and Rust core engine; indexed via GitHub Releases.
@@ -982,7 +982,7 @@ Depending on how the upstream desktop application is structured, you may need to
   if "[lib]" not in s:
       s = s.rstrip() + '\n\n[lib]\nname = "myapp"\npath = "src/lib.rs"\n'
   ```
-  *(If upstream lacks `src/lib.rs` entirely, generate a thin `src/lib.rs` that re-exports `pub use crate::app::*` or the main App struct, as done in `adapters/ferrite` and `adapters/coimanide`.)*
+  *(If upstream lacks `src/lib.rs` entirely, generate a thin `src/lib.rs` that re-exports `pub use crate::app::*` or the main App struct, as done in `adapters/ferrite` and `adapters/coiman-tablet`.)*
 
 * **Case B: Incompatible Desktop Crates (`rfd`, `termios`, `trash`, `pty`):**
   * **File Dialogs:** Older versions of `rfd` (Rust File Dialog) fail to compile on Android. Patch the dependency version to 0.17+:
@@ -1072,7 +1072,7 @@ flowchart LR
 
 ### 8.2 Step 1: Register in `app-catalog.json`
 
-Add the application to the `"community_apps"` array in [`launcher/apps/artcraft-launcher-android/app-catalog.json`](launcher/apps/artcraft-launcher-android/app-catalog.json):
+Add the application to the `"community_apps"` array in [`fdroid/catalog.json`](fdroid/catalog.json):
 
 ```json
 {
@@ -1106,7 +1106,7 @@ Add the application to the `"community_apps"` array in [`launcher/apps/artcraft-
 
 1. Place a 128×128 pixel PNG icon at:
    ```
-   launcher/assets/app-icons/myapp.png
+   fdroid/icons/myapp.png
    ```
 2. Register the icon in [`launcher/crates/core/src/catalog.rs`](launcher/crates/core/src/catalog.rs) within `pub fn app_icon_png(id: &str)`:
    ```rust
@@ -1124,7 +1124,7 @@ Add the application to the `"community_apps"` array in [`launcher/apps/artcraft-
 
 ### 8.4 Step 3: Add Detail Page in `about.json`
 
-Add product information to [`launcher/apps/artcraft-launcher-android/about.json`](launcher/apps/artcraft-launcher-android/about.json) under `"about"`. This data powers the launcher's expanded product page:
+Add product information to [`fdroid/about.json`](fdroid/about.json) under `"about"`. This data powers the launcher's expanded product page:
 
 ```json
 {

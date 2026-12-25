@@ -3,7 +3,7 @@ name: GridCraft v0.20.0-android.11 Crystal Glass Build 7 independent wheel style
 on:
   push:
     branches:
-      - feature/gridcraft-menu-lens-20261213
+      - integration/gridcraft-photocraft-clear-20261225
     paths:
       - '.github/workflows/gridcraft-v0200-android10-saveas-style-test.yml'
       - 'tools/gridcraft/**'
@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   candidate:
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/feature/gridcraft-menu-lens-20261213'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/gridcraft-photocraft-clear-20261225'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:

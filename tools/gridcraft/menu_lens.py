@@ -144,36 +144,34 @@ fn clear_at(q:vec2f)->vec3f {
     }
     let lum=dot(col,vec3f(0.2126,0.7152,0.0722));
     let sat=max(col.r,max(col.g,col.b))-min(col.r,min(col.g,col.b));
-    let room=(1.-smoothstep(0.2,0.85,sat))*(1.-smoothstep(0.75,0.98,lum));
-    col=clamp(mix(vec3f(lum),col,1.+0.38*mix(0.3,1.,room)),vec3f(0.),vec3f(1.));
+    let room=1.-smoothstep(0.2,0.85,sat);
+    let hl=1.-smoothstep(0.75,0.98,lum);
+    let vivid=clamp(mix(vec3f(lum),col,1.+0.26*mix(0.3,1.,room*hl)),vec3f(0.),vec3f(1.));
     let dark=p.optics.z>0.5;
-    let uv=local/max(halfsize,vec2f(1.));
-    let veil=select(vec3f(0.955,0.976,1.),vec3f(0.055,0.079,0.112),dark);
-    let measured=textureLoad(meter,vec2i(0),0);
-    let level=mix(lum,measured.r,0.40);
     let clear_mode=p.tune.w>0.5;
-    let regular=select(mix(0.78,0.32,smoothstep(0.12,0.73,level)),
-                     mix(0.32,0.78,smoothstep(0.1,0.74,level)),dark);
-    // Clear uses lighter frosting. Keep contrast floors for spreadsheet labels.
-    let floor_alpha=select(clamp((0.70-lum)/max(0.01,0.95-lum),0.,0.86),
-                            clamp((lum-0.34)/max(0.01,lum-0.09),0.,0.86),dark);
-    let base_alpha=max(floor_alpha,select(regular+0.025*abs(measured.g-select(1.,0.,dark)),0.14,clear_mode));
-    // A menu can span both the dark ribbon and white cells. Compress that seam.
+    // Match PhotoCraft v0.24.6-android.2 Clear Liquid Glass highlight compression & ink/paper balance.
+    let e=smoothstep(0.35,0.75,lum);
+    let tint=mix(vec3f(0.12,0.155,0.19),vec3f(0.075,0.09,0.12),e);
+    let regular_ink=mix(vivid/(1.+1.20*lum),tint,0.29);
+    let transparent_ink=vivid*(0.76-0.35*e);
+    let ink=select(regular_ink,transparent_ink,clear_mode);
     let menu=p.optics.w>0.5;
-    let alpha=select(base_alpha,max(base_alpha,clamp((0.79-lum)/max(0.01,0.95-lum),0.,0.91)),menu);
-    if clear_mode {col*=select(0.96,0.84,dark);}
-    let wash=0.018*(-uv.y-0.5*uv.x)+0.023*bump;
-    col=mix(col,veil,alpha*(1.-select(0.72,0.42,menu)*sqrt(max(0.,slope))))+vec3f(wash);
-    // Two opposed specular lobes, a thin line and an inner glow.
+    let paper_veil=select(0.74,0.57,clear_mode)-0.24*lum;
+    let paper=mix(vivid,vec3f(0.96,0.98,1.),select(paper_veil,max(paper_veil,0.68),menu));
+    let uv=local/max(halfsize,vec2f(1.));
+    let wash=0.014*(-uv.y-0.5*uv.x)+0.018*bump;
+    col=mix(select(ink,paper, !dark),col,0.0)+vec3f(wash);
+    // Two opposed specular lobes, a thin line and an inner glow (PhotoCraft optics.wgsl).
     let facing=dot(n,-safe_unit(p.motion.xy));
     let front=pow(max(facing,0.),4.5);
     let back=pow(max(-facing,0.),4.5);
-    let band=clamp(bevel*0.30,2.,7.*px);
+    let short_side=2.*min(halfsize.x,halfsize.y);
+    let band=clamp(bevel*0.30,2.,clamp(short_side*0.05,2.,6.*px));
     let d=depth/max(1.,px*0.72);
     let glow=clamp((d-1.)/2.,0.,1.)*pow(clamp(1.-(depth-3.)/band,0.,1.),1.5);
     let hair=clamp(1.-abs(d-1.)/2.,0.,1.);
-    let spec=select(1.,1.2,clear_mode)*p.motion.z*(hair*0.70*(front+back)+glow*0.10*front)*(1.-0.35*press);
-    let result=clamp(col+vec3f(spec+hair*0.09),vec3f(0.),vec3f(1.));
+    let spec=p.motion.z*(hair*0.70*(front+back)+glow*0.10*front)*(1.-0.35*press);
+    let result=clamp(col+vec3f(spec),vec3f(0.),vec3f(1.));
     return vec4f(mix(raw_at(base),result,p.motion.z*clamp(0.5+depth/1.5,0.,1.)),1.);
 }
 '''

@@ -157,10 +157,10 @@ fn clear_at(q:vec2f)->vec3f {
     let ink=select(regular_ink,transparent_ink,clear_mode);
     let menu=p.optics.w>0.5;
     let paper_veil=select(0.74,0.57,clear_mode)-0.24*lum;
-    let paper=mix(vivid,vec3f(0.96,0.98,1.),select(paper_veil,max(paper_veil,0.68),menu));
+    let paper=mix(vivid,vec3f(0.96,0.98,1.),select(paper_veil,max(paper_veil,0.68),menu && !clear_mode));
     let uv=local/max(halfsize,vec2f(1.));
     let wash=0.014*(-uv.y-0.5*uv.x)+0.018*bump;
-    col=mix(select(ink,paper, !dark),col,0.0)+vec3f(wash);
+    col=select(ink,paper,!dark)+vec3f(wash);
     // Two opposed specular lobes, a thin line and an inner glow (PhotoCraft optics.wgsl).
     let facing=dot(n,-safe_unit(p.motion.xy));
     let front=pow(max(facing,0.),4.5);
@@ -305,12 +305,15 @@ impl GlassState {
         let mut dest=self.scratch.as_image_copy();
         dest.origin=sharp.origin;
         encoder.copy_texture_to_texture(sharp,dest,wgpu::Extent3d{width:ex-sx,height:ey-sy,depth_or_array_layers:1});
+        // fs_main uses layout: None and only references bindings 0 (backdrop), 1 (p), and 2 (scene).
+        // Binding 3 (meter) is stripped from fs_main's auto-derived layout; binding it panics wgpu.
         let bind=device.create_bind_group(&wgpu::BindGroupDescriptor{
             label:Some("glass_bind"),layout:&self.pipeline.get_bind_group_layout(0),
-            entries:&[wgpu::BindGroupEntry{binding:0,resource:wgpu::BindingResource::TextureView(&snapshot_view)},
-            wgpu::BindGroupEntry{binding:3,resource:wgpu::BindingResource::TextureView(&current)},
-            wgpu::BindGroupEntry{binding:2,resource:wgpu::BindingResource::TextureView(&scratch_view)},
-            wgpu::BindGroupEntry{binding:1,resource:params.as_entire_binding()}],
+            entries:&[
+                wgpu::BindGroupEntry{binding:0,resource:wgpu::BindingResource::TextureView(&snapshot_view)},
+                wgpu::BindGroupEntry{binding:1,resource:params.as_entire_binding()},
+                wgpu::BindGroupEntry{binding:2,resource:wgpu::BindingResource::TextureView(&scratch_view)},
+            ],
         });
         let mut pass=encoder.begin_render_pass(&wgpu::RenderPassDescriptor{
             label:Some("glass_region"),color_attachments:&[Some(wgpu::RenderPassColorAttachment{

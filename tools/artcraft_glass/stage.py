@@ -98,7 +98,7 @@ def wheel(s,app):
         s=s[:i]+seg+s[j:]
     else:raise ValueError(app)
     # Keep small icon strokes, remove the outer and center branding rings.
-    s=re.sub(r'(?m)^([ \t]*)(\w+)\.circle_stroke\(\s*(?:center|c)\s*,[^;]+?\);',r'\1// Glass supplies the wheel rim.',s)
+    s=re.sub(r'(?m)^([ \t]*)(\w+)\.circle_stroke\(\s*(?:center|c)\s*,\s*radius\s*,[^;]+?\);',r'\1// Glass supplies the wheel rim.',s)
     return s
 
 def stage(root,app):
@@ -270,4 +270,3 @@ AC_JAVA='    private int acDp(float value) {\n        return Math.round(value * 
 AC_PREVIEW='        android.widget.TextView preview=new android.widget.TextView(this);\n        preview.setTextSize(13);\n        preview.setTextColor(fg);\n        preview.setPadding(0,ecDp(8),0,0);\n        body.addView(preview);\n        Runnable refreshName=()->{\n            String raw=filename.getText().toString().trim();\n            String suffix=ecProjectExtension(raw);\n            if(!suffix.isEmpty())raw=raw.substring(0,raw.length()-suffix.length()).trim();\n            preview.setText(raw.isEmpty() ? "Enter a file name" : "File to save: "+raw+(formats.getSelectedItemPosition()==1?".ecprojx":".ecproj"));\n        };\n        formats.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){\n            public void onItemSelected(android.widget.AdapterView<?> p,android.view.View v,int i,long n){refreshName.run();}\n            public void onNothingSelected(android.widget.AdapterView<?> p){refreshName.run();}\n        });\n        filename.addTextChangedListener(new android.text.TextWatcher(){\n            public void beforeTextChanged(CharSequence v,int i,int n,int c){}\n            public void onTextChanged(CharSequence v,int i,int n,int c){refreshName.run();}\n            public void afterTextChanged(android.text.Editable v){}\n        });\n        refreshName.run();\n'
 
 if __name__=='__main__':stage(Path(sys.argv[1]).resolve(),sys.argv[2])
-

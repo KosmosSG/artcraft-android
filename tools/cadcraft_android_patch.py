@@ -775,6 +775,24 @@ def patch_cadcraft_ui(source: Path) -> None:
             choice = Some(Choice::Cancel);
         }
 """)
+    close_src = replace_once(close_src, 'ui.set_width(360.0);', 'ui.set_width((ctx.content_rect().width()-48.0).clamp(210.0,400.0));')
+    i=close_src.index('            let size = vec2(84.0, 22.0);',close_src.index('"cc_close_prompt"'))
+    j=close_src.index('        });',i)
+    close_src=close_src[:i]+"""            ui.spacing_mut().item_spacing.x=8.0;
+            let dark=ui.visuals().dark_mode;
+            let edge=if dark {egui::Color32::from_white_alpha(160)}else{egui::Color32::from_black_alpha(112)};
+            let wash=if dark {egui::Color32::from_white_alpha(20)}else{egui::Color32::from_black_alpha(12)};
+            let width=(ui.available_width()-16.0)/3.0;
+            let action=|label:String,primary:bool|{
+                egui::Button::new(RichText::new(label).color(if primary {egui::Color32::WHITE}else{t.text}))
+                    .min_size(vec2(width,36.0)).corner_radius(16)
+                    .fill(if primary {egui::Color32::from_rgb(184,37,70)}else{wash})
+                    .stroke(egui::Stroke::new(1.0,if primary {egui::Color32::from_rgb(235,108,134)}else{edge}))
+            };
+            if ui.add(action(format!("(S) {}",crate::tl!("Save")),true)).clicked(){choice=Some(Choice::Save);}
+            if ui.add(action(format!("(C) {}",crate::tl!("Cancel")),false)).clicked(){choice=Some(Choice::Cancel);}
+            if ui.add(action(format!("(D) {}",crate::tl!("Don't Save")),false)).clicked(){choice=Some(Choice::Discard);}
+"""+close_src[j:]
     close_path.write_text(close_src, encoding="utf-8")
     print("PASS: Android-only Save Changes D/S/C hints and modal-scoped input shortcuts.")
 

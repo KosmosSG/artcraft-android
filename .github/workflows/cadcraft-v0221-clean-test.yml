@@ -1,4 +1,4 @@
-name: cad Clear controls and save UI R1 ARM64 test
+name: CADCraft wheel hub and save confirmation R2 ARM64 test
 on:
   push:
     branches:

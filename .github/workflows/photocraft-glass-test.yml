@@ -86,7 +86,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$GITHUB_REF" in
-            refs/heads/integration/photocraft-v0246-glass-20261219) test "$(git rev-parse HEAD)" = "$GITHUB_SHA" ;;
+            refs/heads/integration/photocraft-ai-poster-20261227) test "$(git rev-parse HEAD)" = "$GITHUB_SHA" ;;
             refs/heads/main) test "$(git rev-parse HEAD)" = "$PC_SOURCE_SHA" ;;
             *) exit 1 ;;
           esac

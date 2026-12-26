@@ -5,11 +5,30 @@ use crate::PhotocraftApp;
 
 #[derive(Default)]
 struct Panel {
-    open:bool, provider:usize, model:String, key:String, brief:String,
+    exchange:Option<String>,reply:String,open:bool, provider:usize, model:String, key:String, brief:String,
     height:u32, status:String, draft:Option<Poster>, pending:Option<Receiver<Result<Poster,String>>>,
 }
-thread_local! { static PANEL:RefCell<Panel>=RefCell::new(Panel{height:1350,..Default::default()}); }
+thread_local! { static PANEL:RefCell<Panel>=RefCell::new(Panel{provider:4,height:1350,..Default::default()}); }
 
+pub fn exchange(mut send:impl FnMut(&str)->Result<String,String>,ctx:&egui::Context){
+    PANEL.with(|cell|{
+        let mut p=cell.borrow_mut();
+        if let Some(cmd)=p.exchange.take(){
+            p.status.clear();
+            match send(&cmd){
+                Ok(s) if s=="OK"=>p.status="Prompt copied. Paste it into Gemini Chat.".into(),
+                Ok(s) if s.starts_with("DATA:")=>{
+                    p.reply=s[5..].to_owned();
+                    p.review();
+                }
+                Ok(s) if s=="COPIED"=>p.status="Copied. Open Gemini Chat and paste the prompt.".into(),
+                Ok(_)=>p.status="No usable reply. Copy the JSON from Gemini, then tap Paste reply.".into(),
+                Err(_)=>p.status="Android clipboard unavailable. Paste into the reply field.".into(),
+            }
+            ctx.request_repaint();
+        }
+    })
+}
 pub fn draw(app:&mut PhotocraftApp,ctx:&egui::Context){
     PANEL.with(|state|{
         let mut p=state.borrow_mut();
@@ -32,6 +51,13 @@ pub fn draw(app:&mut PhotocraftApp,ctx:&egui::Context){
     });
 }
 impl Panel {
+    fn review(&mut self){
+        self.draft=None;
+        match poster::import_reply(&self.reply,self.height){
+            Ok(p)=>{self.draft=Some(p);self.status="Review the layers below.".into();}
+            Err(e)=>self.status=e,
+        }
+    }
     fn body(&mut self,app:&mut PhotocraftApp,ui:&mut egui::Ui){
         if let Some(rx)=&self.pending {
             match rx.try_recv(){
@@ -49,6 +75,9 @@ impl Panel {
             }
         }
         ui.horizontal_wrapped(|ui|{
+            if ui.selectable_label(self.provider==4,"Gemini Chat").clicked() && self.provider!=4 {
+                self.key=String::new();self.status.clear();self.draft=None;self.provider=4;
+            }
             for (i,label) in PROVIDERS.iter().enumerate(){
                 if ui.selectable_label(self.provider==i,*label).clicked() && self.provider!=i{
                     self.key=String::new();self.provider=i;self.model=MODELS[i].into();
@@ -56,7 +85,7 @@ impl Panel {
                 }
             }
         });
-        if self.provider!=0 {
+        if self.provider==4 {ui.small("No API key · Copy a prompt to Gemini, then bring its JSON reply back here.");}else if self.provider!=0 {
             ui.small("Model ID");
             ui.text_edit_singleline(&mut self.model);
             ui.add(egui::TextEdit::singleline(&mut self.key).password(true).hint_text("API key for this request"));
@@ -73,7 +102,26 @@ impl Panel {
             self.draft=None;self.status.clear();
         }
         let h=self.height;
-        if ui.button(if self.provider==0{"Prepare layout"}else{"Send brief & prepare layout"}).clicked(){
+        if self.provider==4 {
+            if ui.button("1   Copy prompt & open Gemini").clicked(){
+                match poster::chat_prompt(&self.brief,h){
+                    Ok(s)=>{self.exchange=Some(format!("COPY:{s}"));self.draft=None;}
+                    Err(e)=>self.status=e,
+                }
+            }
+            ui.small("Paste into Gemini and send. Copy the JSON code block or share its text to PhotoCraft.");
+            ui.horizontal_wrapped(|ui|{
+                if ui.button("2   Paste reply").clicked(){self.exchange=Some("PASTE".into());self.draft=None;}
+                if ui.button("Load shared text").clicked(){self.exchange=Some("SHARE".into());self.draft=None;}
+            });
+            if ui.add(egui::TextEdit::multiline(&mut self.reply).desired_rows(2).hint_text("Gemini JSON reply")).changed(){
+                self.draft=None;self.status.clear();
+            }
+            ui.horizontal(|ui|{
+                if ui.button("Review JSON").clicked(){self.review();}
+                if ui.button("Clear reply").clicked(){self.reply.clear();self.status.clear();self.draft=None;}
+            });
+        }else if ui.button(if self.provider==0{"Prepare layout"}else{"Send brief & prepare layout"}).clicked(){
             self.draft=None;
             self.status.clear();
             if self.brief.trim().is_empty() || self.brief.len()>4096{
@@ -90,6 +138,7 @@ impl Panel {
                 ui.ctx().request_repaint();
             }
         }
+        if self.exchange.is_some(){ui.ctx().request_repaint();}
         if let Some(plan)=&mut self.draft {
             ui.separator();
             ui.label(format!("1080 × {h}    /    Fill {}",plan.background));

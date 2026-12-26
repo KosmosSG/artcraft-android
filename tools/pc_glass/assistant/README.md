@@ -1,3 +1,9 @@
+# Build 2 · Gemini Chat without an API key
+
+Open AI Poster → Gemini Chat. Choose the size and enter your brief. Tap Copy prompt & open Gemini. This puts the brief and schema on the system clipboard and opens the Gemini web address. Paste the prompt and send it yourself. Copy the JSON code block, return to PhotoCraft and tap Paste reply. Alternatively share plain text to the test app and tap Load shared text. Sharing a conversation link will not import a layout. If editing JSON by hand, tap Review JSON.
+
+Only the displayed solid fill and up to eight editable text lines can be created. Review the text, then explicitly create a new document. Do not share confidential material. The clipboard can retain your prompt. The no-key mode never calls the provider API. Direct Gemini AppFunctions integration is not enabled.
+
 # PhotoCraft AI Poster · Android pilot
 
 This overlay is applied after the v0.24.6 Android.2 Glass 16 reconstruction. The release workflow is not used. Install the isolated ARM64 test package alongside stable.

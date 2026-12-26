@@ -2,7 +2,7 @@ use serde::{Deserialize,Serialize};
 use serde_json::{Value,json};
 use std::{io::Read,time::Duration};
 
-pub const PROVIDERS:[&str;4]=["Local","Gemini","OpenAI","Claude"];
+pub const PROVIDERS:[&str;4]=["Local","Gemini API","OpenAI","Claude"];
 pub const MODELS:[&str;4]=["","gemini-3.8-flash","gpt-5-mini","claude-haiku-4-5"];
 #[derive(Serialize,Deserialize,Clone,Debug)]
 #[serde(deny_unknown_fields)]
@@ -53,6 +53,22 @@ impl Poster {
         Ok(())
     }
 }
+pub fn chat_prompt(brief:&str,h:u32)->Result<String,String>{
+    if brief.trim().is_empty() || brief.len()>4096 {return Err("Enter your design brief first (up to 4096 bytes).".into())}
+    Ok(format!(r##"Create a typographic poster for PhotoCraft. Return exactly one JSON object, no explanation. Schema example: {{"background":"#102833","lines":[{{"text":"Headline","x":72,"y":200,"size":88,"color":"#F3CD89"}}]}}. Canvas 1080 x {h} px at 72 dpi. Use 1 to 8 editable short single-line text layers (max 80 characters each), exactly the keys shown. Use six-digit #RRGGBB colours. Integer x,y are left baseline positions in pixels. Integer size is 10 to 200. Keep generous margins, fit all copy and avoid overlap. Use strong typographic hierarchy. Do not invent claims. No images, URLs, actions or extra fields. Brief:
+{brief}"##))
+}
+pub fn import_reply(raw:&str,h:u32)->Result<Poster,String>{
+    if raw.len()>16384 {return Err("Reply too long. Copy only the JSON.".into())}
+    let raw=raw.trim();
+    let raw=if let Some(rest)=raw.strip_prefix("\x60\x60\x60") {
+        let body=rest.strip_suffix("\x60\x60\x60").ok_or("Copy the complete JSON block.")?.trim();
+        body.strip_prefix("json").or_else(||body.strip_prefix("JSON")).unwrap_or(body)
+    }else{raw};
+    let plan:Poster=serde_json::from_str(raw.trim()).map_err(|_|"Copy just the JSON object from Gemini, including both braces.")?;
+    plan.check(1080,h)?;
+    Ok(plan)
+}
 fn decode(provider:usize,v:&Value)->Result<Poster,String>{
     let raw=match provider {
         1=>v.pointer("/candidates/0/content/parts/0/text"),
@@ -100,6 +116,17 @@ mod tests {
         assert!(p.apply(1080,1350,|_,_|panic!()).is_err());
         assert!(Poster::local("").check(1080,1350).is_err());
         assert!(Poster::local("Test").apply(1080,1350,|id,_|{assert_eq!(id,"file.new");Err("stop".into())}).is_err());
+    }
+    #[test] fn chat_roundtrip(){
+        let prompt=chat_prompt("Serge",1350).unwrap();
+        assert!(prompt.contains("1080 x 1350") && prompt.ends_with("Serge"));
+        let sample=prompt.split("Schema example: ").nth(1).unwrap().split(". Canvas").next().unwrap();
+        let block=format!("\x60\x60\x60json\n{sample}\n\x60\x60\x60");
+        assert_eq!(import_reply(&block,1350).unwrap().lines[0].text,"Headline");
+        assert!(import_reply(sample,1080).is_ok());
+        for bad in [sample.replace("200","2300"),sample.replace("Headline","A\\nB"),sample.replace("88","201"),sample.replace("background", "command"),format!("prefix {sample}"),"a".repeat(16385)]{
+            assert!(import_reply(&bad,1350).is_err());
+        }
     }
     #[test] fn providers(){
         let raw=serde_json::to_string(&Poster::local("Hello")).unwrap();

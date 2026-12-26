@@ -7,10 +7,32 @@ def patch(file, needle, new):
     data = path.read_text()
     assert data.count(needle) == 1, file
     path.write_text(data.replace(needle, new))
-patch("src/lib.rs", "mod app;", "mod app;\nmod assistant;")
+patch("src/lib.rs", "mod app;", "mod app;\npub mod assistant;")
 patch("src/app/frame.rs", "        crate::dialogs::run(self, ui);", "        crate::assistant::draw(self, &ctx);\n        crate::dialogs::run(self, ui);")
 patch("Cargo.toml", "[dependencies]\n", '[dependencies]\nureq = { version = "=2.12.1", default-features = false, features = ["tls"] }\n')
 dest = root / "src/assistant"
 dest.mkdir()
 for name in ["mod.rs", "poster.rs"]:
     shutil.copyfile(here / name, dest / name)
+
+adapter = Path("adapters/photocraft")
+java = adapter / "java/com/artcraft/photocraft/PhotoCraftActivity.java"
+j = java.read_text()
+for anchor, extra in [
+    ("super.onCreate(savedInstanceState);", "if (savedInstanceState == null) pcReceivePoster(getIntent());"),
+    ("super.onNewIntent(intent);", "pcReceivePoster(intent);"),
+]:
+    assert j.count(anchor)==1, anchor
+    j = j.replace(anchor, anchor+"\n        "+extra)
+java.write_text(j[:j.rindex("}")] + (here / "exchange.java.inc").read_text() + "}\n")
+rust = adapter / "src/lib.rs"
+s = rust.read_text()
+start = s.index("    fn commit_if_mapped(&self, path: &str)")
+end = s.index("\n    }",start)+6
+method = s[start:end]
+assert 'jni_str!("pcCommitIfMapped")' in method and 'Ok(value)' in method
+s = s[:end] + "\n" + method.replace("commit_if_mapped","poster_exchange").replace("pcCommitIfMapped","pcPosterExchange") + s[end:]
+anchor = "self.picker.poll(ctx);"
+assert s.count(anchor)==1
+s = s.replace(anchor, anchor+"\n        photocraft_ui_egui::assistant::exchange(|cmd|self.bridge.poster_exchange(cmd),ctx);")
+rust.write_text(s)

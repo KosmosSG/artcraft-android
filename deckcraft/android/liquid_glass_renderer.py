@@ -76,7 +76,7 @@ fn subpixel(q: vec2f) -> vec3f {
 // refraction, instead of sampling a sparse 5x5 grid after bending it.
 // Full-resolution contiguous Gaussian. No gaps between texels or block upscaling.
 fn diffuse(q:vec2f,axis:vec2f)->vec4f {
-    let sigma=clamp(p.optics.y,2.,7.);
+    let sigma=clamp(p.optics.y,2.,9.);
     var rgb=tap(q);
     var total=1.;
     for(var i=1;i<=18;i=i+1){
@@ -160,7 +160,7 @@ fn clear_at(q:vec2f)->vec3f {
     let e = smoothstep(0.35,0.75,mix(lum,pane_lum,0.10));
     let tint = mix(vec3<f32>(0.12,0.155,0.19),vec3<f32>(0.075,0.09,0.12),e);
     let regular = mix(vivid/(1.0+1.20*lum),tint,0.29);
-    let transparent_ink = vivid*(0.76-0.35*e);
+    let transparent_ink = vivid*(0.68-0.32*e)+vec3f(0.025,0.027,0.035);
     let ink = select(regular,transparent_ink,clear_material);
     let paper = mix(vivid,vec3<f32>(0.96,0.98,1.0),select(0.74,0.57,clear_material)-0.24*lum);
     let facing = dot(n,-safe_unit(p.motion.xy));
@@ -173,7 +173,7 @@ fn clear_at(q:vec2f)->vec3f {
     let glow = glow_in*pow(clamp(1.0-(-d-3.0)/band_w,0.0,1.0),1.5)*cov;
     let hair = clamp(1.0-abs(d+1.0)/2.0,0.0,1.0)*cov;
     let spec = (hair*0.70*(front+back)+glow*0.10*front)*(1.0-0.35*press);
-    let result = clamp(select(ink,max(paper,vec3f(0.63)),light)+vec3<f32>(spec),vec3<f32>(0.0),vec3<f32>(1.0));
+    let result = clamp(select(ink,max(paper,vec3f(0.64)),light)+vec3<f32>(spec),vec3<f32>(0.0),vec3<f32>(1.0));
     return vec4f(mix(raw_at(base),result,cov*p.motion.z),1.);
 }
 '''
@@ -239,7 +239,7 @@ impl GlassState {
             d.get_temp::<[f32;2]>(egui::Id::new("dk.glass.light")).unwrap_or([0.866,0.5]),
             d.get_temp::<u8>(egui::Id::new(if m.0=="dk.wheel.glass" {"dk.wheel.effective"} else {"dk.panel.mode"}))==Some(2)));
         // Marker bit 3 distinguishes standard lenses (true) from menu lenses (false).
-        let blur=if clear {0.64} else {0.92};
+        let blur=if clear {0.8} else {1.0};
         let clip=rect.intersect(clip);
         let w=target.width(); let h=target.height();
         let x=(clip.min.x*scale).floor().clamp(0.,w as f32) as u32;
@@ -325,6 +325,7 @@ impl GlassState {
 '''
 FRAME = r'''
         let recipe = if stroke.color == Color32::from_rgb(185,185,185) { Some((true,true)) }
+            else if stroke.color.b()==210 && stroke.color.g()==209 && (210..=213).contains(&stroke.color.r()) {Some((true,stroke.color.r()%2==0))}
             else if stroke.color == Color32::from_rgb(210,210,210) { Some((false,true)) }
             else if stroke.color == Color32::from_rgb(211,210,210) { Some((false,false)) }
             else if stroke.color == Color32::from_rgb(212,210,210) { Some((false,true)) }
@@ -398,13 +399,15 @@ def stage(builder):
                 if wheel_menu {d.get_temp::<u8>(crate::Id::new("dk.wheel.effective")).unwrap_or(0)!=0}
                 else {d.get_temp::<bool>(crate::Id::new("dk.glass.gpu.capable")).unwrap_or(false)});
             if ready {
-                let pale=ui.ctx().style_of(crate::Theme::Light).visuals.clone();
-                ui.style_mut().visuals=pale;
-                let v=&mut ui.style_mut().visuals;
-                v.selection.bg_fill=crate::Color32::from_black_alpha(35);
-                v.selection.stroke=crate::Stroke::new(1.,crate::Color32::from_gray(25));
-                v.widgets.hovered.weak_bg_fill=crate::Color32::from_black_alpha(22);
-                v.widgets.active.weak_bg_fill=crate::Color32::from_black_alpha(42);
+                let v=ui.visuals_mut();
+                let ink=if v.dark_mode {crate::Color32::WHITE} else {crate::Color32::from_gray(24)};
+                let highlight=if v.dark_mode {crate::Color32::from_white_alpha(54)} else {crate::Color32::from_black_alpha(40)};
+                v.override_text_color=Some(ink);
+                v.widgets.inactive.weak_bg_fill=crate::Color32::TRANSPARENT;
+                v.widgets.hovered.weak_bg_fill=highlight;
+                v.widgets.hovered.bg_fill=highlight;
+                v.widgets.hovered.corner_radius=crate::CornerRadius::same(7);
+                v.widgets.active.weak_bg_fill=highlight;
             }
 '''+anchor)
     anchor="            let frame = frame.unwrap_or_else(|| Frame::popup(ui.style()));"
@@ -412,7 +415,7 @@ def stage(builder):
             // DK_LIGHT_MENU_V6. Preserve the original margins and anchor geometry.
             let frame = if ready {
                 let mut lens=frame.corner_radius(16u8)
-                    .stroke((0.5,crate::Color32::from_rgb(if wheel_menu {213} else {211},210,210)))
+                    .stroke((0.5,crate::Color32::from_rgb(if wheel_menu {213} else {211},if ui.visuals().dark_mode {209} else {210},210)))
                     .fill(crate::Color32::from_white_alpha(8));
                 lens.shadow=epaint::Shadow {offset:[0,5],blur:18,spread:0,color:crate::Color32::from_black_alpha(23)};
                 lens

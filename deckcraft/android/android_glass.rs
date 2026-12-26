@@ -53,12 +53,12 @@ pub(crate) fn frame(ctx:&Context,base:Frame,wheel:bool,radius:u8)->Frame {
     let active=if wheel {ctx.data(|d|d.get_temp::<u8>(Id::new("dk.wheel.effective")).unwrap_or(0)!=0)} else {panel_active(ctx)};
     if !active {return base;}
     base.fill(Color32::from_white_alpha(8))
-        .stroke(Stroke::new(0.5,Color32::from_rgb(if wheel {212} else {210},210,210)))
+        .stroke(Stroke::new(0.5,Color32::from_rgb(if wheel {212} else {210},if ctx.global_style().visuals.dark_mode {209} else {210},210)))
         .corner_radius(radius)
         .shadow(egui::epaint::Shadow{offset:[0,5],blur:18,spread:0,color:Color32::from_black_alpha(23)})
 }
 pub(crate) fn light_visuals(ui:&mut egui::Ui) {
-    ui.style_mut().visuals=ui.ctx().style_of(egui::Theme::Light).visuals.clone();
+    
     let v=ui.visuals_mut();
         let dark=v.dark_mode;
         let ink=if dark {Color32::WHITE} else {Color32::BLACK};

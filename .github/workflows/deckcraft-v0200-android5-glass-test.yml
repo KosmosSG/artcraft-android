@@ -1,4 +1,4 @@
-name: deck PhotoCraft Clear Glass 2 ARM64 isolated test clear controls R1
+name: deck adaptive menus and wheel hub R2 ARM64 test
 on:
   push:
     branches: ['integration/deck-photocraft-clear-20261220']

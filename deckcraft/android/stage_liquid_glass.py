@@ -70,7 +70,7 @@ def stage(builder,egui_source):
     edit(ui/'app.rs','        let use_android_save_modal =','        crate::android_glass::ensure(&ctx);\n        let use_android_save_modal =')
     p=ui/'android_save_as.rs'
     s=p.read_text()
-    s=once(s,'let t=Tokens::get(ctx);','let glass=crate::android_glass::panel_active(ctx);\n    let t=if glass {Tokens::light()} else {Tokens::get(ctx)};')
+    s=once(s,'let t=Tokens::get(ctx);','let glass=crate::android_glass::panel_active(ctx);\n    let t=Tokens::get(ctx);')
     s=once(s,'.frame(egui::Frame::popup(&ctx.global_style())','.frame(crate::android_glass::frame(ctx,egui::Frame::popup(&ctx.global_style())')
     s=once(s,'.fill(t.card).corner_radius(12).inner_margin(egui::Margin::same(24)))','.fill(t.card).corner_radius(12).inner_margin(egui::Margin::same(24)),false,20))')
     s=once(s,'ui.set_width(width);','if glass {crate::android_glass::light_visuals(ui);}\n            ui.set_width(width);')
@@ -103,7 +103,7 @@ def stage(builder,egui_source):
         ctx.data_mut(|d|d.insert_temp(Id::new("dk.wheel.effective"),mode));
         let glass=mode!=0;
         let window=egui::Window::new("Stylus Wheel — Default");
-        let window=if glass {window.frame(crate::android_glass::frame(ctx,egui::Frame::window(&ctx.style_of(egui::Theme::Light)),true,22))} else {window};
+        let window=if glass {window.frame(crate::android_glass::frame(ctx,egui::Frame::window(&ctx.global_style()),true,22))} else {window};
         let win=window''')
     s=once(s,'ui.set_min_width(406.0);','if glass {crate::android_glass::light_visuals(ui);}\n                ui.set_min_width(406.0);')
     s=once(s,'changed |= deckcraft_slider(ui, "Wheel size"', '''let labels=["Follow panel style","Standard","Liquid Glass – Regular","Liquid Glass – Clear"];
@@ -119,27 +119,27 @@ def stage(builder,egui_source):
     let mode=crate::android_glass::effective_wheel(ui.ctx(),w.wheel_style);
     ui.ctx().data_mut(|d|d.insert_temp(Id::new("dk.wheel.effective"),mode));
     let glass=mode!=0;
-    let dark=ui.visuals().dark_mode && !glass;''')
+    let dark=ui.visuals().dark_mode;''')
     a=s.index("    // PhotoCraft's close, feathered")
     z=s.index('    for slot in 0..8 {',a)
     s=s[:a]+'''    if glass {
         let radius=R*scale;
         painter.add(Shape::Callback(egui::epaint::PaintCallback {
             rect:egui::Rect::from_center_size(c,vec2(radius*2.0,radius*2.0)),
-            callback:std::sync::Arc::new(("dk.wheel.glass",radius,false,true)),
+            callback:std::sync::Arc::new(("dk.wheel.glass",radius,dark,true)),
         }));
     } else {
 '''+s[a:z]+'''    }
 '''+s[z:]
-    s=once(s,'let fill=if selected {','''let ink=if glass && !selected {Color32::from_rgb(40,38,42)} else {Color32::WHITE};
+    s=once(s,'let fill=if selected {','''let ink=if glass && !dark && !selected {Color32::from_rgb(40,38,42)} else {Color32::WHITE};
         let fill=if glass {
-            if selected {BURGUNDY} else if slot%2==0 {Color32::from_white_alpha(75)} else {Color32::from_rgba_unmultiplied(224,220,224,55)}
+            if selected {BURGUNDY} else if dark {Color32::from_white_alpha(13)} else {Color32::from_black_alpha(10)}
         } else if selected {''')
     s=once(s,'crate::icons::paint_monochrome(&painter,icon_box,icon);','crate::icons::paint_monochrome_ink(&painter,icon_box,icon,ink);')
     s=once(s,'paint_hand_icon(&painter,icon_box,Color32::WHITE);','paint_hand_icon(&painter,icon_box,ink);')
     s=once(s,'FontId::proportional(11.0*scale),label_ink);','FontId::proportional(11.0*scale),if glass {ink} else {label_ink});')
     import re as rim_re
-    s=rim_re.sub(r'(?m)^([ \t]*)painter\.circle_stroke\(\s*c\s*,[^;]+?\);',r'\1// Keep the neutral glass rim.',s)
+    s=rim_re.sub(r'(?m)^([ \t]*)painter\.circle_stroke\(\s*c\s*,\s*R\*scale\s*,[^;]+?\);',r'\1// Keep the neutral glass rim.',s)
     p.write_text(s)
     p=ui/'icons.rs';s=p.read_text()
     s=once(s,'pub fn paint_monochrome(painter: &egui::Painter, rect: egui::Rect, icon: Icon) {','''pub fn paint_monochrome(painter: &egui::Painter, rect: egui::Rect, icon: Icon) {

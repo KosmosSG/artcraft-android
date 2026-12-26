@@ -55,17 +55,16 @@ pub fn frame(ctx:&Context,base:Frame,wheel:bool,radius:u8)->Frame {
     let active=if wheel {ctx.data(|d|d.get_temp::<u8>(Id::new("dk.wheel.effective")).unwrap_or(0)!=0)} else {panel_active(ctx)};
     if !active {return base;}
     base.fill(Color32::from_white_alpha(8))
-        .stroke(Stroke::new(0.5,Color32::from_rgb(if wheel {212} else {210},210,210)))
+        .stroke(Stroke::new(0.5,Color32::from_rgb(if wheel {212} else {210},if ctx.global_style().visuals.dark_mode {209} else {210},210)))
         .corner_radius(radius)
         .shadow(egui::epaint::Shadow{offset:[0,5],blur:18,spread:0,color:Color32::from_black_alpha(23)})
 }
 pub fn light_visuals(ui:&mut egui::Ui) {
-    ui.style_mut().visuals=ui.ctx().style_of(egui::Theme::Light).visuals.clone();
-    let v=&mut ui.style_mut().visuals;
-    v.selection.bg_fill=Color32::from_black_alpha(32);
-    v.selection.stroke=Stroke::new(1.,Color32::from_gray(25));
-    v.widgets.hovered.weak_bg_fill=Color32::from_black_alpha(24);
-    v.widgets.active.weak_bg_fill=Color32::from_black_alpha(42);
+    
+    let v=ui.visuals_mut();
+    let hover=if v.dark_mode {Color32::from_white_alpha(48)} else {Color32::from_black_alpha(32)};
+    v.widgets.hovered.weak_bg_fill=hover;
+    v.widgets.active.weak_bg_fill=hover;
 }
 #[cfg(test)]
 mod tests {
@@ -146,7 +145,7 @@ pub fn lens(p:&egui::Painter,c:egui::Pos2,r:f32)->bool {
     if !wheel(p.ctx()){return false;}
     p.add(egui::Shape::Callback(epaint::PaintCallback{
         rect:egui::Rect::from_center_size(c,egui::Vec2::splat(2.0*r)),
-        callback:std::sync::Arc::new(("dk.wheel.glass",r,false,true))
+        callback:std::sync::Arc::new(("dk.wheel.glass",r,p.ctx().global_style().visuals.dark_mode,true))
     }));
     true
 }

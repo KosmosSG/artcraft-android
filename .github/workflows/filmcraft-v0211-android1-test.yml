@@ -1,4 +1,4 @@
-name: film Clear controls and save UI R1 ARM64 test
+name: film adaptive menus and wheel hub R2 ARM64 test
 'on':
   push:
     branches:

@@ -32,14 +32,11 @@ pub fn panel_menu(ui:&mut egui::Ui) {
     ensure(ui.ctx());
     let mut mode=panel_mode(ui.ctx());
     let before=mode;
-    let mut on=mode!=0;
-    if ui.checkbox(&mut on,"Liquid Glass menus").changed(){mode=if on {2} else {0};}
-    if on {
-        ui.menu_button("Glass material",|ui|{
-            ui.radio_value(&mut mode,1,"Regular");
-            ui.radio_value(&mut mode,2,"Clear");
-        });
-    }
+    ui.menu_button("Panel style",|ui|{
+        for (i,label) in ["Standard","Liquid Glass – Regular","Liquid Glass – Clear"].iter().enumerate() {
+            if ui.radio_value(&mut mode,i as u8,*label).clicked() { ui.close(); }
+        }
+    });
     ui.separator();
     if mode!=before {
         ui.ctx().data_mut(|d|d.insert_temp(Id::new(PANEL),mode));
@@ -62,9 +59,23 @@ pub fn frame(ctx:&Context,base:Frame,wheel:bool,radius:u8)->Frame {
 pub fn light_visuals(ui:&mut egui::Ui) {
 
     let v=ui.visuals_mut();
-    let hover=if v.dark_mode {Color32::from_white_alpha(48)} else {Color32::from_black_alpha(32)};
-    v.widgets.hovered.weak_bg_fill=hover;
-    v.widgets.active.weak_bg_fill=hover;
+        let dark=v.dark_mode;
+        let ink=if dark {Color32::WHITE} else {Color32::BLACK};
+        v.override_text_color=Some(ink);
+        let tint=|alpha| if dark {Color32::from_white_alpha(alpha)}else{Color32::from_black_alpha(alpha)};
+        v.extreme_bg_color=tint(22);
+        v.faint_bg_color=tint(14);
+        v.selection.bg_fill=tint(55);
+        v.selection.stroke=Stroke::new(1.0,ink);
+        let w=&mut v.widgets;
+        for (state,a) in [(&mut w.inactive,22),(&mut w.hovered,42),(&mut w.active,65),(&mut w.open,50)] {
+            state.bg_fill=tint(a);
+            state.weak_bg_fill=tint(a);
+            state.bg_stroke=Stroke::new(0.8,tint(a+36));
+            state.fg_stroke.color=ink;
+            state.corner_radius=7u8.into();
+        }
+
 }
 #[cfg(test)]
 mod tests {

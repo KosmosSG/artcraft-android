@@ -104,7 +104,8 @@ fn show_android_save_format(app: &mut FilmcraftApp, ctx: &egui::Context) -> bool
     let mut cancelled = false;
     let t = app.tokens;
     let response = egui::Modal::new(egui::Id::unique("android-save-format-modal"))
-        .frame(modal_frame(&t)).show(ctx, |ui| {
+        .frame(egui::glass::frame(ctx,modal_frame(&t),false,20)).show(ctx, |ui| {
+        if egui::glass::panel_active(ctx) { egui::glass::light_visuals(ui); }
         ui.set_width(320.0);
         Frame::new().inner_margin(Margin::same(20)).show(ui, |ui| {
             ui.label(RichText::new("Save As").size(20.0).strong().color(t.text));

@@ -160,7 +160,7 @@ fn clear_at(q:vec2f)->vec3f {
     let e = smoothstep(0.35,0.75,mix(lum,pane_lum,0.10));
     let tint = mix(vec3<f32>(0.12,0.155,0.19),vec3<f32>(0.075,0.09,0.12),e);
     let regular = mix(vivid/(1.0+1.20*lum),tint,0.29);
-    let transparent_ink = vivid*(0.68-0.32*e)+vec3f(0.025,0.027,0.035);
+    let transparent_ink = vivid*(0.76-0.35*e);
     let ink = select(regular,transparent_ink,clear_material);
     let paper = mix(vivid,vec3<f32>(0.96,0.98,1.0),select(0.74,0.57,clear_material)-0.24*lum);
     let facing = dot(n,-safe_unit(p.motion.xy));
@@ -239,7 +239,7 @@ impl GlassState {
             d.get_temp::<[f32;2]>(egui::Id::new("dk.glass.light")).unwrap_or([0.866,0.5]),
             d.get_temp::<u8>(egui::Id::new(if m.0=="dk.wheel.glass" {"dk.wheel.effective"} else {"dk.panel.mode"}))==Some(2)));
         // Marker bit 3 distinguishes standard lenses (true) from menu lenses (false).
-        let blur=if clear {0.8} else {1.0};
+        let blur=if clear {0.94} else {1.15};
         let clip=rect.intersect(clip);
         let w=target.width(); let h=target.height();
         let x=(clip.min.x*scale).floor().clamp(0.,w as f32) as u32;
@@ -393,6 +393,7 @@ def stage(egui):
                 v.widgets.inactive.weak_bg_fill=crate::Color32::TRANSPARENT;
                 v.widgets.hovered.weak_bg_fill=highlight;
                 v.widgets.hovered.bg_fill=highlight;
+                v.widgets.open.weak_bg_fill=highlight;
                 v.widgets.hovered.corner_radius=crate::CornerRadius::same(7);
                 v.widgets.active.weak_bg_fill=highlight;
             }
@@ -401,7 +402,7 @@ def stage(egui):
     popup.write_text(once(s,anchor,anchor+'''
             // DK_LIGHT_MENU_V6. Preserve the original margins and anchor geometry.
             let frame = if ready {
-                let mut lens=frame.corner_radius(16u8)
+                let mut lens=frame.inner_margin(crate::Margin::same(8)).corner_radius(16u8)
                     .stroke((0.5,crate::Color32::from_rgb(if wheel_menu {213} else {211},if ui.visuals().dark_mode {209} else {210},210)))
                     .fill(crate::Color32::from_white_alpha(8));
                 lens.shadow=epaint::Shadow {offset:[0,5],blur:18,spread:0,color:crate::Color32::from_black_alpha(23)};

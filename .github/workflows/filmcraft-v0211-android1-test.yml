@@ -1,4 +1,4 @@
-name: film adaptive menus and wheel hub R2b ARM64 test
+name: film PhotoCraft panels R3 ARM64 test
 'on':
   push:
     branches:

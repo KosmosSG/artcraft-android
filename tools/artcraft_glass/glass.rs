@@ -60,7 +60,7 @@ pub fn frame(ctx:&Context,base:Frame,wheel:bool,radius:u8)->Frame {
         .shadow(egui::epaint::Shadow{offset:[0,5],blur:18,spread:0,color:Color32::from_black_alpha(23)})
 }
 pub fn light_visuals(ui:&mut egui::Ui) {
-    
+
     let v=ui.visuals_mut();
     let hover=if v.dark_mode {Color32::from_white_alpha(48)} else {Color32::from_black_alpha(32)};
     v.widgets.hovered.weak_bg_fill=hover;

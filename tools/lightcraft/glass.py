@@ -325,6 +325,7 @@ impl GlassState {
 '''
 FRAME = r'''
         let recipe = if stroke.color == Color32::from_rgb(177,194,183) { Some((true,true)) }
+            else if stroke.color.b()==217 && stroke.color.g()==225 && (210..=213).contains(&stroke.color.r()) {Some((true,stroke.color.r()%2==0))}
             else if stroke.color == Color32::from_rgb(210,226,217) { Some((false,true)) }
             else if stroke.color == Color32::from_rgb(211,226,217) { Some((false,false)) }
             else if stroke.color == Color32::from_rgb(212,226,217) { Some((false,true)) }
@@ -402,13 +403,12 @@ def stage(builder):
                 if wheel_menu {d.get_temp::<u8>(crate::Id::new("gc.wheel.effective")).unwrap_or(0)!=0}
                 else {d.get_temp::<bool>(crate::Id::new("gc.glass.gpu.capable")).unwrap_or(false)});
             if ready {
-                let pale=ui.ctx().style_of(crate::Theme::Light).visuals.clone();
-                ui.style_mut().visuals=pale;
-                let v=&mut ui.style_mut().visuals;
-                v.selection.bg_fill=crate::Color32::from_black_alpha(35);
-                v.selection.stroke=crate::Stroke::new(1.,crate::Color32::from_gray(25));
-                v.widgets.hovered.weak_bg_fill=crate::Color32::from_black_alpha(22);
-                v.widgets.active.weak_bg_fill=crate::Color32::from_black_alpha(42);
+                let v=ui.visuals_mut();
+                let tint=if v.dark_mode {crate::Color32::from_white_alpha} else {crate::Color32::from_black_alpha};
+                v.selection.bg_fill=tint(35);
+                v.selection.stroke=crate::Stroke::new(1.,if v.dark_mode {crate::Color32::WHITE} else {crate::Color32::from_gray(25)});
+                v.widgets.hovered.weak_bg_fill=tint(22);
+                v.widgets.active.weak_bg_fill=tint(42);
             }
 '''+anchor)
     anchor="            let frame = frame.unwrap_or_else(|| Frame::popup(ui.style()));"
@@ -416,7 +416,7 @@ def stage(builder):
             // GC_LIGHT_MENU_V6. Preserve the original margins and anchor geometry.
             let frame = if ready {
                 let mut lens=frame.corner_radius(16u8)
-                    .stroke((0.5,crate::Color32::from_rgb(if wheel_menu {213} else {211},226,217)))
+                    .stroke((0.5,crate::Color32::from_rgb(if wheel_menu {213} else {211},if ui.visuals().dark_mode {225} else {226},217)))
                     .fill(crate::Color32::from_white_alpha(8));
                 lens.shadow=epaint::Shadow {offset:[0,5],blur:18,spread:0,color:crate::Color32::from_black_alpha(23)};
                 lens

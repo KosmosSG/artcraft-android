@@ -297,7 +297,7 @@ fn paint(ui: &mut Ui, p: &WheelPrefs, hover: Option<Pos2>) {
         let radius = R*k;
         painter.add(Shape::Callback(egui::epaint::PaintCallback {
             rect: egui::Rect::from_center_size(c,vec2(radius*2.0,radius*2.0)),
-            callback: std::sync::Arc::new(("gc.wheel.glass",radius,false,true)),
+            callback: std::sync::Arc::new(("gc.wheel.glass",radius,ui.visuals().dark_mode,true)),
         }));
     } else {
     if p.soft_shadow {
@@ -323,10 +323,10 @@ fn paint(ui: &mut Ui, p: &WheelPrefs, hover: Option<Pos2>) {
         let hover = active == Some(slot);
         let normal = if slot % 2 == 0 { Color32::from_rgb(51, 53, 56) }
                      else { Color32::from_rgb(66, 68, 71) };
-        let ink = if lens { NAVY } else { Color32::from_rgb(225, 231, 235) };
+        let ink = if lens && !ui.visuals().dark_mode { NAVY } else { Color32::from_rgb(225, 231, 235) };
         let fill = if lens {
             if hover { Color32::from_rgba_unmultiplied(0,183,238,146) }
-            else { Color32::from_white_alpha(if slot % 2 == 0 {30} else {58}) }
+            else { Color32::from_white_alpha(10) }
         } else if hover { mix(normal, CYAN, 0.70) } else { normal };
         painter.add(Shape::convex_polygon(verts, fill.gamma_multiply(alpha),
             Stroke::new(if hover { 1.5 } else { 0.65 },
@@ -335,10 +335,11 @@ fn paint(ui: &mut Ui, p: &WheelPrefs, hover: Option<Pos2>) {
         let at = c + vec2(a.cos(), a.sin()) * 87.0 * k;
         icon(&painter, at - vec2(0.0, 10.0) * k, 23.0 * k, p.slots[slot], ink);
         painter.text(at + vec2(0.0, 13.0) * k, Align2::CENTER_CENTER,
-            p.slots[slot].label(), FontId::proportional(11.0 * k), if lens { NAVY } else { Color32::from_gray(185) });
+            p.slots[slot].label(), FontId::proportional(11.0 * k), if lens && !ui.visuals().dark_mode { NAVY } else { Color32::from_gray(185) });
     }
     painter.circle_stroke(c, R * k, Stroke::new(0.8, Color32::from_gray(95)));
     painter.circle_filled(c, (INNER + 2.0) * k, NAVY);
+    painter.circle_stroke(c,(INNER+2.0)*k,Stroke::new(1.35*k,CYAN));
 
     // Only the transparent launcher Lc lettering: no square/tile behind it.
     // Android.4: enlarge the Android.3 glyph another 15%, preserving its
@@ -442,9 +443,9 @@ pub fn show(app: &mut crate::LightcraftApp, ctx: &Context) {
         let lens = wheel_glass(ctx);
         let window = egui::Window::new("Stylus Wheel");
         let window = if lens {
-            let base = egui::Frame::window(&ctx.style_of(egui::Theme::Light));
+            let base = egui::Frame::window(&ctx.global_style());
             window.frame(base.corner_radius(22u8).fill(Color32::from_white_alpha(8))
-                .stroke(Stroke::new(0.5, Color32::from_rgb(212,226,217))).inner_margin(15))
+                .stroke(Stroke::new(0.5, Color32::from_rgb(212,if ctx.global_style().visuals.dark_mode {225} else {226},217))).inner_margin(15))
                 .title_frame(base.corner_radius(22u8).fill(Color32::from_white_alpha(14)))
         } else { window };
         let response = window
@@ -452,8 +453,6 @@ pub fn show(app: &mut crate::LightcraftApp, ctx: &Context) {
             .vscroll(true).default_width(355.0).resizable(false).collapsible(false)
             .open(&mut dialog_open).show(ctx, |ui| {
                 if lens {
-                    let pale = ui.ctx().style_of(egui::Theme::Light).visuals.clone();
-                    ui.style_mut().visuals = pale;
 let v=ui.visuals_mut();
         let dark=v.dark_mode;
         let ink=if dark {Color32::WHITE} else {Color32::BLACK};

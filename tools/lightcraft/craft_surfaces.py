@@ -25,7 +25,7 @@ def stage_surface(text):
         let glass = matches!(kind, SurfaceKind::Popup | SurfaceKind::Dialog | SurfaceKind::Floating | SurfaceKind::ToolPalette)
             && rect.is_positive() && rect.is_finite()
             && self.painter.ctx().data(|d| d.get_temp::<bool>(egui::Id::new("gc.glass.gpu.capable")).unwrap_or(false));
-        let dark = style.fill.g() < 128;
+        let dark = self.painter.ctx().global_style().visuals.dark_mode;
         let radius = if matches!(kind, SurfaceKind::Popup) {16u8} else {22u8};
         if glass {
             // Preserve Craft's text palette, focus state, hit regions, and menu routing.

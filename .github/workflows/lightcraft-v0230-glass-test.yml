@@ -1,4 +1,4 @@
-name: LightCraft direct library startup R2 isolated ARM64 test
+name: LightCraft private catalogue and notice taps R3 isolated ARM64 test
 
 on:
   workflow_dispatch:
@@ -382,7 +382,7 @@ jobs:
           PY
           python3 suite/tools/lightcraft/craft_surfaces.py builder
           python3 suite/tools/lightcraft/glass.py builder
-          python3 suite/tools/lightcraft/start.py builder/source/lightcraft/crates/ui-egui/src/app/frame.rs
+          python3 suite/tools/lightcraft/start.py builder/source/lightcraft/crates/ui-egui/src/app/frame.rs builder/lib/build-common.sh
           bash -n builder/lib/build-common.sh
           grep -Fq 'gcGlassLight' builder/templates/android/lightcraft_updates.java.inc
           grep -Fq 'panel_picker' builder/source/lightcraft/crates/ui-egui/src/menus/menubar.rs

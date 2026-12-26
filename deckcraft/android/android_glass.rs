@@ -2,7 +2,7 @@
 use egui::{Color32, Context, Frame, Id, Stroke};
 const PANEL: &str = "dk.panel.mode";
 fn path() -> Option<std::path::PathBuf> {
-    std::env::var_os("XDG_CONFIG_HOME").map(std::path::PathBuf::from)
+    std::env::var_os("XDG_CONFIG_HOME").or_else(||std::env::var_os("HOME")).map(std::path::PathBuf::from)
         .map(|dir|dir.join("deckcraft-panel-style.v1"))
 }
 fn parse(s: &str)->u8 { match s.trim() {"1"=>1,"2"=>2,_=>0} }
@@ -31,18 +31,16 @@ pub(crate) fn panel_menu(ui:&mut egui::Ui) {
     ensure(ui.ctx());
     let mut mode=panel_mode(ui.ctx());
     let before=mode;
-    let mut on=mode!=0;
-    if ui.checkbox(&mut on,"Liquid Glass menus").changed(){mode=if on {2} else {0};}
-    if on {
-        ui.menu_button("Glass material",|ui|{
-            ui.radio_value(&mut mode,1,"Regular");
-            ui.radio_value(&mut mode,2,"Clear");
-        });
-    }
+    ui.menu_button("Panel style",|ui|{
+        for (i,label) in ["Standard","Liquid Glass – Regular","Liquid Glass – Clear"].iter().enumerate() {
+            if ui.radio_value(&mut mode,i as u8,*label).clicked() { ui.close(); }
+        }
+    });
     ui.separator();
     if mode!=before {
         ui.ctx().data_mut(|d|d.insert_temp(Id::new(PANEL),mode));
         if let Some(p)=path() {
+            if let Some(dir)=p.parent(){let _=std::fs::create_dir_all(dir);}
             if let Err(e)=std::fs::write(p,mode.to_string()) { log::warn!("DeckCraft panel style persistence: {e}"); }
         }
         ui.ctx().request_repaint();
@@ -58,7 +56,7 @@ pub(crate) fn frame(ctx:&Context,base:Frame,wheel:bool,radius:u8)->Frame {
         .shadow(egui::epaint::Shadow{offset:[0,5],blur:18,spread:0,color:Color32::from_black_alpha(23)})
 }
 pub(crate) fn light_visuals(ui:&mut egui::Ui) {
-    
+
     let v=ui.visuals_mut();
         let dark=v.dark_mode;
         let ink=if dark {Color32::WHITE} else {Color32::BLACK};
@@ -76,7 +74,7 @@ pub(crate) fn light_visuals(ui:&mut egui::Ui) {
             state.fg_stroke.color=ink;
             state.corner_radius=7u8.into();
         }
-    
+
 }
 #[cfg(test)]
 mod tests {

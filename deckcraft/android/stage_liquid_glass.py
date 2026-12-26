@@ -68,6 +68,14 @@ def stage(builder,egui_source):
     edit(ui/'lib.rs','mod desktop;','mod desktop;\nmod android_glass;')
     edit(ui/'lib.rs','ui.menu_button("Appearance", |ui| {','ui.menu_button("Appearance", |ui| {\n                            crate::android_glass::panel_menu(ui);')
     edit(ui/'app.rs','        let use_android_save_modal =','        crate::android_glass::ensure(&ctx);\n        let use_android_save_modal =')
+    p=ui/'dialogs.rs'
+    s=p.read_text()
+    i=s.index('deckcraft.confirm.modal')
+    j=s.index('.show(ctx, |ui| {',i)
+    frame=s[i:j]
+    frame=once(frame,'.frame(egui::Frame::popup(','.frame(crate::android_glass::frame(ctx,egui::Frame::popup(')
+    frame=once(frame,'egui::Margin::same(18)))','egui::Margin::same(18)),false,20))')
+    p.write_text(s[:i]+frame+s[j:].replace('.show(ctx, |ui| {','.show(ctx, |ui| { if crate::android_glass::panel_active(ctx) {crate::android_glass::light_visuals(ui);}',1))
     p=ui/'android_save_as.rs'
     s=p.read_text()
     s=once(s,'let t=Tokens::get(ctx);','let glass=crate::android_glass::panel_active(ctx);\n    let t=Tokens::get(ctx);')

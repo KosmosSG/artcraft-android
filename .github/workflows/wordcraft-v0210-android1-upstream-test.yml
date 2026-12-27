@@ -1,4 +1,4 @@
-name: wordcraft v0.22.0 ARM64 test - Align ZIP validation with craft-zip
+name: wordcraft v0.22.0 ARM64 test - Resolve surfaces in current Craft source
 
 on:
   workflow_dispatch:

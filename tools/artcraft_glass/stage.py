@@ -131,7 +131,7 @@ android-activity = {version="0.6.1",features=["game-activity"]}""",file=out)
     tomllib.loads(s)
     m.write_text(s)
     # Custom framework menus paint behind transparent egui frames.
-    pin='21804e1e7e523b7d17d6ad6b80d401eee3e14320'
+    pin='c09cc994ba803972cbf7ae7f0c911035a6f43ce4'
     # Keep Cargo's original pinned graph, including its vendored PDF crates.
     # Stage the Android surface in the disposable runner's resolved checkout.
     import os

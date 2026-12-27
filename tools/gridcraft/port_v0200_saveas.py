@@ -69,10 +69,10 @@ def port(root: Path):
 fn android_save_as_modal(app: &mut SheetApp, ctx: &egui::Context, mut d: Dialog) {
     let home = app.ui_window();
     let glass=crate::gc_uses_glass(ctx);
-    let t = if glass {crate::theme::Tokens::light()} else {crate::theme::Tokens::get(ctx)};
+    let t = crate::theme::Tokens::get(ctx);
     let panel = if t.dark { egui::Color32::from_rgb(32, 32, 32) } else { egui::Color32::from_rgb(250, 250, 250) };
     let border = if t.dark { egui::Color32::from_rgb(72, 72, 72) } else { egui::Color32::from_rgb(205, 205, 205) };
-    let frame = egui::Frame::popup(&ctx.style_of(if glass {egui::Theme::Light} else {ctx.theme()}))
+    let frame = egui::Frame::popup(&ctx.style_of(ctx.theme()))
         .fill(panel)
         .stroke(egui::Stroke::new(1.0, border))
         .corner_radius(egui::CornerRadius::same(12))
@@ -107,8 +107,8 @@ fn android_save_as_modal(app: &mut SheetApp, ctx: &egui::Context, mut d: Dialog)
 
 fn android_compact_save_as(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog, open: &mut bool) {
     let glass=crate::gc_uses_glass(ui.ctx());
-    let t = if glass {crate::theme::Tokens::light()} else {crate::theme::Tokens::get(ui.ctx())};
-    let pale = ui.ctx().style_of(if glass {egui::Theme::Light} else {ui.ctx().theme()}).visuals.clone();
+    let t = crate::theme::Tokens::get(ui.ctx());
+    let pale = ui.ctx().style_of(ui.ctx().theme()).visuals.clone();
     ui.style_mut().visuals = pale.clone();
     let width = ui.available_width();
     let field = if !glass {if t.dark {egui::Color32::from_gray(42)} else {egui::Color32::WHITE}} else if t.dark { egui::Color32::from_rgba_unmultiplied(24, 30, 38, 157) } else { egui::Color32::from_white_alpha(150) };
@@ -179,7 +179,7 @@ fn android_compact_save_as(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog
                 if response.clicked() { format = ext.to_owned(); }
             }
             ui.painter().set(base,egui::Shape::rect_filled(ui.min_rect().expand(2.0),
-                egui::CornerRadius::same(11),if glass {egui::Color32::from_white_alpha(193)} else {field}));
+                egui::CornerRadius::same(11),if glass && t.dark {egui::Color32::from_black_alpha(44)} else if glass {egui::Color32::from_white_alpha(90)} else {field}));
         });
     d.values.insert("format".into(), json!(format));
     let name = android_save_filename(&filename, &format);

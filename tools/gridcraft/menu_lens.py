@@ -157,7 +157,7 @@ fn clear_at(q:vec2f)->vec3f {
     let ink=select(regular_ink,transparent_ink,clear_mode);
     let menu=p.optics.w>0.5;
     let paper_veil=select(0.74,0.57,clear_mode)-0.24*lum;
-    let paper=mix(vivid,vec3f(0.96,0.98,1.),select(paper_veil,max(paper_veil,0.68),menu && !clear_mode));
+    let paper=mix(vivid,vec3f(0.96,0.98,1.),paper_veil);
     let uv=local/max(halfsize,vec2f(1.));
     let wash=0.014*(-uv.y-0.5*uv.x)+0.018*bump;
     col=select(ink,paper,!dark)+vec3f(wash);
@@ -167,7 +167,7 @@ fn clear_at(q:vec2f)->vec3f {
     let back=pow(max(-facing,0.),4.5);
     let short_side=2.*min(halfsize.x,halfsize.y);
     let band=clamp(bevel*0.30,2.,clamp(short_side*0.05,2.,6.*px));
-    let d=depth/max(1.,px*0.72);
+    let d=select(depth/max(1.,px*0.72),depth,menu);
     let glow=clamp((d-1.)/2.,0.,1.)*pow(clamp(1.-(depth-3.)/band,0.,1.),1.5);
     let hair=clamp(1.-abs(d-1.)/2.,0.,1.);
     let spec=p.motion.z*(hair*0.70*(front+back)+glow*0.10*front)*(1.-0.35*press);
@@ -237,7 +237,7 @@ impl GlassState {
             d.get_temp::<[f32;2]>(egui::Id::new("gc.glass.light")).unwrap_or([0.866,0.5]),
             d.get_temp::<u8>(egui::Id::new(if m.0=="gc.wheel.glass" {"gc.wheel.effective"} else {"gc.panel.mode"}))==Some(2)));
         // Marker bit 3 distinguishes standard lenses (true) from menu lenses (false).
-        let blur=if clear && !m.3 {0.63} else if clear{0.35}else{1.0};
+        let blur=if clear && !m.3 {0.86} else if clear{0.35}else{1.0};
         let clip=rect.intersect(clip);
         let w=target.width(); let h=target.height();
         let x=(clip.min.x*scale).floor().clamp(0.,w as f32) as u32;
@@ -326,6 +326,7 @@ impl GlassState {
 '''
 FRAME = r'''
         let recipe = if stroke.color == Color32::from_rgb(177,194,183) { Some((true,true)) }
+            else if stroke.color == Color32::from_rgb(211,225,217) { Some((true,false)) }
             else if stroke.color == Color32::from_rgb(210,226,217) { Some((false,true)) }
             else if stroke.color == Color32::from_rgb(211,226,217) { Some((false,false)) }
             else if stroke.color == Color32::from_rgb(212,226,217) { Some((false,true)) }
@@ -339,6 +340,13 @@ FRAME = r'''
                 });
                 let mut shapes=Vec::with_capacity(3);
                 if shadow != Default::default() { shapes.push(Shape::from(shadow.as_shape(widget_rect,corner_radius))); }
+                let mut frame_shape = frame_shape;
+                if tag=="gc.optical.glass.v3" {
+                    if let Shape::Rect(rect)=&mut frame_shape {
+                        rect.stroke.color=Color32::TRANSPARENT;
+                        rect.fill=Color32::TRANSPARENT;
+                    }
+                }
                 shapes.push(marker); shapes.push(frame_shape);
                 return Shape::Vec(shapes);
             }
@@ -399,16 +407,21 @@ def stage(builder):
                 if wheel_menu {d.get_temp::<u8>(crate::Id::new("gc.wheel.effective")).unwrap_or(0)!=0}
                 else {d.get_temp::<bool>(crate::Id::new("gc.glass.gpu.capable")).unwrap_or(false)});
             if ready {
-                let pale=ui.ctx().style_of(crate::Theme::Light).visuals.clone();
-                ui.style_mut().visuals=pale;
+                let dark=ui.ctx().global_style().visuals.dark_mode;
+                let v=ui.visuals_mut();
+                v.override_text_color=Some(if dark {crate::Color32::WHITE} else {crate::Color32::from_gray(24)});
+                let hover=if dark {crate::Color32::from_white_alpha(45)} else {crate::Color32::from_black_alpha(32)};
+                v.widgets.hovered.weak_bg_fill=hover;
+                v.widgets.open.weak_bg_fill=hover;
+                v.widgets.hovered.corner_radius=crate::CornerRadius::same(7);
             }
 '''+anchor)
     anchor="            let frame = frame.unwrap_or_else(|| Frame::popup(ui.style()));"
     popup.write_text(once(s,anchor,anchor+'''
             // GC_LIGHT_MENU_V6. Preserve the original margins and anchor geometry.
             let frame = if ready {
-                let mut lens=frame.corner_radius(16u8)
-                    .stroke((0.5,crate::Color32::from_rgb(if wheel_menu {213} else {211},226,217)))
+                let mut lens=frame.inner_margin(crate::Margin::same(8)).corner_radius(12u8)
+                    .stroke((0.5,crate::Color32::from_rgb(if wheel_menu {213} else {211},if !wheel_menu && ui.ctx().global_style().visuals.dark_mode {225} else {226},217)))
                     .fill(crate::Color32::from_white_alpha(8));
                 lens.shadow=epaint::Shadow {offset:[0,5],blur:18,spread:0,color:crate::Color32::from_black_alpha(23)};
                 lens

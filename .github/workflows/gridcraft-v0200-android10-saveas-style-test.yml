@@ -1,4 +1,4 @@
-name: GridCraft v0.20.0-android.11 Crystal Glass Build 7 independent wheel styles ARM64 test only
+name: GridCraft PhotoCraft adaptive menus R8 ARM64 test
 
 on:
   push:
@@ -86,7 +86,7 @@ jobs:
           assert "GRIDCRAFT_ANDROID_TRACKPAD_DRAG_NO_SCROLL_V1" in show
           assert "GC_TWO_FINGER_ONLY_PAN_V1" in show
           assert "gridcraft_android_take_dcs" in dialog
-          assert "let light_panel = matches!" in dialog
+          assert "let standard = egui::Frame::window(&ctx.global_style())" in dialog
           assert (root / "grid/menus.rs").read_text().count("GC_GRID_LIGHT_MENU_V6")==5
           popup=Path("builder/source/artcraft-glass-egui/crates/egui/src/containers/popup.rs").read_text()
           assert popup.index("if ready {") < popup.index("style.apply(ui.style_mut());") < popup.index("GC_LIGHT_MENU_V6")
@@ -207,6 +207,20 @@ jobs:
           test ! -e builder/keys/artcraft-builder.jks
           ICON="$GITHUB_WORKSPACE/assets/gridcraft/launcher-user-20261103.png"
           echo "e35af23c45ee75e1e026374c7b2458ac9f616cc82ffe39465f9c0ad3f3aeb7b2  $ICON" | sha256sum -c -
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/central.gradle" <<'EOF'
+          def addMirror = { repos ->
+              repos.google()
+              repos.maven { url = uri('https://maven-central.storage-download.googleapis.com/maven2/') }
+          }
+          beforeSettings { s ->
+              addMirror(s.pluginManagement.repositories)
+              s.pluginManagement.repositories.gradlePluginPortal()
+              addMirror(s.dependencyResolutionManagement.repositories)
+              s.dependencyResolutionManagement.repositories.mavenCentral()
+          }
+          beforeProject { p -> addMirror(p.buildscript.repositories) }
+          EOF
           bash builder/build.sh -gridcraft -packagename=com.artcraft.gridcraft.crystal7.candidate -appicon="$ICON"
 
       - name: Verify disposable signer, package, version, ARM64 ABI and checksum
@@ -238,7 +252,7 @@ jobs:
           print("PASS: disposable-signed, separate-package, ARM64-only GridCraft candidate")
           PY
           mkdir -p candidate
-          cp "$APK" candidate/GridCraft-v0.20.0-android.11-CRYSTAL-BUILD7-ARM64-TEST.apk
+          cp "$APK" candidate/GridCraft-v0.20.0-android.11-CRYSTAL-BUILD8-ARM64-TEST.apk
           (cd candidate && sha256sum *.apk > SHA256SUMS.txt)
           cp tools/gridcraft/glass-license.txt candidate/
           cp apk-signing.txt apk-badging.txt apk-manifest.txt candidate/
@@ -264,7 +278,7 @@ jobs:
       - name: Upload test APK only (no release, no production signing)
         uses: actions/upload-artifact@v4
         with:
-          name: GridCraft-v0200-ANDROID11-CRYSTAL-BUILD7-ARM64-TEST-ONLY
+          name: GridCraft-v0200-ANDROID11-CRYSTAL-BUILD8-ARM64-TEST-ONLY
           path: candidate/
           if-no-files-found: error
           retention-days: 7

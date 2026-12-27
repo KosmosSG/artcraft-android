@@ -1,4 +1,4 @@
-name: film PhotoCraft panels R3 ARM64 test
+name: film PhotoCraft directional edges R4 ARM64 test
 'on':
   push:
     branches:

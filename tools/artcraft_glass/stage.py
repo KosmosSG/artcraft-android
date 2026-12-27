@@ -4,7 +4,7 @@ from pathlib import Path
 import renderer
 from renderer import once
 HERE=Path(__file__).resolve().parent
-PINS=["2bb73d8a200c75634e547460124e6ed1b280547f"]
+PINS=["327a96f97134fe6b677b902a02534d4583043c4c"]
 
 def windows(egui):
     src=egui/'crates/egui/src'

@@ -1,4 +1,4 @@
-name: deck PhotoCraft panels R3 ARM64 test
+name: deck PhotoCraft directional edges R4 ARM64 test
 on:
   push:
     branches: ['integration/deck-photocraft-clear-20261220']

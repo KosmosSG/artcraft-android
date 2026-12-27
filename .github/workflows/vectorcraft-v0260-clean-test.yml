@@ -1,4 +1,4 @@
-name: vectorcraft v0.27.0 upstream ARM64 test
+name: vectorcraft v0.27.0 ARM64 test - Preserve boolean preview failure handling
 
 # Reconstruct the immutable Android.16 production source, then port it to pinned v0.27.0.
 # Separate app ID, mandatory compiled gates, disposable signing only.

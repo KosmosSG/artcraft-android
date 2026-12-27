@@ -87,13 +87,12 @@ def port_tooling_trace(root, baseline):
     part = s[start:stop]
     part = once(part, "            Ok(v) => {", """            Ok(v) => {
                 if cmd == "text.editRange" { crate::android_typing_trace::bump(&crate::android_typing_trace::EDIT_ACCEPTED); }""")
-    part = once(part, '            Err(e) => log::warn!("preview {cmd}: {e}"),', """            Err(e) => {
+    part = once(part, '            Err(e) => {', """            Err(e) => {
                 if cmd == "text.editRange" {
                     crate::android_typing_trace::bump(&crate::android_typing_trace::EDIT_REJECTED);
                     ui.push(UiRequest::Status("Text edit rejected; copy Keyboard Diagnostics.".into()));
                 }
-                log::warn!("preview {cmd}: {e}");
-            },""")
+""")
     s = s[:start] + part + s[stop:]
     # Real-time drawing disabled takes the deferred preview branch on Commit.
     start = s.index("                Action::Commit => {", s.index("    fn run_tool_actions("))

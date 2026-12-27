@@ -1,4 +1,4 @@
-name: wordcraft v0.22.0 upstream ARM64 test
+name: wordcraft v0.22.0 ARM64 test - Preserve PaintedCursor in pressure input
 
 on:
   workflow_dispatch:

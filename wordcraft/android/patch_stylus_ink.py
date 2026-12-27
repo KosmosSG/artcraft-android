@@ -29,12 +29,8 @@ def _apply_craft_ui_stylus_ink(wordcraft_root: Path, curve_file: Path) -> None:
     if "WC_STYLUS_CURVE_SMOOTHING_V1" not in curve or "WC_ANDROID_PRESSURE_STROKES_V1" not in pressure:
         raise RuntimeError("WordCraft stylus helper module marker missing")
 
-    source = one(
-        source,
-        "use craft::behavior::{CancelReason, Cursor, CursorIcon, IconId, Metrics, Sense};",
-        "use craft::behavior::{CancelReason, Cursor, CursorIcon, IconId, Metrics, PointerKind, Sense};",
-        "craft pointer-kind import",
-    )
+    metrics = "Metrics, PaintedCursor" if "Metrics, PaintedCursor, Sense" in source else "Metrics"
+    source = one(source, f"IconId, {metrics}, Sense", f"IconId, {metrics}, PointerKind, Sense", "craft pointer-kind import")
     source = one(
         source,
         "use crate::WordApp;\n",

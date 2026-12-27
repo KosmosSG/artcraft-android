@@ -1,4 +1,4 @@
-name: vectorcraft v0.27.0 ARM64 test - Carry upstream owner support into Android bridge
+name: vectorcraft v0.27.0 ARM64 test - Use active canvas core ID for touch routing
 
 # Reconstruct the immutable Android.16 production source, then port it to pinned v0.27.0.
 # Separate app ID, mandatory compiled gates, disposable signing only.

@@ -1,4 +1,4 @@
-name: deckcraft v0.21.0 ARM64 test - Install cargo-ndk from release
+name: deckcraft v0.21.0 ARM64 test - Use fresh runner test key
 on:
   push:
     branches: ['integration/deckcraft-v0210-20261227']
@@ -57,6 +57,7 @@ jobs:
       - name: Prepare isolated Platform API build
         run: |
           test -s baseline/tools/approved-branding/assets/DeckCraft.png
+          rm -rf builder/keys
           test ! -e builder/keys/artcraft-builder.jks
           python3 -m pip install pillow toml
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018' </dev/null

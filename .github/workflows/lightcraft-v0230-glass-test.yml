@@ -1,4 +1,4 @@
-name: LightCraft UI runtime, contrast and Lc alignment R4 isolated ARM64 test
+name: LightCraft FilmCraft menu edges R5 isolated ARM64 test
 
 on:
   workflow_dispatch:

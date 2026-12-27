@@ -339,6 +339,14 @@ FRAME = r'''
                 });
                 let mut shapes=Vec::with_capacity(3);
                 if shadow != Default::default() { shapes.push(Shape::from(shadow.as_shape(widget_rect,corner_radius))); }
+                // The shader paints the directional edge. Keep the frame fill and
+                // geometry but suppress its solid marker outline on panel surfaces.
+                let mut frame_shape = frame_shape;
+                if tag == "gc.optical.glass.v3" {
+                    if let Shape::Rect(rect) = &mut frame_shape {
+                        rect.stroke.color = Color32::TRANSPARENT;
+                    }
+                }
                 shapes.push(marker); shapes.push(frame_shape);
                 return Shape::Vec(shapes);
             }
@@ -415,7 +423,7 @@ def stage(builder):
     popup.write_text(once(s,anchor,anchor+'''
             // GC_LIGHT_MENU_V6. Preserve the original margins and anchor geometry.
             let frame = if ready {
-                let mut lens=frame.corner_radius(16u8)
+                let mut lens=frame.inner_margin(crate::Margin::same(8)).corner_radius(12u8)
                     .stroke((0.5,crate::Color32::from_rgb(if wheel_menu {213} else {211},if ui.visuals().dark_mode {225} else {226},217)))
                     .fill(crate::Color32::from_white_alpha(8));
                 lens.shadow=epaint::Shadow {offset:[0,5],blur:18,spread:0,color:crate::Color32::from_black_alpha(23)};

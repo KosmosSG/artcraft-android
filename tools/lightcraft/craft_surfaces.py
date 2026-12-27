@@ -26,13 +26,12 @@ def stage_surface(text):
             && rect.is_positive() && rect.is_finite()
             && self.painter.ctx().data(|d| d.get_temp::<bool>(egui::Id::new("gc.glass.gpu.capable")).unwrap_or(false));
         let dark = self.painter.ctx().global_style().visuals.dark_mode;
-        let radius = if matches!(kind, SurfaceKind::Popup) {16u8} else {22u8};
+        let radius = if matches!(kind, SurfaceKind::Popup) {12u8} else {22u8};
         if glass {
             // Preserve Craft's text palette, focus state, hit regions, and menu routing.
             style.radius = CornerRadius::same(radius);
-            style.fill = if dark {Color32::from_black_alpha(22)} else {Color32::from_white_alpha(14)};
-            style.edge = SurfaceEdge::Border(egui::Stroke::new(0.7,
-                if dark {Color32::from_white_alpha(80)} else {Color32::from_black_alpha(45)}));
+            style.fill = Color32::from_white_alpha(8);
+            style.edge = SurfaceEdge::Border(egui::Stroke::NONE);
             style.shadow = None;
         }
         let mut shapes = Surface::shapes(&style, None, rect, Corners::All, direction, self.painter.pixels_per_point());

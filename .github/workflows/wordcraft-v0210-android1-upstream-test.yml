@@ -1,4 +1,4 @@
-name: wordcraft v0.22.0 ARM64 test - Track official winit fork
+name: wordcraft v0.22.0 ARM64 test - Stage glass against WordCraft egui revision
 
 on:
   workflow_dispatch:

@@ -2,7 +2,7 @@ from pathlib import Path
 import subprocess
 import json
 
-PIN = "2bb73d8a200c75634e547460124e6ed1b280547f"
+PIN = "327a96f97134fe6b677b902a02534d4583043c4c"
 
 def once(s, anchor, new):
     if s.count(anchor)!=1:

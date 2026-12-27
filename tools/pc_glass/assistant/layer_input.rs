@@ -1,0 +1,123 @@
+// Only the visible layer rows own this gesture. The panel header, footer,
+// popups, brush picker and document keep their usual input paths.
+use egui::{Event, Pos2, PointerButton, TouchPhase, RawInput, MouseWheelSource, MouseWheelUnit};
+
+pub fn hit(ctx: &egui::Context, p: Pos2) -> bool {
+    let key = egui::Id::new("pc-android-layer-rows");
+    let area = ctx.data(|d| d.get_temp::<(u64, egui::Rect, egui::LayerId)>(key));
+    area.is_some_and(|(frame, rect, layer)| {
+        ctx.cumulative_frame_nr().saturating_sub(frame) <= 1
+            && rect.contains(p) && ctx.layer_id_at(p) == Some(layer)
+    })
+}
+
+#[derive(Default)]
+struct Input {
+    fingers: Vec<((u64,u64),Pos2)>,
+    origin: Option<Pos2>,
+    scrolling: bool,
+    dragging: bool,
+}
+thread_local! { static INPUT: std::cell::RefCell<Input> = Default::default(); }
+
+pub fn route(ctx: &egui::Context, raw: &mut RawInput) {
+    INPUT.with(|cell| cell.borrow_mut().route(ctx,raw))
+}
+
+impl Input {
+    fn route(&mut self, ctx: &egui::Context, raw: &mut RawInput) {
+        if !raw.focused || raw.events.iter().any(|e| matches!(e,Event::WindowFocused(false))) {
+            *self = Self::default();
+            return;
+        }
+        let menu = photocraft_ui_egui::menus::pc_menu_active(ctx);
+        let pointer = raw.events.iter().rev().find_map(|e| match e {
+            Event::PointerMoved(p) => Some(*p), _ => None,
+        }).or_else(||ctx.pointer_hover_pos());
+        let wheel = raw.events.iter().any(|e| matches!(e,Event::MouseWheel{modifiers,..} if !modifiers.any()));
+        let new_touch = !menu && raw.events.iter().any(|e|
+            matches!(e, Event::Touch{phase:TouchPhase::Start,pos,..} if hit(ctx,*pos)));
+        if self.fingers.is_empty() && !new_touch {
+            if !menu && wheel && pointer.is_some_and(|p|hit(ctx,p)) && !ctx.input(|i|i.pointer.primary_down()) {
+                // Some trackpads emulate a press in the wheel packet.
+                raw.events.retain(|e| !matches!(e,Event::PointerButton{button:PointerButton::Primary,..}));
+            }
+            return;
+        }
+        let mut out = Vec::new();
+        let modifiers = ctx.input(|i|i.modifiers);
+        let button = |pos,pressed| Event::PointerButton{pos,button:PointerButton::Primary,pressed,modifiers};
+        // Android also synthesizes a pointer stream for the first contact.
+        // Only emit a press once we know it is a tap or a one-finger drag.
+        for event in raw.events.drain(..) {
+            match event {
+                Event::PointerMoved(_) | Event::PointerGone |
+                Event::PointerButton{button:PointerButton::Primary,..} => (),
+                Event::Touch{device_id,id,phase,pos,..} => {
+                    let key=(device_id.0,id.0);
+                    if phase == TouchPhase::Start {
+                        self.fingers.retain(|(k,_)| *k!=key);
+                        if self.fingers.is_empty() {
+                            self.origin=Some(pos);
+                            self.scrolling=wheel;
+                            self.dragging=false;
+                        } else if !self.dragging {
+                            self.scrolling=true;
+                        }
+                        self.fingers.push((key,pos));
+                        continue;
+                    }
+                    let Some(index)=self.fingers.iter().position(|(k,_)|*k==key) else {
+                        out.push(event); continue;
+                    };
+                    let start=self.origin.unwrap_or(pos);
+                    let previous=self.fingers[index].1;
+                    self.fingers[index].1=pos;
+                    self.scrolling |= wheel && !self.dragging;
+                    if phase == TouchPhase::Move {
+                        if self.scrolling {
+                            if self.fingers.len()==2 && !wheel {
+                                let dy=(pos.y-previous.y)*0.5;
+                                if dy.is_finite() && dy.abs()>0.01 {
+                                    out.push(Event::PointerMoved(start));
+                                    out.push(Event::MouseWheel{
+                                        unit:MouseWheelUnit::Point,delta:egui::vec2(0.0,dy),
+                                        phase:TouchPhase::Move,modifiers:egui::Modifiers::NONE,
+                                        source:MouseWheelSource::Trackpad,
+                                    });
+                                }
+                            }
+                        } else if index==0 && (self.dragging || pos.distance(start)>7.0) {
+                            if !self.dragging {
+                                out.push(Event::PointerMoved(start));
+                                out.push(button(start,true));
+                                self.dragging=true;
+                            }
+                            out.push(Event::PointerMoved(pos));
+                        }
+                    } else if matches!(phase,TouchPhase::End|TouchPhase::Cancel) {
+                        self.fingers.remove(index);
+                        if index==0 && !self.scrolling {
+                            if self.dragging {
+                                out.push(button(if phase==TouchPhase::Cancel {start} else {pos},false));
+                            } else if phase==TouchPhase::End && pos.distance(start)<=7.0 {
+                                out.push(Event::PointerMoved(start));
+                                out.push(button(start,true));
+                                out.push(button(start,false));
+                            }
+                            self.scrolling=true;
+                            self.dragging=false;
+                        }
+                        if self.fingers.is_empty() {
+                            out.push(Event::PointerGone);
+                            *self=Self::default();
+                        }
+                    }
+                }
+                other => out.push(other),
+            }
+        }
+        raw.events=out;
+        if !raw.events.is_empty() { ctx.request_repaint(); }
+    }
+}

@@ -63,3 +63,34 @@ patch("src/panels/brand.rs",key,'''if ui.button(crate::assistant::label()).click
                 ui.close();
             }
             '''+key)
+
+# The row rectangle comes from the live list, including dock resizing and
+# clipping. Never route by a hard-coded right sidebar width.
+def replace_once(path, before, after):
+    data = path.read_text()
+    assert data.count(before) == 1, (path,before,data.count(before))
+    path.write_text(data.replace(before,after))
+body = Path('source/pc-craft/crates/layers/src/ui/panel/body.rs')
+anchor = '    let mut hovered = None;'
+replace_once(body,anchor,'''    let scrolling_rows = ctx.input(|i| i.smooth_scroll_delta.y.abs() > 0.01
+        || i.events.iter().any(|e| matches!(e,egui::Event::MouseWheel{..})));
+''' + anchor)
+replace_once(body,'if item.row.hovered','if !scrolling_rows && item.row.hovered')
+anchor = '    BodyOutput { events, response: out.response, drop_preview, hovered }'
+replace_once(body,anchor,'''    let area = (ctx.cumulative_frame_nr(), out.response.rect.intersect(ui.clip_rect()), ui.layer_id());
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new("pc-android-layer-rows"), area));
+''' + anchor)
+shutil.copyfile(here/'layer_input.rs',adapter/'src/layer_input.rs')
+replace_once(rust,'mod trackpad_wheel;', 'mod layer_input;\nmod trackpad_wheel;')
+anchor='self.canvas_gesture.route(ctx, raw, self.shortcut_pad.finger_mode());'
+replace_once(rust,anchor,'layer_input::route(ctx, raw);\n        '+anchor)
+wheel=adapter/'src/trackpad_wheel.rs'
+anchor='let brush_target = |point: Pos2| brush_open && ('
+replace_once(wheel,anchor,'''let brush_target = |point: Pos2| crate::layer_input::hit(ctx,point) || brush_open && (''')
+anchor='if !menu { raw.events.push(Event::PointerMoved(pos)); }'
+replace_once(wheel,anchor,'''if !menu {
+            let parked = ctx.pointer_hover_pos().filter(|p| crate::layer_input::hit(ctx,*p));
+            raw.events.push(Event::PointerMoved(parked.unwrap_or(pos)));
+        }''')
+replace_once(wheel,'for _ in 0..16 {','for _ in 0..32 {')
+print("PASS: layer row bounds, touch arbitration and native/Java wheel paths staged")

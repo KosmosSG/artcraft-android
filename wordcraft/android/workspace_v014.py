@@ -32,7 +32,7 @@ def apply(builder: Path) -> None:
 # WordCraft 0.14.0 uses the Storytold-pinned egui 0.37 and winit fork.
 # The reference builder's egui-winit 0.36.2 and winit 0.30.13 vendor copies
 # are not interchangeable with the upstream IME request/acknowledgement APIs.
-PINNED_WIN = 'winit = { git = "https://github.com/storytold/winit.git", rev = "3fd7ae64762f82a73b78bd24f453f82c4291067d" }'
+PINNED_WIN = 'winit = { git = "https://github.com/storytold/winit.git", rev = "60d49bec0ab21a0f085dd0f89587771d42fdeda4" }'
 OLD_EGUI_DEP = 'egui-winit = "0.36"'
 OLD_EGUI_REG = '    egui_winit::android_activity::set_activity(android_app.activity_as_ptr());'
 EGUI_VENDOR_START = 'echo "Vendoring the Android-compatible egui-winit for $TITLE (system clipboard via JNI)..."'

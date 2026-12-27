@@ -1,4 +1,4 @@
-name: wordcraft v0.22.0 ARM64 test - Preserve PaintedCursor in pressure input
+name: wordcraft v0.22.0 ARM64 test - Track official winit fork
 
 on:
   workflow_dispatch:

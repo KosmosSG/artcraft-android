@@ -86,10 +86,10 @@ anchor='self.canvas_gesture.route(ctx, raw, self.shortcut_pad.finger_mode());'
 replace_once(rust,anchor,'layer_input::route(ctx, raw);\n        '+anchor)
 wheel=adapter/'src/trackpad_wheel.rs'
 anchor='let brush_target = |point: Pos2| brush_open && ('
-replace_once(wheel,anchor,'''let brush_target = |point: Pos2| crate::layer_input::hit(ctx,point) || brush_open && (''')
+replace_once(wheel,anchor,'''let brush_target = |point: Pos2| crate::layer_input::scroll_hit(ctx,point) || brush_open && (''')
 anchor='if !menu { raw.events.push(Event::PointerMoved(pos)); }'
 replace_once(wheel,anchor,'''if !menu {
-            let parked = ctx.pointer_hover_pos().filter(|p| crate::layer_input::hit(ctx,*p));
+            let parked = ctx.pointer_hover_pos().filter(|p| crate::layer_input::scroll_hit(ctx,*p));
             raw.events.push(Event::PointerMoved(parked.unwrap_or(pos)));
         }''')
 replace_once(wheel,'for _ in 0..16 {','for _ in 0..32 {')
@@ -128,3 +128,43 @@ replace_once(runtime,anchor,'''        if let Some((frame, at, dy)) = pc_layers
             }
         }
 ''' + anchor)
+
+# Properties uses the same exclusive wheel path as Layers but retains its
+# own buttons, sliders, native taps and scrollbar dragging.
+anchor = 'pub(super) fn panel(app: &mut PhotocraftApp, ui: &mut egui::Ui) {'
+patch('src/panels/properties.rs', anchor, anchor+'''
+    let pc_bounds = ui.max_rect().intersect(ui.clip_rect());
+    let pc_panel = (ui.ctx().cumulative_frame_nr(), pc_bounds, ui.layer_id());
+    ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("pc-android-properties"),pc_panel));
+''')
+
+# Scope the glass material to the New Document form. Do not tint other
+# dialogs, nested popup surfaces, the colour swatch or the blue Create action.
+shared = Path('source/pc-craft/crates')
+form = shared / 'ui-patterns/src/patterns/form_dialogs/new_document.rs'
+anchor = '        let shown = dialog.show(ui, |ui, form, values| body(ui, form, values, &shared));'
+replace_once(form,anchor,'''        let pc_new = egui::Id::new("pc-new-document-form");
+        ui.ctx().data_mut(|d| d.insert_temp(pc_new,true));
+''' + anchor + '''
+        ui.ctx().data_mut(|d| d.remove::<bool>(pc_new));''')
+anchor = '        Stack::new().fill().surface(SurfaceKind::Sunken).pad(Pad::Roomy).show(ui, |ui, _| {'
+replace_once(form,anchor,'''        let pane = Stack::new().fill();
+        let pane = if egui::layers::pc_glass_enabled() { pane } else { pane.surface(SurfaceKind::Sunken) };
+        pane.pad(Pad::Roomy).show(ui, |ui, _| {
+            if egui::layers::pc_glass_enabled() {
+                let bounds = ui.max_rect().intersect(ui.clip_rect());
+                let ink = if ui.visuals().dark_mode { egui::Color32::from_white_alpha(16) }
+                          else { egui::Color32::from_black_alpha(12) };
+                ui.painter().rect_filled(bounds,8.0,ink);
+            }''')
+surface = shared / 'ui-contract/src/primitives/surface.rs'
+anchor = '                egui::layers::pc_dialog(rect,fill.g() < 128,&self.painter)'
+replace_once(surface,anchor,'''                let dark = fill.g() < 128;
+                let glass = egui::layers::pc_dialog(rect,dark,&self.painter);
+                if self.painter.ctx().data(|d| d.get_temp::<bool>(egui::Id::new("pc-new-document-form")).unwrap_or(false)) {
+                    let tint = if dark { egui::Color32::from_rgba_unmultiplied(28,31,36,154) }
+                               else { egui::Color32::from_rgba_unmultiplied(239,244,249,145) };
+                    let frost = egui::Shape::rect_filled(rect.shrink(1.0),12.0,tint);
+                    egui::Shape::Vec(vec![glass,frost])
+                } else { glass }''')
+print('PASS Properties wheel isolation and scoped New Document glass staged')

@@ -3,7 +3,15 @@
 use egui::{Event, Pos2, PointerButton, TouchPhase, RawInput, MouseWheelSource, MouseWheelUnit};
 
 pub fn hit(ctx: &egui::Context, p: Pos2) -> bool {
-    let key = egui::Id::new("pc-android-layer-rows");
+    panel_hit(ctx,p,"pc-android-layer-rows")
+}
+
+pub fn scroll_hit(ctx:&egui::Context, p:Pos2) -> bool {
+    hit(ctx,p) || panel_hit(ctx,p,"pc-android-properties")
+}
+
+fn panel_hit(ctx:&egui::Context, p:Pos2, panel:&'static str) -> bool {
+    let key = egui::Id::new(panel);
     let area = ctx.data(|d| d.get_temp::<(u64, egui::Rect, egui::LayerId)>(key));
     area.is_some_and(|(frame, rect, layer)| {
         ctx.cumulative_frame_nr().saturating_sub(frame) <= 1
@@ -129,7 +137,7 @@ pub fn isolate(ctx: &egui::Context, raw: &mut RawInput) {
     let current = raw.events.iter().rev().find_map(|e| match e {
         Event::PointerMoved(p) => Some(*p), _ => None,
     });
-    let Some(at) = current.or_else(||ctx.pointer_hover_pos()).filter(|p|hit(ctx,*p)) else { return };
+    let Some(at) = current.or_else(||ctx.pointer_hover_pos()).filter(|p|scroll_hit(ctx,*p)) else { return };
     let mut y = 0.0_f32;
     let mut consumed = false;
     let page = ctx.content_rect().height();

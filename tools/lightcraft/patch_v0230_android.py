@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""LightCraft v0.23.0-only Android compatibility patch.
+"""LightCraft v0.24.0-only Android compatibility patch.
 
 Runs on checked-out COPIES of the exact upstream and reviewed Android builder.
 Read-only by default (--check); --apply changes only local build checkouts.
@@ -16,14 +16,14 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 SUITE = HERE.parent.parent
-UPSTREAM = "4ddea79fae78d10b3d2b86ac108a26fa9ed01581"
+UPSTREAM = "3fce8cc399e982319f362c7d819221fd1b379562"
 APP = "lightcraft"
 
 
 def once(text: str, old: str, new: str, label: str) -> str:
     hits = text.count(old)
     if hits != 1:
-        raise ValueError(f"STOP: LightCraft v0.23.0 {label}: expected 1 anchor; got {hits}")
+        raise ValueError(f"STOP: LightCraft v0.24.0 {label}: expected 1 anchor; got {hits}")
     return text.replace(old, new, 1)
 
 
@@ -100,7 +100,7 @@ def source_changes(source: Path) -> dict[Path, str]:
         "Help menu layout")
     # The upstream UI crate does not register an image loader. Without this,
     # the embedded LC PNG renders as egui's red warning triangle.
-    # v0.23.0 has no workspace.dependencies.image. Pin the image crate to
+    # v0.24.0 has no workspace.dependencies.image. Pin the image crate to
     # its upstream Cargo.lock version and enable only PNG for the Lc icon.
     # This also enables PNG decoding in egui_extras via Cargo feature unification.
     cargo_ui = once(originals["cargo_ui"],
@@ -279,7 +279,7 @@ def validate(source: Path, builder: Path, suite: Path) -> None:
     checked = subprocess.run(["git", "-C", str(source), "rev-parse", "HEAD"], capture_output=True, text=True)
     if checked.returncode or checked.stdout.strip() != UPSTREAM:
         raise ValueError("STOP: wrong official upstream LightCraft commit")
-    if 'version = "0.23.0"' not in (source / "Cargo.toml").read_text(encoding="utf-8"):
+    if 'version = "0.24.0"' not in (source / "Cargo.toml").read_text(encoding="utf-8"):
         raise ValueError("STOP: wrong upstream LightCraft version")
 
 
@@ -321,9 +321,9 @@ def main() -> None:
 """ + anchor, "tilt host"))
         shutil.copy2(args.suite / "assets/lightcraft/lc-user-20261109.png",
                      args.source / "crates/ui-egui/src/menus/lc-menu.png")
-        print("Applied LightCraft v0.23.0 source and Android builder patches to local copies only.")
+        print("Applied LightCraft v0.24.0 source and Android builder patches to local copies only.")
     else:
-        print(f"PASS: v0.23.0 patch anchors and Lc SAF protections validated ({len(modifications)} files, read-only).")
+        print(f"PASS: v0.24.0 patch anchors and Lc SAF protections validated ({len(modifications)} files, read-only).")
     print("NO APK, signing or publication.")
 
 

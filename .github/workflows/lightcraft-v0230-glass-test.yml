@@ -1,10 +1,10 @@
-name: LightCraft FilmCraft menu edges R5 isolated ARM64 test
+name: lightcraft v0.24.0 upstream ARM64 test
 
 on:
   workflow_dispatch:
   push:
     branches:
-      - integration/light-photocraft-clear-20261220
+      - integration/lightcraft-v0240-20261227
     paths:
       - '.github/workflows/lightcraft-v0230-glass-test.yml'
       - 'tools/lightcraft/**'
@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   lightcraft-only:
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref_name == 'integration/light-photocraft-clear-20261220'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref_name == 'integration/lightcraft-v0240-20261227'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
@@ -38,11 +38,11 @@ jobs:
           path: suite
           fetch-depth: 0  # Needed for the protected baseline ancestry check.
           persist-credentials: false
-      - name: Checkout immutable official LightCraft v0.23.0
+      - name: Checkout immutable official LightCraft v0.24.0
         uses: actions/checkout@v4
         with:
           repository: storytold/lightcraft
-          ref: 4ddea79fae78d10b3d2b86ac108a26fa9ed01581
+          ref: 3fce8cc399e982319f362c7d819221fd1b379562
           path: source
           persist-credentials: false
       - name: Checkout reviewed Android reference builder
@@ -56,14 +56,14 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: storytold/egui
-          ref: 07c20531f89717e461c0f387dd1f9649553f9321
+          ref: f911a070a7083bfb9b470d4aa9fd3497fc48a0ca
           path: builder/source/artcraft-glass-egui
           persist-credentials: false
       - name: Checkout pinned Craft UI for menu and dialog surfaces
         uses: actions/checkout@v4
         with:
           repository: storytold/craft-libs
-          ref: cbb530cb7ab92b65f4d9c684a4f9e82eeb1cd0f4
+          ref: ef61dfcc77558e2c2caea9664c19b35c31a54456
           path: builder/source/lc-craft
           persist-credentials: false
       - name: Run host JVM updater regression and Golden Rules checks
@@ -78,7 +78,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C source rev-parse HEAD)" = '4ddea79fae78d10b3d2b86ac108a26fa9ed01581'
+          test "$(git -C source rev-parse HEAD)" = '3fce8cc399e982319f362c7d819221fd1b379562'
           git -C suite merge-base --is-ancestor e594525e0edbd09d5dcbaaa8bf5d406ca2a0bfaa HEAD
           python3 -m unittest discover -s suite/tools/lightcraft -p 'test_patch_v017_builder.py' -v
           # The pinned official source SHA and patch anchors are verified above and below.
@@ -107,12 +107,12 @@ jobs:
           from pathlib import Path
           p = Path("source/Cargo.toml")
           content = p.read_text()
-          old = 'version = "0.23.0"'
+          old = 'version = "0.24.0"'
           if content.count(old) != 1:
               raise SystemExit("STOP: expected one upstream workspace version anchor")
-          p.write_text(content.replace(old, 'version = "0.23.0-android.1"', 1))
+          p.write_text(content.replace(old, 'version = "0.24.0-android.1"', 1))
           PY
-          grep -Fq 'version = "0.23.0-android.1"' source/Cargo.toml
+          grep -Fq 'version = "0.24.0-android.1"' source/Cargo.toml
           grep -Fq 'LIGHTCRAFT_V017_WRITE_NEW_PRIVATE_ONLY' builder/lib/build-common.sh
           grep -Fq 'artcraft.lightcraft.check_updates_requested' source/crates/ui-egui/src/menus/run.rs
           grep -Fq 'artcraft.lightcraft.include_preview' source/crates/ui-egui/src/dialogs.rs
@@ -200,7 +200,7 @@ jobs:
           set -euo pipefail
           mkdir -p builder/source
           mv source builder/source/lightcraft
-          test "$(git -C builder/source/lightcraft rev-parse HEAD)" = '4ddea79fae78d10b3d2b86ac108a26fa9ed01581'
+          test "$(git -C builder/source/lightcraft rev-parse HEAD)" = '3fce8cc399e982319f362c7d819221fd1b379562'
           # LightCraft 0.18 uses an inseparable reviewed egui 0.37 + custom winit fork.
           # The shared builder vendors egui-winit 0.36 and winit 0.30.13; replacing
           # the fork caused Rust E0599 for ImeResetCompleted/reset_ime_with_request.
@@ -226,7 +226,7 @@ jobs:
               block = s[a:b]
               if "python3 - \"$SRC/Cargo.toml\" <<'PY'" not in block:
                   raise SystemExit("STOP: missing expected vendor-patch block")
-              s = s[:a] + 'echo "LightCraft v0.23.0: retaining pinned egui/winit IME-compatible forks"\n' + s[b:]
+              s = s[:a] + 'echo "LightCraft v0.24.0: retaining pinned egui/winit IME-compatible forks"\n' + s[b:]
           # The reference builder's Android launcher hard-codes egui-winit 0.36,
           # introducing a second IME-incompatible copy even when the workspace
           # correctly keeps the pinned upstream egui-winit 0.37 fork.
@@ -237,7 +237,7 @@ jobs:
           s = s.replace(old_dependency, 'egui-winit = "0.37"', 1)
           p.write_text(s)
           PY
-          # LightCraft v0.23.0's upstream UI requires Context in raw_input_hook.
+          # LightCraft v0.24.0's upstream UI requires Context in raw_input_hook.
           # The reference builder generates the legacy 1-argument call for
           # non-eframe App types and an egui-winit Android helper removed in 0.37.
           # Adapt only this disposable builder's LightCraft launcher template.
@@ -287,15 +287,15 @@ jobs:
           # Preserve upstream's custom IME-enabled winit fork, adding only the
           # missing Android hover event dispatch (not the reference's full backend).
           git clone --filter=blob:none --no-checkout https://github.com/storytold/winit.git builder/source/lightcraft/vendor/winit
-          git -C builder/source/lightcraft/vendor/winit checkout --detach a517b3846ee8457d84ee4975110bfda6797c44dc
-          test "$(git -C builder/source/lightcraft/vendor/winit rev-parse HEAD)" = a517b3846ee8457d84ee4975110bfda6797c44dc
+          git -C builder/source/lightcraft/vendor/winit checkout --detach 60d49bec0ab21a0f085dd0f89587771d42fdeda4
+          test "$(git -C builder/source/lightcraft/vendor/winit rev-parse HEAD)" = 60d49bec0ab21a0f085dd0f89587771d42fdeda4
           python3 suite/tools/lightcraft/patch_android_pointer_hover.py builder/source/lightcraft/vendor/winit/src/platform_impl/android/mod.rs
           python3 - <<'PY'
           from pathlib import Path
           import tomllib
           p = Path("builder/source/lightcraft/Cargo.toml")
           s = p.read_text()
-          old = 'winit = { git = "https://github.com/storytold/winit.git", rev = "a517b3846ee8457d84ee4975110bfda6797c44dc" }'
+          old = 'winit = { git = "https://github.com/storytold/winit.git", rev = "60d49bec0ab21a0f085dd0f89587771d42fdeda4" }'
           if s.count(old) != 1:
               raise SystemExit("STOP: LightCraft pinned custom winit Cargo patch drift")
           s = s.replace(old, 'winit = { path = "vendor/winit" }', 1)
@@ -421,9 +421,23 @@ jobs:
         run: |
           set -euo pipefail
           # No permanent-signing secrets, no production certificate, no release publishing.
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/central.gradle" <<'EOF'
+          def addMirror = { repos ->
+              repos.google()
+              repos.maven { url = uri('https://maven-central.storage-download.googleapis.com/maven2/') }
+          }
+          beforeSettings { s ->
+              addMirror(s.pluginManagement.repositories)
+              s.pluginManagement.repositories.gradlePluginPortal()
+              addMirror(s.dependencyResolutionManagement.repositories)
+              s.dependencyResolutionManagement.repositories.mavenCentral()
+          }
+          beforeProject { p -> addMirror(p.buildscript.repositories) }
+          EOF
           bash builder/build.sh -lightcraft \
-            -packagename=com.artcraft.lightcraft.candidate_v0230clear \
-            -appname='LightCraft 0.23.0 TEST' \
+            -packagename=com.artcraft.lightcraft.candidate_v0240clear \
+            -appname='LightCraft 0.24.0 TEST' \
             "-appicon=$GITHUB_WORKSPACE/suite/assets/lightcraft/lc-user-20261109.png"
       - name: Save Gradle dependency cache even after a packaging failure
         if: ${{ !cancelled() && steps.gradle-cache.outcome == 'success' && steps.gradle-cache.outputs.cache-hit != 'true' }}
@@ -447,12 +461,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APK='builder/output/lightcraft-0.23.0-android.1.apk'
+          APK='builder/output/lightcraft-0.24.0-android.1.apk'
           test -s "$APK"
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
           "$SDK/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK" > candidate-certificate.txt
           "$SDK/build-tools/35.0.0/aapt" dump badging "$APK" > candidate-badging.txt
-          grep -Eq "^package: name='com.artcraft.lightcraft.candidate_v0230clear' versionCode='16783104' versionName='0.23.0-android.1'" candidate-badging.txt
+          grep -Eq "^package: name='com.artcraft.lightcraft.candidate_v0240clear' versionCode='16783360' versionName='0.24.0-android.1'" candidate-badging.txt
           grep -Fq 'launchable-activity:' candidate-badging.txt
           unzip -Z1 "$APK" | grep -Eq '^lib/arm64-v8a/[^/]+\.so$'
           python3 - "$APK" candidate-certificate.txt <<'PY'
@@ -487,7 +501,7 @@ jobs:
           "$SDK/build-tools/35.0.0/aapt" dump xmltree "$APK" AndroidManifest.xml > back-manifest.txt
           grep -F 'enableOnBackInvokedCallback' back-manifest.txt
           mkdir -p verified
-          cp "$APK" verified/LightCraft-v0.23.0-android.1-arm64-v8a-TEMP-SIGNED.apk
+          cp "$APK" verified/LightCraft-v0.24.0-android.1-arm64-v8a-TEMP-SIGNED.apk
           sha256sum verified/*.apk > verified/SHA256SUMS.txt
           stat -c '%s' verified/*.apk > verified/APK_SIZE_BYTES.txt
           printf 'Optimized LightCraft Android.3 APK bytes: '
@@ -496,11 +510,11 @@ jobs:
           unzip -l "$APK" | grep 'lib/arm64-v8a/.*[.]so' || true
           cp candidate-certificate.txt candidate-badging.txt verified/
           {
-            echo '### LightCraft v0.23.0-android.1 — disposable-signing test candidate'
+            echo '### LightCraft v0.24.0-android.1 — disposable-signing test candidate'
             echo 'Target: HONOR MagicPad 4, ARM64 only'
-            echo 'Package: com.artcraft.lightcraft.candidate_v0230clear (separate from production)'
+            echo 'Package: com.artcraft.lightcraft.candidate_v0240clear (separate from production)'
             echo 'Published protected baseline: lightcraft-v0.22.0-android.3; includes owner-tested Android.2 updater'
-            echo 'Source: storytold/lightcraft v0.23.0 SHA 4ddea79fae78d10b3d2b86ac108a26fa9ed01581'
+            echo 'Source: storytold/lightcraft v0.24.0 SHA 3fce8cc399e982319f362c7d819221fd1b379562'
             echo 'Production signing: NEVER USED. Release publication: NOT AUTHORIZED.'
             echo 'Device functional validation: PENDING.'
             cat verified/SHA256SUMS.txt
@@ -509,7 +523,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: LightCraft-v0.23.0-android.1-TEMP-SIGNED-ARM64-TEST
+          name: LightCraft-v0.24.0-android.1-TEMP-SIGNED-ARM64-TEST
           path: verified/
           retention-days: 14
           if-no-files-found: error

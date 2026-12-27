@@ -6,7 +6,7 @@ import re
 import tomllib
 import subprocess
 
-PIN = "07c20531f89717e461c0f387dd1f9649553f9321"
+PIN = "f911a070a7083bfb9b470d4aa9fd3497fc48a0ca"
 def once(s, old, new):
     if s.count(old) != 1:
         raise RuntimeError("Glass anchor drift: " + old[:120])

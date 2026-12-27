@@ -4,7 +4,7 @@ import subprocess
 import tomllib
 import sys
 
-PIN = "cbb530cb7ab92b65f4d9c684a4f9e82eeb1cd0f4"
+PIN = "ef61dfcc77558e2c2caea9664c19b35c31a54456"
 PACKAGES = {"craft": "craft", "craft-automation": "automation", "craft-control": "control"}
 
 def stage_manifest(text):

@@ -11,8 +11,8 @@ import re
 import subprocess
 import tomllib
 
-UPSTREAM = "8b3e132210d20a4a8fbeb26c6a13215ad2b0c005"
-FRAMEWORK = "a4363336e19f4bdace98c2a4ea05e420e02ebe1c"
+UPSTREAM = "afcec8a0331eda50a9f2fd5063b6bf8b846bb099"
+FRAMEWORK = "98f178f25fc331ed06c91f17f8c5dab3624b22d8"
 URL = "https://github.com/storytold/craft-libs"
 PATHS = {
     "craft-geom": "crates/geom",

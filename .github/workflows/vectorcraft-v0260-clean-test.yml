@@ -1,4 +1,4 @@
-name: vectorcraft v0.27.0 ARM64 test - Validate official eframe fork
+name: vectorcraft v0.27.0 ARM64 test - Bind current official framework
 
 # Reconstruct the immutable Android.16 production source, then port it to pinned v0.27.0.
 # Separate app ID, mandatory compiled gates, disposable signing only.

@@ -24,6 +24,12 @@ for anchor, extra in [
 ]:
     assert j.count(anchor)==1, anchor
     j = j.replace(anchor, anchor+"\n        "+extra)
+for anchor, extra in [
+    ("super.onActivityResult(requestCode, resultCode, data);", "if (requestCode == PC_ART_PICK) { pcPickArt(resultCode, data); return; }"),
+    ("intentPaths.offer(stage.getAbsolutePath());", 'if (Intent.ACTION_SEND.equals(intent.getAction()) && intent.getType()!=null && intent.getType().startsWith("image/")) pcSharedArt=pcArtInfo(stage);'),
+]:
+    assert j.count(anchor)==1, anchor
+    j = j.replace(anchor, anchor+"\n        "+extra)
 java.write_text(j[:j.rindex("}")] + (here / "exchange.java.inc").read_text() + "}\n")
 rust = adapter / "src/lib.rs"
 s = rust.read_text()
@@ -36,3 +42,24 @@ anchor = "self.picker.poll(ctx);"
 assert s.count(anchor)==1
 s = s.replace(anchor, anchor+"\n        photocraft_ui_egui::assistant::exchange(|cmd|self.bridge.poster_exchange(cmd),ctx);")
 rust.write_text(s)
+
+# The Window command is separate from the existing AI Tools panel.
+key = '("window.artcraft.showAiTools", "Show AI Tools", &["Window"], None),'
+patch("../engine-core/src/shell_commands.rs", key, key+'''
+    #[cfg(target_os = "android")]
+    ("window.artcraft.assistant", "Show / Hide AI Assistant", &["Window"], Some("Cmd+Shift+F12")),''')
+key = 'if id == "window.artcraft.showAiTools" {'
+patch("src/menus/invoke.rs", key, '''if id == "window.artcraft.assistant" {
+        let visible = crate::assistant::toggle();
+        ctx.request_repaint();
+        return Some(Ok(json!({"visible":visible})));
+    }
+    #[cfg(target_os = "android")]
+    ''' + key)
+key = 'ui.menu_button("Appearance", |ui| {'
+patch("src/panels/brand.rs",key,'''if ui.button(crate::assistant::label()).clicked() {
+                crate::assistant::toggle();
+                ui.ctx().request_repaint();
+                ui.close();
+            }
+            '''+key)

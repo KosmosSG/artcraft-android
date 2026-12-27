@@ -5,17 +5,49 @@ use crate::PhotocraftApp;
 
 #[derive(Default)]
 struct Panel {
+    loaded:bool, floating:bool, hidden:bool, saved:String, waiting:bool,
+    art:Option<poster::Artwork>, cover:bool,
     exchange:Option<String>,reply:String,open:bool, provider:usize, model:String, key:String, brief:String,
     height:u32, status:String, draft:Option<Poster>, pending:Option<Receiver<Result<Poster,String>>>,
 }
-thread_local! { static PANEL:RefCell<Panel>=RefCell::new(Panel{provider:4,height:1350,..Default::default()}); }
+thread_local! { static PANEL:RefCell<Panel>=RefCell::new(Panel{floating:true,cover:true,provider:4,height:1350,..Default::default()}); }
 
+pub fn label()->&'static str {
+    PANEL.with(|cell|{let p=cell.borrow();if p.open {"Hide AI Assistant"}else{"Show AI Assistant"}})
+}
+pub fn toggle()->bool {
+    PANEL.with(|cell|{
+        let mut p=cell.borrow_mut();
+        if p.open {p.dismiss();p.hidden=true;}else{p.hidden=false;p.open=true;}
+        p.open
+    })
+}
 pub fn exchange(mut send:impl FnMut(&str)->Result<String,String>,ctx:&egui::Context){
     PANEL.with(|cell|{
         let mut p=cell.borrow_mut();
-        if let Some(cmd)=p.exchange.take(){
+        if !p.loaded {
+            if let Ok(flags)=send("LOAD"){
+                p.open=flags.starts_with('1');
+                p.floating=flags.as_bytes().get(1)==Some(&b'1');
+                p.hidden=flags.ends_with('H');
+                p.saved=flags;
+            }
+            p.loaded=true;
+        }
+        let flags=format!("{}{}{}",p.open as u8,p.floating as u8,if p.hidden{"H"}else{""});
+        if flags!=p.saved && send(&format!("SAVE:{flags}")).is_ok(){p.saved=flags;}
+        if let Some(cmd)=p.exchange.take().or_else(||p.waiting.then(||"POLL".to_owned())){
+            p.waiting=false;
             p.status.clear();
             match send(&cmd){
+                Ok(s) if s=="WAIT"=>{p.waiting=true;p.status="Waiting for image…".into();ctx.request_repaint_after(Duration::from_millis(300));return;}
+                Ok(s) if s=="MISSING"=>p.status="Share a PNG, JPEG or WebP to this PhotoCraft first, or choose a file.".into(),
+                Ok(s) if s=="CANCEL"=>p.status="Selection cancelled.".into(),
+                Ok(s) if s=="INVALID"=>p.status="Choose a PNG, JPEG or WebP up to 48 MP and 64 MiB.".into(),
+                Ok(s) if s.starts_with("ART:")=>{
+                    p.art=poster::Artwork::parse(&s);
+                    if p.art.is_none(){p.status="Image unavailable.".into();}
+                }
                 Ok(s) if s=="OK"=>p.status="Prompt copied. Paste it into Gemini Chat.".into(),
                 Ok(s) if s.starts_with("DATA:")=>{
                     p.reply=s[5..].to_owned();
@@ -33,24 +65,29 @@ pub fn draw(app:&mut PhotocraftApp,ctx:&egui::Context){
     PANEL.with(|state|{
         let mut p=state.borrow_mut();
         if !p.open {
-            egui::Window::new("Poster shortcut").title_bar(false).resizable(false)
-                .anchor(egui::Align2::RIGHT_BOTTOM,[-68.0,-42.0]).show(ctx,|ui|{
-                    if ui.button("AI Poster").clicked(){p.open=true;}
+            if p.hidden || !p.floating {return;}
+            egui::Window::new("Assistant shortcut").title_bar(false).resizable(false)
+                .default_pos(ctx.content_rect().right_bottom()-egui::vec2(205.0,105.0)).show(ctx,|ui|{
+                    if ui.button("AI Assistant").clicked(){p.open=true;}
                 });
             return;
         }
         let mut open=true;
-        egui::Window::new("ArtCraft  /  Poster Assistant").open(&mut open).collapsible(false)
+        egui::Window::new("ArtCraft AI Assistant").open(&mut open).collapsible(false)
             .default_width(354.0).vscroll(true).show(ctx,|ui|p.body(app,ui));
         if !open || ctx.input_mut(|i|i.consume_key(egui::Modifiers::NONE,egui::Key::Escape)){
-            p.open=false;
-            p.key=String::new();
-            p.pending=None;
-            p.status.clear();
+            p.dismiss();
         }
     });
 }
 impl Panel {
+    fn dismiss(&mut self){
+        self.open=false;
+        self.key=String::new();
+        self.pending=None;
+        self.status.clear();
+        self.exchange=None;
+    }
     fn review(&mut self){
         self.draft=None;
         match poster::import_reply(&self.reply,self.height){
@@ -59,6 +96,8 @@ impl Panel {
         }
     }
     fn body(&mut self,app:&mut PhotocraftApp,ui:&mut egui::Ui){
+        if ui.checkbox(&mut self.floating,"Show floating button when closed").changed(){ui.ctx().request_repaint();}
+        ui.separator();
         if let Some(rx)=&self.pending {
             match rx.try_recv(){
                 Ok(result)=>{
@@ -138,6 +177,25 @@ impl Panel {
                 ui.ctx().request_repaint();
             }
         }
+        ui.separator();
+        ui.label("Image layer");
+        ui.horizontal_wrapped(|ui|{
+            if ui.button("Choose image…").clicked(){self.exchange=Some("PICK".into());}
+            if ui.button("Use last shared image").clicked(){self.exchange=Some("LAST".into());}
+        });
+        if let Some(art)=self.art.clone(){
+            ui.small(format!("{} × {} px · Original embedded as a smart object",art.w,art.h));
+            ui.checkbox(&mut self.cover,"Fill poster edge to edge (crop overflow)");
+            ui.horizontal_wrapped(|ui|{
+                if ui.button("Place in active document").clicked(){
+                    self.status=match app.run("file.placeEmbedded",art.params(None)){
+                        Ok(_)=>"Placed as a separate layer.".into(),
+                        Err(e)=>e,
+                    };
+                }
+                if ui.button("Remove selection").clicked(){self.art=None;}
+            });
+        }
         if self.exchange.is_some(){ui.ctx().request_repaint();}
         if let Some(plan)=&mut self.draft {
             ui.separator();
@@ -147,8 +205,9 @@ impl Panel {
                 ui.text_edit_singleline(&mut l.text);
                 ui.small(format!("{} pt    {}    x {}   y {}",l.size,l.color,l.x,l.y));
             }
+            if self.art.is_some(){ui.small("Image will appear above the fill and below the text.");}
             if ui.button("Create new editable document").clicked(){
-                match plan.apply(1080,h,|id,args|app.run(id,args).map(|_|())){
+                match plan.compose(1080,h,self.art.as_ref(),self.cover,|id,args|app.run(id,args).map(|_|())){
                     Ok(())=>{self.status="Created. Use Layers to refine, then Save As.".into();self.draft=None;}
                     Err(e)=>self.status=e,
                 }

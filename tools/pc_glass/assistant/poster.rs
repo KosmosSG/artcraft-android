@@ -18,6 +18,30 @@ pub struct Line {
 fn hex(s:&str)->bool {
     s.len()==7 && s.starts_with('#') && s[1..].bytes().all(|b|b.is_ascii_hexdigit())
 }
+// Only the native picker/Android share bridge constructs these, never chat JSON.
+#[derive(Clone)]
+pub struct Artwork {pub w:u32,pub h:u32,path:String}
+impl Artwork {
+    pub fn parse(raw:&str)->Option<Self>{
+        let mut fields=raw.strip_prefix("ART:")?.splitn(3,':');
+        let w:u32=fields.next()?.parse().ok()?;
+        let h:u32=fields.next()?.parse().ok()?;
+        let path=fields.next()?;
+        if w==0 || h==0 || u64::from(w)*u64::from(h)>48_000_000 ||
+            !std::path::Path::new(path).is_absolute() || path.contains("/../") {return None}
+        Some(Self{w,h,path:path.into()})
+    }
+    pub fn params(&self,poster:Option<(u32,u32,bool)>)->Value {
+        let mut args=json!({"path":self.path,"smartObject":true,"fit":true,"frame":false});
+        if let Some((w,h,cover))=poster {
+            let x=f64::from(w)/f64::from(self.w);
+            let y=f64::from(h)/f64::from(self.h);
+            args["scale"]=json!(100.0*if cover{x.max(y)}else{x.min(y)});
+            args["center"]=json!([w/2,h/2]);
+        }
+        args
+    }
+}
 impl Poster {
     pub fn local(brief:&str)->Self {
         let rows:Vec<_>=brief.lines().map(str::trim).filter(|s|!s.is_empty()).collect();
@@ -41,11 +65,15 @@ impl Poster {
         }
         Ok(())
     }
-    pub fn apply(&self,w:u32,h:u32,mut run:impl FnMut(&str,Value)->Result<(),String>)->Result<(),String>{
+    pub fn compose(&self,w:u32,h:u32,art:Option<&Artwork>,cover:bool,mut run:impl FnMut(&str,Value)->Result<(),String>)->Result<(),String>{
         self.check(w,h)?;
+        if let Some(a)=art {
+            if !std::path::Path::new(&a.path).is_file(){return Err("Choose the image again before creating.".into())}
+        }
         run("file.new",json!({"width":w,"height":h,"background":"white","resolution":72}))?;
         let mut add=|id:&str,p:Value|run(id,p).map_err(|e|format!("Partial new document. {id} failed: {e}"));
         add("layer.newFillLayer.solidColor",json!({"color":self.background}))?;
+        if let Some(a)=art {add("file.placeEmbedded",a.params(Some((w,h,cover))))?;}
         for (i,l) in self.lines.iter().enumerate(){
             add("type.create",json!({"name":format!("Poster {}",i+1),"text":l.text,"x":l.x,"y":l.y,
                 "size":l.size,"color":l.color,"align":"left"}))?;
@@ -110,12 +138,27 @@ mod tests {
     #[test] fn editable_and_bounded(){
         let mut p=Poster::local("Lakeview\nDiscover more");
         let mut ids=vec![];
-        p.apply(1080,1350,|id,_|{ids.push(id.to_string());Ok(())}).unwrap();
+        p.compose(1080,1350,None,false,|id,_|{ids.push(id.to_string());Ok(())}).unwrap();
         assert_eq!(ids,["file.new","layer.newFillLayer.solidColor","type.create","type.create"]);
         p.lines[1].y=99999;
-        assert!(p.apply(1080,1350,|_,_|panic!()).is_err());
+        assert!(p.compose(1080,1350,None,false,|_,_|panic!()).is_err());
         assert!(Poster::local("").check(1080,1350).is_err());
-        assert!(Poster::local("Test").apply(1080,1350,|id,_|{assert_eq!(id,"file.new");Err("stop".into())}).is_err());
+        assert!(Poster::local("Test").compose(1080,1350,None,false,|id,_|{assert_eq!(id,"file.new");Err("stop".into())}).is_err());
+    }
+    #[test] fn image_placement(){
+        let a=Artwork::parse("ART:2160:1350:/tmp/image.png").unwrap();
+        let p=a.params(Some((1080,1350,true)));
+        assert_eq!(p["scale"],100.0);
+        assert_eq!(p["smartObject"],true);
+        assert_eq!(p["center"],json!([540,675]));
+        assert_eq!(a.params(Some((1080,1350,false)))["scale"],50.0);
+        assert!(Artwork::parse("ART:0:1350:/tmp/im").is_none());
+        assert!(Artwork::parse("ART:10000:10000:/tmp/im").is_none());
+        assert!(Artwork::parse("ART:1024:1024:https://example.org").is_none());
+        let image=Artwork::parse(&format!("ART:1080:1350:{}/Cargo.toml",env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let mut ids=Vec::new();
+        Poster::local("Gold").compose(1080,1350,Some(&image),true,|id,_|{ids.push(id.to_string());Ok(())}).unwrap();
+        assert_eq!(ids,["file.new","layer.newFillLayer.solidColor","file.placeEmbedded","type.create"]);
     }
     #[test] fn chat_roundtrip(){
         let prompt=chat_prompt("Serge",1350).unwrap();

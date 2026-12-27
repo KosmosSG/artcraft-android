@@ -1,3 +1,50 @@
+    private static final int PC_ART_PICK = 28673;
+    private final java.util.concurrent.atomic.AtomicReference<String> pcArtResult =
+            new java.util.concurrent.atomic.AtomicReference<>("CANCEL");
+    private volatile String pcSharedArt;
+    private static boolean pcArtFormat(String mime) {
+        return "image/png".equals(mime) || "image/jpeg".equals(mime) || "image/webp".equals(mime);
+    }
+    private static String pcArtInfo(File file) {
+        android.graphics.BitmapFactory.Options options = new android.graphics.BitmapFactory.Options();
+        options.inJustDecodeBounds = true;
+        android.graphics.BitmapFactory.decodeFile(file.getAbsolutePath(), options);
+        int w=options.outWidth, h=options.outHeight;
+        if (!pcArtFormat(options.outMimeType) || w<=0 || h<=0 || (long)w*h>48000000L
+                || file.length()>67108864L) return "INVALID";
+        return "ART:" + w + ":" + h + ":" + file.getAbsolutePath();
+    }
+    private void pcPickArt(int resultCode, Intent data) {
+        Uri uri = data == null ? null : data.getData();
+        if (resultCode != RESULT_OK || uri == null || !"content".equals(uri.getScheme())) {
+            pcArtResult.set("CANCEL");
+            return;
+        }
+        io.execute(() -> {
+            File tmp = null;
+            try {
+                String mime = getContentResolver().getType(uri);
+                if (!pcArtFormat(mime)) throw new java.io.IOException();
+                tmp = File.createTempFile("pc_art_", "image/png".equals(mime) ? ".png" :
+                        ("image/webp".equals(mime) ? ".webp" : ".jpg"), getCacheDir());
+                try (InputStream in = getContentResolver().openInputStream(uri);
+                     FileOutputStream out = new FileOutputStream(tmp)) {
+                    byte[] buf = new byte[65536];
+                    int n, bytes=0;
+                    while ((n=in.read(buf))!=-1) {
+                        if ((bytes+=n)>67108864) throw new java.io.IOException();
+                        out.write(buf,0,n);
+                    }
+                }
+                String result=pcArtInfo(tmp);
+                if (!result.startsWith("ART:")) throw new java.io.IOException();
+                pcArtResult.set(result);
+            } catch (Exception e) {
+                if (tmp!=null) tmp.delete();
+                pcArtResult.set("INVALID");
+            }
+        });
+    }
     private final java.util.concurrent.atomic.AtomicReference<String> pcPosterInbox =
             new java.util.concurrent.atomic.AtomicReference<>();
 
@@ -9,7 +56,7 @@
             String text = intent.getStringExtra(android.content.Intent.EXTRA_TEXT);
             if (text != null && text.length() <= 16384) {
                 pcPosterInbox.set(text);
-                android.widget.Toast.makeText(this, "AI Poster → Gemini Chat → Load shared text",
+                android.widget.Toast.makeText(this, "AI Assistant → Gemini Chat → Load shared text",
                         android.widget.Toast.LENGTH_LONG).show();
             }
         } catch (RuntimeException ignored) { }
@@ -17,6 +64,26 @@
 
     public String pcPosterExchange(String action) {
         try {
+            if ("LOAD".equals(action)) return getSharedPreferences("pc_ai",MODE_PRIVATE).getString("visibility","01");
+            if (action.startsWith("SAVE:")) {
+                getSharedPreferences("pc_ai",MODE_PRIVATE).edit().putString("visibility",action.substring(5)).apply();
+                return "SAVED";
+            }
+            if ("PICK".equals(action)) {
+                pcArtResult.set("WAIT");
+                runOnUiThread(() -> {
+                    try {
+                        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                        picker.addCategory(Intent.CATEGORY_OPENABLE);
+                        picker.setType("image/*");
+                        picker.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/png","image/jpeg","image/webp"});
+                        startActivityForResult(picker, PC_ART_PICK);
+                    } catch (RuntimeException e) { pcArtResult.set("INVALID"); }
+                });
+                return "WAIT";
+            }
+            if ("POLL".equals(action)) return pcArtResult.get();
+            if ("LAST".equals(action)) return pcSharedArt==null ? "MISSING" : pcSharedArt;
             String text = null;
             if ("SHARE".equals(action)) {
                 text = pcPosterInbox.getAndSet(null);

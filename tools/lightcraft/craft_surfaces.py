@@ -5,10 +5,10 @@ import tomllib
 import sys
 
 PIN = "ef61dfcc77558e2c2caea9664c19b35c31a54456"
-PACKAGES = {"craft": "craft", "craft-automation": "automation", "craft-control": "control"}
+PACKAGES = {"craft": "craft", "craft-automation": "automation", "craft-control": "control", "craft-update": "update"}
 
 def stage_manifest(text):
-    # Move only the three packages from this commit together to retain type identity.
+    # Move the updater and dialog packages from this commit together to retain type identity.
     for name, folder in PACKAGES.items():
         original = f'{name} = {{ git = "https://github.com/storytold/craft-libs", rev = "{PIN}"'
         if text.count(original) != 1:

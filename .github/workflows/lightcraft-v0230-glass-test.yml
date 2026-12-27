@@ -1,4 +1,4 @@
-name: lightcraft v0.24.0 upstream ARM64 test
+name: lightcraft v0.24.0 ARM64 test - Share the dialog host with the updater
 
 on:
   workflow_dispatch:

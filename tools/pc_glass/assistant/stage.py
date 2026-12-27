@@ -94,3 +94,37 @@ replace_once(wheel,anchor,'''if !menu {
         }''')
 replace_once(wheel,'for _ in 0..16 {','for _ in 0..32 {')
 print("PASS: layer row bounds, touch arbitration and native/Java wheel paths staged")
+
+# Keep the layer list's wheel entirely outside the canvas raw input stream.
+replace_once(rust,'layer_input::route(ctx, raw);','''layer_input::route(ctx, raw);
+        layer_input::isolate(ctx, raw);''')
+runtime = Path('source/pc-craft/crates/ui-contract/src/runtime/wheel.rs')
+anchor = '    let wake = PerViewport::<State>::with(ctx, viewport, |state| {'
+replace_once(runtime,anchor,'''    // Consume once, including when the vertical delta is zero or the list
+    // has reached its limit. An egui re-layout must not repeat the input.
+    let pc_frame = ctx.cumulative_frame_nr();
+    let pc_layers = ctx.data_mut(|d| {
+        let key = Id::new("pc-exclusive-layer-wheel");
+        let packet = d.get_temp::<(u64,Pos2,f32)>(key);
+        d.remove::<(u64,Pos2,f32)>(key);
+        packet
+    });
+''' + anchor)
+anchor = '        state.wake(now)'
+replace_once(runtime,anchor,'''        if let Some((frame, at, dy)) = pc_layers
+            && pc_frame.saturating_sub(frame) <= 1 && !blocked && dy.is_finite() && dy != 0.0
+        {
+            // Only registered scrolling controls under the layer rows qualify.
+            // Ignore available room: the collection clamps its own offset.
+            if let Some(owner) = state.last.iter()
+                .filter(|t| t.scrolls && t.rect.contains(at))
+                .min_by(|a,b| a.rect.area().total_cmp(&b.rect.area()))
+                .map(|t| t.owner)
+            {
+                state.shares.retain(|(id,_)| *id != owner);
+                state.recipients.push(owner);
+                state.shares.push((owner,Wheel::new(Vec2::new(0.0,dy), Mods::NONE,
+                    WheelUnit::Point, WheelPhase::Move).at(at)));
+            }
+        }
+''' + anchor)

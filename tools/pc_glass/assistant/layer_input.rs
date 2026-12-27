@@ -7,7 +7,7 @@ pub fn hit(ctx: &egui::Context, p: Pos2) -> bool {
     let area = ctx.data(|d| d.get_temp::<(u64, egui::Rect, egui::LayerId)>(key));
     area.is_some_and(|(frame, rect, layer)| {
         ctx.cumulative_frame_nr().saturating_sub(frame) <= 1
-            && rect.contains(p) && ctx.layer_id_at(p) == Some(layer)
+            && rect.contains(p) && ctx.layer_id_at(p).is_none_or(|top| top == layer || top.order < layer.order)
     })
 }
 
@@ -119,5 +119,38 @@ impl Input {
         }
         raw.events=out;
         if !raw.events.is_empty() { ctx.request_repaint(); }
+    }
+}
+
+// A wheel packet over the list must never reach the document's independent
+// pan/zoom handling. Keep the vertical component for the list service alone.
+pub fn isolate(ctx: &egui::Context, raw: &mut RawInput) {
+    if !raw.focused || photocraft_ui_egui::menus::pc_menu_active(ctx) { return; }
+    let current = raw.events.iter().rev().find_map(|e| match e {
+        Event::PointerMoved(p) => Some(*p), _ => None,
+    });
+    let Some(at) = current.or_else(||ctx.pointer_hover_pos()).filter(|p|hit(ctx,*p)) else { return };
+    let mut y = 0.0_f32;
+    let mut consumed = false;
+    let page = ctx.content_rect().height();
+    raw.events.retain(|e| match e {
+        Event::MouseWheel {delta, unit, modifiers, ..} if !modifiers.any() => {
+            let scale = match unit {
+                MouseWheelUnit::Line => 42.0,
+                MouseWheelUnit::Page => page,
+                MouseWheelUnit::Point => 1.0,
+            };
+            if delta.y.is_finite() { y += delta.y * scale; }
+            consumed = true;
+            false
+        }
+        Event::Zoom(_) => false,
+        _ => true,
+    });
+    if consumed {
+        let frame = ctx.cumulative_frame_nr();
+        let key = egui::Id::new("pc-exclusive-layer-wheel");
+        ctx.data_mut(|d| d.insert_temp(key,(frame,at,y)));
+        ctx.request_repaint();
     }
 }

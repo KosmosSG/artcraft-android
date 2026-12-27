@@ -84,3 +84,20 @@ change(n,'    filter_prompt_events(app, raw);\n    started','''    // Capture a 
     filter_prompt_events(app, raw);
     started''')
 change(n,'RichText::new(text).color(t.text_label)','RichText::new(text).color(if cfg!(target_os="android") {ui.visuals().text_color()} else {t.text_label})')
+
+# The Android builder wraps the state directly. Install Craft's pass hooks,
+# menu service, theme tokens and completion callbacks before the first pass.
+change(builder,'    create_hook = {','''    create_hook = {
+        "lightcraft": "            shell.inner.install_framework(&cc.egui_ctx);\\n",''')
+menu=p.parent.parent/'menus/menubar.rs'
+change(menu,'''            .fit_to_exact_size(egui::vec2(22.0, 22.0));
+        let icon = ui.add(egui::Button::image(artwork).frame(false));''','''            .fit_to_exact_size(egui::vec2(18.0, 18.0));
+        // Keep the hit area as large as the navigation buttons and centre
+        // the original artwork inside the visible part of the title bar.
+        let (slot, icon) = ui.allocate_exact_size(egui::vec2(30.0, 30.0), egui::Sense::click());
+        let visible = ui.max_rect().intersect(ui.clip_rect());
+        let center = egui::pos2(slot.center().x, visible.center().y);
+        artwork.paint_at(ui, egui::Rect::from_center_size(center, egui::vec2(18.0,18.0)));''')
+change(menu,'    let bar = menu_bar(app);\n    let mac = ui.ctx().os() == egui::os::OperatingSystem::Mac;', '''    let max_width = (max_width - 42.0).max(0.0);
+    let bar = menu_bar(app);
+    let mac = ui.ctx().os() == egui::os::OperatingSystem::Mac;''')

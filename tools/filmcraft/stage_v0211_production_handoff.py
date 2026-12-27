@@ -10,7 +10,7 @@ def once(s, old, new):
         raise ValueError("Unexpected source anchor: " + old[:90])
     return s.replace(old,new,1)
 def stage(root):
-    if root.name != "suite" or os.environ.get("GITHUB_REF") != "refs/heads/release/filmcraft-v0211-android9-production-20261209":
+    if root.name != "suite" or os.environ.get("GITHUB_REF") != "refs/heads/release/filmcraft-v0211-android10-production-20261227":
         raise ValueError("Only approved disposable presign checkout")
     base=root/"tools/filmcraft"
     p=base/"runtime_patch_v0210.py"
@@ -37,13 +37,13 @@ def stage(root):
     p=base/"filmcraft_stylus_wheel.rs"
     p.write_text(once(p.read_text(),"Java_com_artcraft_filmcraft_candidate_1v0211a9_FilmCraftActivity_fcWheelWakeNative","Java_com_artcraft_filmcraft_FilmCraftActivity_fcWheelWakeNative"))
     p=base/"filmcraft_features_v0210.rs"
-    p.write_text(once(p.read_text(),"FilmCraft Android 0.21.1-android.9-test","FilmCraft Android 0.21.1-android.9"))
+    p.write_text(once(p.read_text(),"FilmCraft Android 0.21.1-android.9-test","FilmCraft Android 0.21.1-android.10"))
     p=base/"stage_upstream_v0210_variant.py"
-    s=p.read_text().replace("0.21.1-android.9-test","0.21.1-android.9").replace("com.artcraft.filmcraft.candidate_v0211a9","com.artcraft.filmcraft")
+    s=p.read_text().replace("2101009","2101010").replace("2100006","2101009").replace("0.21.1-android.9-test","0.21.1-android.10").replace("com.artcraft.filmcraft.candidate_v0211a9","com.artcraft.filmcraft")
     compile(s,str(p),"exec")
     p.write_text(s)
     p=base/"stage_upstream_v0210.py"
-    s=p.read_text().replace("0.21.1-android.9-test","0.21.1-android.9").replace("com.artcraft.filmcraft.candidate_v0211a9","com.artcraft.filmcraft")
+    s=p.read_text().replace("2101009","2101010").replace("2100006","2101009").replace("0.21.1-android.9-test","0.21.1-android.10").replace("com.artcraft.filmcraft.candidate_v0211a9","com.artcraft.filmcraft")
     start=s.index("    permission_guard =")
     end=s.index("    compile(compiled",start)
     # Original compiled verifier already requires REQUEST_INSTALL_PACKAGES.

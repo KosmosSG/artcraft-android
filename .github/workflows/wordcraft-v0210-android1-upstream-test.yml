@@ -1,10 +1,10 @@
-name: word adaptive light glass R7b ARM64 test
+name: wordcraft v0.22.0 upstream ARM64 test
 
 on:
   workflow_dispatch:
   push:
     branches:
-      - integration/word-photocraft-clear-20261220
+      - integration/wordcraft-v0220-20261227
     paths:
       - '.github/workflows/wordcraft-v0210-android1-upstream-test.yml'
 
@@ -18,21 +18,21 @@ concurrency:
 
 jobs:
   isolated-candidate:
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/word-photocraft-clear-20261220'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/wordcraft-v0220-20261227'
     runs-on: ubuntu-24.04
     timeout-minutes: 110
     env:
-      TAG: wordcraft-v0.21.0-android.1
-      APK: WordCraft-v0.21.0-android.1-arm64-v8a.apk
+      TAG: wordcraft-v0.22.0-android.1
+      APK: WordCraft-v0.22.0-android.1-arm64-v8a.apk
       APP: wordcraft
-      PACKAGE: com.artcraft.wordcraft.v0210test1
-      VERSION: 0.21.0-android.1
-      VERSION_CODE: '100021001'
-      WORDCRAFT_UPSTREAM_COMMIT: 261c6192c03d90fe6de6ca2ccd4beae37f865159
+      PACKAGE: com.artcraft.wordcraft.v0220test1
+      VERSION: 0.22.0-android.1
+      VERSION_CODE: '100022001'
+      WORDCRAFT_UPSTREAM_COMMIT: e059dd7ec2d5477a367195d7789ad085a39a8368
       WORDCRAFT_BUILDER_COMMIT: ac54d62d9d2d6f663295a4afd8972a7a3e79f9af
-      WORDCRAFT_VERSION_NAME: 0.21.0-android.1
-      WORDCRAFT_CANDIDATE_VERSION_CODE: "100021001"
-      WORDCRAFT_PACKAGE: com.artcraft.wordcraft.v0210test1
+      WORDCRAFT_VERSION_NAME: 0.22.0-android.1
+      WORDCRAFT_CANDIDATE_VERSION_CODE: "100022001"
+      WORDCRAFT_PACKAGE: com.artcraft.wordcraft.v0220test1
 
     steps:
       - name: Checkout WordCraft-only candidate
@@ -61,7 +61,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: storytold/wordcraft
-          ref: 261c6192c03d90fe6de6ca2ccd4beae37f865159
+          ref: e059dd7ec2d5477a367195d7789ad085a39a8368
           path: builder/source/wordcraft
           persist-credentials: false
 
@@ -72,7 +72,7 @@ jobs:
           test "$(git -C builder rev-parse HEAD)" = "$WORDCRAFT_BUILDER_COMMIT"
           test "$(git -C builder/source/wordcraft rev-parse HEAD)" = "$WORDCRAFT_UPSTREAM_COMMIT"
           test -z "$(git -C builder/source/wordcraft status --porcelain)"
-          tag_commit="$(git ls-remote https://github.com/storytold/wordcraft.git refs/tags/v0.21.0 | awk '{print $1}')"
+          tag_commit="$(git ls-remote https://github.com/storytold/wordcraft.git refs/tags/v0.22.0 | awk '{print $1}')"
           test "$tag_commit" = "$WORDCRAFT_UPSTREAM_COMMIT"
           test -s tools/approved-branding/assets/WordCraft.png
 
@@ -216,7 +216,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$WORDCRAFT_PACKAGE" = "com.artcraft.wordcraft.v0210test1"
+          test "$WORDCRAFT_PACKAGE" = "com.artcraft.wordcraft.v0220test1"
           python3 - <<'PY'
           from pathlib import Path
           workflow = Path(".github/workflows/wordcraft-v0152-android11-pan-first-test.yml").read_text()
@@ -290,8 +290,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$WORDCRAFT_PACKAGE" = "com.artcraft.wordcraft.v0210test1"
-          test "$WORDCRAFT_UPSTREAM_COMMIT" = "261c6192c03d90fe6de6ca2ccd4beae37f865159"
+          test "$WORDCRAFT_PACKAGE" = "com.artcraft.wordcraft.v0220test1"
+          test "$WORDCRAFT_UPSTREAM_COMMIT" = "e059dd7ec2d5477a367195d7789ad085a39a8368"
           test -f wordcraft/android/test_wordcraft_android11_panfirst.py
           test -f wordcraft/android/patch_builder.py
           grep -F 'getBoolean("pressure_ink", true)' wordcraft/android/WordCraftExtension.java.inc
@@ -653,7 +653,7 @@ jobs:
           print("PASS: desktop hardware chord queue, focus reset, and native keymap delivery")
           PY
 
-      - name: Apply inherited WordCraft Android overlay to v0.21.0 before compiling
+      - name: Apply inherited WordCraft Android overlay to v0.22.0 before compiling
         shell: bash
         run: |
           set -euo pipefail
@@ -681,7 +681,7 @@ jobs:
           test -s builder/source/wordcraft/vendor/rfd/src/backend/android.rs
           grep -F 'artcraft_saf::pick' builder/source/wordcraft/vendor/rfd/src/backend/android.rs
           bash -n builder/lib/build-common.sh
-          echo "PASS: full Android overlay anchors and builder workspace compatibility on exact v0.21.0 source"
+          echo "PASS: full Android overlay anchors and builder workspace compatibility on exact v0.22.0 source"
 
       - name: Apply inherited host API compatibility (fail closed on changed anchors) before compile
         shell: bash
@@ -1267,7 +1267,7 @@ jobs:
                       let files = WcSafFiles { inner: std::sync::Arc::new(files),
                           bridge: shell.saf_bridge.clone_ref(), state: std::sync::Arc::clone(&shell.saf_state), ctx: ctx.clone() };
                       let host = std::sync::Arc::new(craft::host::Host::builder(wordcraft_ui_egui::APP)''')
-          s = once(s, '.app_id("com.artcraft.wordcraft.candidate_v0201clean7")', '.app_id("com.artcraft.wordcraft.v0210test1")')
+          s = once(s, '.app_id("com.artcraft.wordcraft.candidate_v0201clean7")', '.app_id("com.artcraft.wordcraft.v0220test1")')
           shell.write_text(s)
           
           # A staged path is not saved until ContentResolver has acknowledged its write.
@@ -1388,15 +1388,15 @@ jobs:
           # These changes are confined to ephemeral checkouts, never upstream or suite main.
           source = Path('builder/source/wordcraft/Cargo.toml')
           s = source.read_text()
-          old = 'version = "0.21.0"'
+          old = 'version = "0.22.0"'
           assert s.count(old) == 1, 'Review new upstream manifest before changing version'
-          source.write_text(s.replace(old, 'version = "0.21.0-android.1"', 1))
+          source.write_text(s.replace(old, 'version = "0.22.0-android.1"', 1))
           project = Path('builder/lib/android_project.py')
           p = project.read_text()
           formula = 'return (1 << 24) | (major << 16) | (minor << 8) | patch'
           assert p.count(formula) == 1, 'Version-code override location changed: stop'
-          project.write_text(p.replace(formula, 'return 100021001', 1))
-          print('Candidate metadata set: 0.21.0-android.1 / 100021001')
+          project.write_text(p.replace(formula, 'return 100022001', 1))
+          print('Candidate metadata set: 0.22.0-android.1 / 100022001')
           PY
           git -C builder/source/wordcraft diff -- Cargo.toml
           git -C builder diff -- lib/android_project.py
@@ -1485,12 +1485,12 @@ jobs:
           old_package = '.replace("__TARGET_PACKAGE__", "com.artcraft." + app)'
           assert script.count(old_tag) == 1, "Old installed-tag anchor changed"
           assert script.count(old_package) == 1, "Old production-package anchor changed"
-          script = script.replace(old_tag, '"wordcraft": "wordcraft-v0.21.0-android.1",')
+          script = script.replace(old_tag, '"wordcraft": "wordcraft-v0.22.0-android.1",')
           script = script.replace(old_package, '.replace("__TARGET_PACKAGE__", java_package)')
-          assert '"wordcraft": "wordcraft-v0.21.0-android.1",' in script
+          assert '"wordcraft": "wordcraft-v0.22.0-android.1",' in script
           assert '.replace("__TARGET_PACKAGE__", java_package)' in script
           p.write_text(script)
-          print("Updater target: original WordCraft package and installed v0.21.0 Android.1 tag")
+          print("Updater target: original WordCraft package and installed v0.22.0 Android.1 tag")
           PY
           python3 -m py_compile builder/lib/inapp_updater.py
           python3 - <<'PY'
@@ -1822,8 +1822,8 @@ jobs:
           python3 wordcraft/android/adaptive_safe.py builder wordcraft
           cd builder
           python3 "$GITHUB_WORKSPACE/glass-source/tools/artcraft_glass/install.py" . wordcraft
-          bash build.sh -wordcraft -packagename=com.artcraft.wordcraft.v0210test1 -appicon="$GITHUB_WORKSPACE/wordcraft/android/icon/wordcraft-approved-192.png"
-          test -s output/wordcraft-0.21.0-android.1.apk
+          bash build.sh -wordcraft -packagename=com.artcraft.wordcraft.v0220test1 -appicon="$GITHUB_WORKSPACE/wordcraft/android/icon/wordcraft-approved-192.png"
+          test -s output/wordcraft-0.22.0-android.1.apk
 
       - name: Verify the compiled Android workspace retained the audited lockfile
         shell: bash
@@ -1846,7 +1846,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          apk="$GITHUB_WORKSPACE/builder/output/wordcraft-0.21.0-android.1.apk"
+          apk="$GITHUB_WORKSPACE/builder/output/wordcraft-0.22.0-android.1.apk"
           test -s "$apk"
           python3 - "$apk" <<'PY'
           import sys, zipfile
@@ -1876,9 +1876,9 @@ jobs:
           grep -F "mipmap/ic_launcher" /tmp/wordcraft-packed-resources.txt
           grep -F "drawable/ic_launcher_foreground" /tmp/wordcraft-packed-resources.txt
           badging="$("$aapt2" dump badging "$apk")"
-          printf '%s\n' "$badging" | grep -F "name='com.artcraft.wordcraft.v0210test1'"
-          printf '%s\n' "$badging" | grep -F "versionCode='100021001'"
-          printf '%s\n' "$badging" | grep -F "versionName='0.21.0-android.1'"
+          printf '%s\n' "$badging" | grep -F "name='com.artcraft.wordcraft.v0220test1'"
+          printf '%s\n' "$badging" | grep -F "versionCode='100022001'"
+          printf '%s\n' "$badging" | grep -F "versionName='0.22.0-android.1'"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk"
           du -b "$apk"
           sha256sum "$apk"
@@ -1890,15 +1890,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          apk="builder/output/wordcraft-0.21.0-android.1.apk"
+          apk="builder/output/wordcraft-0.22.0-android.1.apk"
           aapt2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
           apksigner="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          "$aapt2" dump badging "$apk" | grep -F "name='com.artcraft.wordcraft.v0210test1'"
+          "$aapt2" dump badging "$apk" | grep -F "name='com.artcraft.wordcraft.v0220test1'"
           "$apksigner" verify --verbose --print-certs "$apk" > /tmp/word-updater-cert.txt
           ! grep -qi "C05372EA57ECF5571A7AC27716179606A2A1A8E57F213D1E3E8BEB41F4360B65" /tmp/word-updater-cert.txt
           # The generated Java source directory follows the candidate package;
           # never carry forward old candidate package paths from other builds.
-          test "$WORDCRAFT_PACKAGE" = "com.artcraft.wordcraft.v0210test1"
+          test "$WORDCRAFT_PACKAGE" = "com.artcraft.wordcraft.v0220test1"
           java_pkg="$(printf '%s' "$WORDCRAFT_PACKAGE" | tr '.' '/')"
           test -f "builder/source/wordcraft/apps/wordcraft-android/java/$java_pkg/ArtCraftUpdater.java"
           grep -F 'mod updater;' builder/source/wordcraft/apps/wordcraft-android/src/lib.rs
@@ -1917,7 +1917,7 @@ jobs:
           grep -F 'WC_SAVE_FILENAME_V1' "builder/source/wordcraft/apps/wordcraft-android/java/$java_pkg/"*Activity.java
           grep -F 'WC_DESKTOP_KEYS_V1' builder/source/wordcraft/apps/wordcraft-android/src/wordcraft_android.rs
           mkdir -p candidate
-          cp "$apk" candidate/WordCraft-v0.21.0-android.1-ARM64-TEST.apk
+          cp "$apk" candidate/WordCraft-v0.22.0-android.1-ARM64-TEST.apk
           grep -F 'Rejected unauthenticated install callback' "builder/source/wordcraft/apps/wordcraft-android/java/$java_pkg/ArtCraftUpdater.java"
           (cd candidate && sha256sum *.apk > SHA256SUMS.txt)
 
@@ -1942,7 +1942,7 @@ jobs:
             "apk_size":"best effort: inherited native strip and release optimization",
             "regression":"inspect actual CI results; device round-trip pending"
           }
-          Path("candidate/golden-pretest-evidence.json").write_text(json.dumps({"candidate":"0.21.0-android.1","apk_bytes":apk.stat().st_size if apk else None,"rules":rules},indent=2))
+          Path("candidate/golden-pretest-evidence.json").write_text(json.dumps({"candidate":"0.22.0-android.1","apk_bytes":apk.stat().st_size if apk else None,"rules":rules},indent=2))
           PY
 
       - name: Upload isolated test APK (never publish)

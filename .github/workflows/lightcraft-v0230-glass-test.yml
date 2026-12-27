@@ -1,4 +1,4 @@
-name: lightcraft v0.24.0 ARM64 test - Share the dialog host with the updater
+name: lightcraft v0.24.0 ARM64 test - Bind versioned craft-update to local UI
 
 on:
   workflow_dispatch:

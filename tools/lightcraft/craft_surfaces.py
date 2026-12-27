@@ -11,6 +11,8 @@ def stage_manifest(text):
     # Move the updater and dialog packages from this commit together to retain type identity.
     for name, folder in PACKAGES.items():
         original = f'{name} = {{ git = "https://github.com/storytold/craft-libs", rev = "{PIN}"'
+        if name == "craft-update":
+            original = original.replace(', rev =', ', version = "=0.1.0", rev =')
         if text.count(original) != 1:
             raise ValueError(f"LightCraft dependency drift: {name}")
         text = text.replace(original, f'{name} = {{ path = "../lc-craft/crates/{folder}"')

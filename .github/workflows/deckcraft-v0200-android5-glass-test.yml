@@ -1,4 +1,4 @@
-name: deckcraft v0.21.0 ARM64 test - Use Platform constructor and native Android adapter
+name: deckcraft v0.21.0 ARM64 test - Install cargo-ndk from release
 on:
   push:
     branches: ['integration/deckcraft-v0210-20261227']
@@ -49,7 +49,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
-      - uses: taiki-e/install-action@cargo-ndk
+      - name: Install cargo-ndk
+        run: |
+          curl -fsSL https://github.com/bbqsrc/cargo-ndk/releases/download/v4.1.2/cargo-ndk-x86_64-unknown-linux-musl-v4.1.2.tgz | tar -xz --strip-components=1 -C "$HOME/.cargo/bin"
+          chmod +x "$HOME/.cargo/bin/cargo-ndk"*
+          cargo ndk -V
       - name: Prepare isolated Platform API build
         run: |
           test -s baseline/tools/approved-branding/assets/DeckCraft.png

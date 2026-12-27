@@ -1,4 +1,4 @@
-name: wordcraft v0.22.0 ARM64 test - Stage glass against WordCraft egui revision
+name: wordcraft v0.22.0 ARM64 test - Align ZIP validation with craft-zip
 
 on:
   workflow_dispatch:
@@ -1750,7 +1750,7 @@ jobs:
           from pathlib import Path
           manifest = Path("builder/source/wordcraft/Cargo.toml")
           old = 'zip = { version = "3", default-features = false, features = ["deflate"] }'
-          new = 'zip = { version = "=9.1.0", default-features = false, features = ["deflate-flate2"] }'
+          new = 'zip = { version = "=9.10.1", default-features = false, features = ["deflate-flate2"] }'
           source = manifest.read_text()
           assert source.count(old) == 1
           manifest.write_text(source.replace(old, new))

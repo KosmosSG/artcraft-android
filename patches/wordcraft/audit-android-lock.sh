@@ -24,7 +24,7 @@ from pathlib import Path
 
 evidence = Path(sys.argv[1])
 packages = tomllib.loads((evidence / "Cargo.lock").read_text())["package"]
-for name, expected in {"serde_json": "1.0.157", "url": "2.5.9", "zip": "9.1.0"}.items():
+for name, expected in {"serde_json": "1.0.157", "url": "2.5.9", "zip": "9.10.1"}.items():
     versions = {pkg["version"] for pkg in packages if pkg["name"] == name}
     if versions != {expected}:
         raise SystemExit(f"{name}: expected {expected}, found {versions}")

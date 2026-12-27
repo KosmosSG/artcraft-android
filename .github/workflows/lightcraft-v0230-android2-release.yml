@@ -427,6 +427,24 @@ jobs:
           }
           EOF
           cargo run --quiet --manifest-path "$RUNNER_TEMP/artcraft-glass-validator/Cargo.toml" -- "$PWD/builder/source/artcraft-glass-egui/crates/egui-wgpu/src/artcraft_glass.wgsl"
+      - name: Prefer Google-hosted Maven Central mirror for Android packaging
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          echo 'org.gradle.workers.max=2' >> "$HOME/.gradle/gradle.properties"
+          cat > "$HOME/.gradle/init.d/central.gradle" <<'EOF'
+          def addMirror = { repos ->
+              repos.google()
+              repos.maven { url = uri('https://maven-central.storage-download.googleapis.com/maven2/') }
+          }
+          beforeSettings { s ->
+              addMirror(s.pluginManagement.repositories)
+              s.pluginManagement.repositories.gradlePluginPortal()
+              addMirror(s.dependencyResolutionManagement.repositories)
+              s.dependencyResolutionManagement.repositories.mavenCentral()
+          }
+          beforeProject { p -> addMirror(p.buildscript.repositories) }
+          EOF
       - name: Compile LightCraft ARM64 candidate
         shell: bash
         run: |

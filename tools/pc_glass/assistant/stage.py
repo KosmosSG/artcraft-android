@@ -103,6 +103,7 @@ anchor = '    let wake = PerViewport::<State>::with(ctx, viewport, |state| {'
 replace_once(runtime,anchor,'''    // Consume once, including when the vertical delta is zero or the list
     // has reached its limit. An egui re-layout must not repeat the input.
     let pc_frame = ctx.cumulative_frame_nr();
+    let pc_props = ctx.data(|d| d.get_temp::<(u64,egui::Rect,egui::LayerId)>(Id::new("pc-android-properties")));
     let pc_layers = ctx.data_mut(|d| {
         let key = Id::new("pc-exclusive-layer-wheel");
         let packet = d.get_temp::<(u64,Pos2,f32)>(key);
@@ -116,10 +117,18 @@ replace_once(runtime,anchor,'''        if let Some((frame, at, dy)) = pc_layers
         {
             // Only registered scrolling controls under the layer rows qualify.
             // Ignore available room: the collection clamps its own offset.
-            if let Some(owner) = state.last.iter()
-                .filter(|t| t.scrolls && t.rect.contains(at))
-                .min_by(|a,b| a.rect.area().total_cmp(&b.rect.area()))
-                .map(|t| t.owner)
+            let inspector = pc_props.filter(|(f,r,_)| pc_frame.saturating_sub(*f) <= 1 && r.contains(at));
+            let target = if let Some((_,panel,_)) = inspector {
+                // Resolve the main inspector viewport even over a child field,
+                // fixed document header, section label or scrollbar gutter.
+                state.last.iter().filter(|t| t.scrolls && t.vertical
+                    && panel.contains(t.rect.center()) && t.rect.width() >= panel.width()*0.45)
+                    .max_by(|a,b| a.rect.intersect(panel).area().total_cmp(&b.rect.intersect(panel).area()))
+            } else {
+                state.last.iter().filter(|t| t.scrolls && t.rect.contains(at))
+                    .min_by(|a,b| a.rect.area().total_cmp(&b.rect.area()))
+            };
+            if let Some(owner) = target.map(|t| t.owner)
             {
                 state.shares.retain(|(id,_)| *id != owner);
                 state.recipients.push(owner);
@@ -155,16 +164,15 @@ replace_once(form,anchor,'''        let pane = Stack::new().fill();
                 let bounds = ui.max_rect().intersect(ui.clip_rect());
                 let ink = if ui.visuals().dark_mode { egui::Color32::from_white_alpha(16) }
                           else { egui::Color32::from_black_alpha(12) };
-                ui.painter().rect_filled(bounds,8.0,ink);
+                ui.painter().rect_filled(bounds,10.0,ink);
+                let edge = if ui.visuals().dark_mode { egui::Color32::from_white_alpha(36) }
+                           else { egui::Color32::from_black_alpha(28) };
+                ui.painter().rect_stroke(bounds,10.0,egui::Stroke::new(1.0,edge),egui::StrokeKind::Inside);
             }''')
 surface = shared / 'ui-contract/src/primitives/surface.rs'
 anchor = '                egui::layers::pc_dialog(rect,fill.g() < 128,&self.painter)'
 replace_once(surface,anchor,'''                let dark = fill.g() < 128;
-                let glass = egui::layers::pc_dialog(rect,dark,&self.painter);
                 if self.painter.ctx().data(|d| d.get_temp::<bool>(egui::Id::new("pc-new-document-form")).unwrap_or(false)) {
-                    let tint = if dark { egui::Color32::from_rgba_unmultiplied(28,31,36,154) }
-                               else { egui::Color32::from_rgba_unmultiplied(239,244,249,145) };
-                    let frost = egui::Shape::rect_filled(rect.shrink(1.0),12.0,tint);
-                    egui::Shape::Vec(vec![glass,frost])
-                } else { glass }''')
-print('PASS Properties wheel isolation and scoped New Document glass staged')
+                    egui::layers::pc_style_controls(&self.painter,self.slot,dark,true);
+                    egui::layers::pc_document(rect,dark,&self.painter)
+                } else { egui::layers::pc_dialog(rect,dark,&self.painter) }''')

@@ -70,7 +70,9 @@ fn pc_glass_optics(v: VertexOutput, linear_target: bool, deriv: vec2<f32>) -> ve
     let light = uv.x > -31.0 || uv.x < -37.0;
     let dialog = uv.x < -32.5 && uv.x > -34.5;
     var unit = uv + vec2<f32>(select(select(select(32.0,34.0,dialog),30.0,light),select(select(36.0,38.0,light),40.0,pen),wheel),0.0);
-    let clear_material = uv.y > 1.5;
+    let document_sheet = uv.y > 3.5;
+    if document_sheet { unit.y -= 4.0; }
+    let clear_material = uv.y > 1.5 && !document_sheet;
     if clear_material { unit.y -= 2.0; }
     if compass { unit.x = uv.x+42.0; }
     if clear_lens { unit.x = uv.x+select(44.0,46.0,show_pinpoint); }
@@ -172,7 +174,7 @@ fn pc_glass_optics(v: VertexOutput, linear_target: bool, deriv: vec2<f32>) -> ve
         offset -= delta*(bump*min(0.18,refr/(sigma*5.0)));
     }
     let lens = center+offset/dim;
-    let level = min(i32(textureNumLevels(r_tex_color))-1,select(2,3,!clear_material && (scale>1.15 || dialog)));
+    let level = min(i32(textureNumLevels(r_tex_color))-1,select(select(2,3,!clear_material && (scale>1.15 || dialog)),4,document_sheet));
     var rgb = pc_blurred(lens,level);
     if slope > 0.002 {
         // Inward mirror band. Filter along the outward normal to avoid hard fringes.
@@ -213,6 +215,17 @@ fn pc_glass_optics(v: VertexOutput, linear_target: bool, deriv: vec2<f32>) -> ve
     let hair = clamp(1.0-abs(d+1.0)/2.0,0.0,1.0)*cov;
     let spec = (hair*0.70*(front+back)+glow*0.10*front)*(1.0-0.35*press);
     var result = clamp(select(ink,paper,light)+vec3<f32>(spec),vec3<f32>(0.0),vec3<f32>(1.0));
+    if document_sheet {
+        // Diffuse the Home page lettering. Keep highlights strongest at the rim.
+        let falloff = 1.0-smoothstep(0.0,1.1,length(unit-vec2<f32>(0.04,-0.08)));
+        let sheen = vec3<f32>(0.045,0.061,0.083)*falloff;
+        let slate = vec3<f32>(0.106,0.116,0.137)+sheen;
+        let pearl = vec3<f32>(0.896,0.913,0.936)+sheen*0.75;
+        let edge_gain = 1.0-smoothstep(0.0,14.0*scale,-d);
+        let transmission = 0.22+0.26*edge_gain;
+        let material = mix(select(slate,pearl,light),select(regular,paper,light),transmission);
+        result = clamp(material + vec3<f32>(spec*0.74+hair*0.12+glow*0.045),vec3<f32>(0.0),vec3<f32>(1.0));
+    }
     if linear_target { result = linear_from_gamma_rgb(result); }
     let alpha = cov*v.color.a;
     return vec4<f32>(result*alpha,alpha);

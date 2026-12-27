@@ -155,6 +155,21 @@ pub fn isolate(ctx: &egui::Context, raw: &mut RawInput) {
         Event::Zoom(_) => false,
         _ => true,
     });
+    if !hit(ctx,at) {
+        // Apply short, bounded smoothing only inside the Properties inspector.
+        let frame = ctx.cumulative_frame_nr();
+        let key = egui::Id::new("pc-properties-remainder");
+        let previous = ctx.data(|d| d.get_temp::<(u64,Pos2,f32)>(key));
+        let tail = previous.filter(|(f,p,_)| frame == f.saturating_add(1)
+            && p.distance(at) < 12.0).map_or(0.0,|v|v.2);
+        let carry = if y * tail < 0.0 {0.0} else {tail};
+        if y.is_finite() && (consumed || carry.abs() > 0.01) {
+            let pending = (y * 0.82 + carry).clamp(-110.0,110.0);
+            y = if pending.abs()<1.0 { pending } else {(pending*0.56).clamp(-32.0,32.0)};
+            ctx.data_mut(|d| d.insert_temp(key,(frame,at,pending-y)));
+            consumed = true;
+        }
+    }
     if consumed {
         let frame = ctx.cumulative_frame_nr();
         let key = egui::Id::new("pc-exclusive-layer-wheel");

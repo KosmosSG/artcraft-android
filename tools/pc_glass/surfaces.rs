@@ -58,7 +58,7 @@ pub fn pc_set_clear(clear:bool) -> std::io::Result<()> {
 
 // Carry per-surface touch position and pressure in otherwise unused vertex RGB.
 // No extra widgets or input consumption. Keep the last position through release.
-fn pc_interactive(painter:&crate::Painter,rect:Rect,band:f32) -> Shape {
+fn pc_interactive(painter:&crate::Painter,rect:Rect,band:f32,new_document:bool) -> Shape {
     if !rect.is_finite() || rect.width()<=0.0 || rect.height()<=0.0 { return Shape::Noop; }
     let ctx=painter.ctx();
     let key=painter.layer_id().id.with(("pc_glass_press",band as i32));
@@ -79,7 +79,7 @@ fn pc_interactive(painter:&crate::Painter,rect:Rect,band:f32) -> Shape {
     }
     let byte=|v:f32| (v.clamp(0.0,1.0)*255.0).round() as u8;
     let mut mesh=epaint::Mesh::with_texture(PC_GLASS);
-    let y=if pc_clear(){2.0}else{0.0};
+    let y=if new_document {4.0} else if pc_clear(){2.0}else{0.0};
     mesh.add_rect_with_uv(rect,Rect::from_min_max(crate::pos2(band,y),crate::pos2(band+1.0,y+1.0)),
         epaint::Color32::from_rgb(byte(loc.x),byte(loc.y),byte(pressure)));
     Shape::mesh(mesh)
@@ -87,12 +87,17 @@ fn pc_interactive(painter:&crate::Painter,rect:Rect,band:f32) -> Shape {
 
 /// Glass menu or dropdown.
 pub fn pc_popup(rect:Rect,dark:bool,painter:&crate::Painter)->Shape {
-    pc_interactive(painter,rect,if dark {-32.0} else {-30.0})
+    pc_interactive(painter,rect,if dark {-32.0} else {-30.0},false)
 }
 
 /// Glass modal or tool window.
 pub fn pc_dialog(rect:Rect,dark:bool,painter:&crate::Painter)->Shape {
-    pc_interactive(painter,rect,if dark {-34.0} else {-30.0})
+    pc_interactive(painter,rect,if dark {-34.0} else {-30.0},false)
+}
+
+/// Diffused sheet with independent edge lighting for the preset browser.
+pub fn pc_document(rect:Rect,dark:bool,painter:&crate::Painter)->Shape {
+    pc_interactive(painter,rect,if dark {-34.0} else {-30.0},true)
 }
 
 static PC_CURSOR: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);

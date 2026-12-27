@@ -116,6 +116,13 @@ def stage(root,app):
             dest=egui/'crates/egui-winit'
             shutil.rmtree(dest/'src')
             shutil.copytree(vendor/'src',dest/'src')
+            if app=='vectorcraft':
+                # Android uses a single native window. Ignore desktop modal ownership.
+                p=dest/'src/lib.rs'
+                code=p.read_text()
+                end='} = viewport_builder;'
+                assert code.count(end)==1
+                p.write_text(code.replace(end,'    owner: _, modal: _,\n    '+end))
             cfg=dest/'Cargo.toml'
             # The builder decides NativeActivity vs GameActivity. Import only
             # actual Android bridge dependencies without selecting a backend.

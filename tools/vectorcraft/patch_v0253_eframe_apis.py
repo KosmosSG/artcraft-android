@@ -21,6 +21,7 @@ def patch(root):
     code=path.read_text()
     anchor="/// Update the given viewport info"
     code=once(code,anchor,extract(ui,"/// The inner size and outer position of a window",anchor)+anchor)
+    code+="\n"+extract(ui,"/// The window that owns a new window","pub fn create_winit_window_attributes(")
     anchor="pub fn create_winit_window_attributes("
     code=once(code,anchor,"""pub fn create_winit_window_attributes_with_startup_notify(
     egui_ctx: &egui::Context,

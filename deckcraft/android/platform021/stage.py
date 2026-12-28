@@ -49,7 +49,7 @@ def patch(path,a,b):
     data=p.read_text()
     assert data.count(a)==1,(path,a)
     p.write_text(data.replace(a,b))
-java='templates/android/__CLASS__.java'
+java='templates/android/SafActivity.java'
 patch(java,'public final class __CLASS__ extends NativeActivity {','''public final class __CLASS__ extends NativeActivity {
     private static native void dkWheel(float x,float y);
     private float dkX=.5f,dkY=.5f;
@@ -98,7 +98,7 @@ patch("lib/build-common.sh","\nbuild_native_library\n",'''
 cat >> src/lib.rs <<'RUST'
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_artcraft_deckcraft_candidate_1v0210a3_DeckCraftActivity_dkWheel(
+pub extern "system" fn Java_com_artcraft_deckcraft_candidate_1v0210a4_DeckCraftActivity_dkWheel(
     _: *mut std::ffi::c_void, _: *mut std::ffi::c_void, x:f32, y:f32
 ) {
     deckcraft_ui_egui::android_wheel::request(x,y);

@@ -2,6 +2,9 @@
     private final java.util.concurrent.atomic.AtomicReference<String> pcArtResult =
             new java.util.concurrent.atomic.AtomicReference<>("CANCEL");
     private volatile String pcSharedArt;
+    private final java.util.concurrent.atomic.AtomicBoolean pcAwaitImage = new java.util.concurrent.atomic.AtomicBoolean();
+    private final java.util.concurrent.atomic.AtomicReference<String> pcAutoArt = new java.util.concurrent.atomic.AtomicReference<>();
+    private volatile boolean pcAwaitText;
     private static boolean pcArtFormat(String mime) {
         return "image/png".equals(mime) || "image/jpeg".equals(mime) || "image/webp".equals(mime);
     }
@@ -56,7 +59,7 @@
             String text = intent.getStringExtra(android.content.Intent.EXTRA_TEXT);
             if (text != null && text.length() <= 16384) {
                 pcPosterInbox.set(text);
-                android.widget.Toast.makeText(this, "AI Assistant → Gemini Chat → Load shared text",
+                if (!pcAwaitText) android.widget.Toast.makeText(this, "AI Assistant → Gemini Chat → Load shared text",
                         android.widget.Toast.LENGTH_LONG).show();
             }
         } catch (RuntimeException ignored) { }
@@ -64,6 +67,27 @@
 
     public String pcPosterExchange(String action) {
         try {
+            if ("CACHE".equals(action)) return getCacheDir().getAbsolutePath();
+            if (action.startsWith("CHECK:")) {
+                String name=action.substring(6);
+                if (!name.matches("pc_gen_[0-9]+[.](png|jpg|webp)")) return "INVALID";
+                return pcArtInfo(new File(getCacheDir(),name));
+            }
+            if ("DISARM".equals(action)) {
+                pcAwaitImage.set(false);
+                pcAwaitText=false;
+                return "DONE";
+            }
+            if ("NEXT_IMAGE".equals(action)) {
+                String art=pcAutoArt.getAndSet(null);
+                return art==null ? "WAIT" : art;
+            }
+            if ("NEXT_TEXT".equals(action)) {
+                String reply=pcPosterInbox.getAndSet(null);
+                if (reply==null) return "WAIT";
+                pcAwaitText=false;
+                return "DATA:"+reply;
+            }
             if ("LOAD".equals(action)) return getSharedPreferences("pc_ai",MODE_PRIVATE).getString("visibility","01");
             if (action.startsWith("SAVE:")) {
                 getSharedPreferences("pc_ai",MODE_PRIVATE).edit().putString("visibility",action.substring(5)).apply();
@@ -90,6 +114,15 @@
             } else {
                 android.content.ClipboardManager clipboard = (android.content.ClipboardManager)
                         getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                boolean image=action.startsWith("IMAGE:");
+                boolean layout=action.startsWith("PLAN:");
+                if (image || layout) {
+                    pcAutoArt.set(null);
+                    pcPosterInbox.set(null);
+                    pcAwaitImage.set(image);
+                    pcAwaitText=layout;
+                    action="COPY:"+action.substring(image ? 6 : 5);
+                }
                 if (action.startsWith("COPY:")) {
                     clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Poster prompt",action.substring(5)));
                     try {
@@ -108,6 +141,6 @@
             }
             if (text != null && (text.trim().startsWith("{") || text.trim().startsWith("```")))
                 return "DATA:" + text;
-        } catch (RuntimeException ignored) { }
+        } catch (RuntimeException ignored) { pcAwaitImage.set(false); pcAwaitText=false; }
         return "EMPTY";
     }

@@ -9,7 +9,7 @@ def patch(file, needle, new):
     path.write_text(data.replace(needle, new))
 patch("src/lib.rs", "mod app;", "mod app;\npub mod assistant;")
 patch("src/app/frame.rs", "        crate::dialogs::run(self, ui);", "        crate::assistant::draw(self, &ctx);\n        crate::dialogs::run(self, ui);")
-patch("Cargo.toml", "[dependencies]\n", '[dependencies]\nureq = { version = "=2.12.1", default-features = false, features = ["tls"] }\n')
+patch("Cargo.toml", "[dependencies]\n", '[dependencies]\npc64 = { package = "base64", version = "0.22" }\nureq = { version = "=2.12.1", default-features = false, features = ["tls"] }\n')
 dest = root / "src/assistant"
 dest.mkdir()
 for name in ["mod.rs", "poster.rs"]:
@@ -26,10 +26,10 @@ for anchor, extra in [
     j = j.replace(anchor, anchor+"\n        "+extra)
 for anchor, extra in [
     ("super.onActivityResult(requestCode, resultCode, data);", "if (requestCode == PC_ART_PICK) { pcPickArt(resultCode, data); return; }"),
-    ("intentPaths.offer(stage.getAbsolutePath());", 'if (Intent.ACTION_SEND.equals(intent.getAction()) && intent.getType()!=null && intent.getType().startsWith("image/")) pcSharedArt=pcArtInfo(stage);'),
+    ("intentPaths.offer(stage.getAbsolutePath());", 'if (Intent.ACTION_SEND.equals(intent.getAction()) && intent.getType()!=null && intent.getType().startsWith("image/")) { pcSharedArt=pcArtInfo(stage); if(pcAwaitImage.compareAndSet(true,false)){pcAutoArt.set(pcSharedArt);} else intentPaths.offer(stage.getAbsolutePath()); } else intentPaths.offer(stage.getAbsolutePath());'),
 ]:
     assert j.count(anchor)==1, anchor
-    j = j.replace(anchor, anchor+"\n        "+extra)
+    j = j.replace(anchor, extra if anchor.startswith("intentPaths.") else anchor+"\n        "+extra)
 java.write_text(j[:j.rindex("}")] + (here / "exchange.java.inc").read_text() + "}\n")
 rust = adapter / "src/lib.rs"
 s = rust.read_text()

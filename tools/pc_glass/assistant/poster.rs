@@ -124,6 +124,7 @@ pub fn request(provider:usize,model:String,key:String,brief:String,w:u32,h:u32)-
         _=>return Err("Invalid provider".into())
     };
     let res=req.set("Content-Type","application/json").send_string(&body.to_string()).map_err(|e|match e{
+        ureq::Error::Status(503,_)=>"Provider temporarily busy (503). Retry in a moment.".into(),
         ureq::Error::Status(code,_)=>format!("Provider HTTP {code}. Check key, model and quota."),
         _=>"Connection failed. Check network and retry.".to_owned()
     })?;
@@ -180,4 +181,48 @@ mod tests {
         }
         assert!(decode(3,&json!({"content":[{"text":"{\"command\":\"file.close\"}"}]})).is_err());
     }
+}
+
+pub fn image_prompt(brief:&str,h:u32)->String {
+    let ratio=match h {1080=>"1:1",1920=>"9:16",_=>"4:5"};
+    format!("Generate a {ratio} poster background image only. No lettering, logos, numbers, labels or watermarks. Keep the left side dark, calm and uncluttered for light text, place the focal point to the right. Visual brief: {brief}")
+}
+pub fn image_bytes(v:&Value)->Result<(&'static str,Vec<u8>),String>{
+    use pc64::Engine;
+    let part=v.pointer("/candidates/0/content/parts").and_then(Value::as_array)
+        .and_then(|a|a.iter().filter(|p|p["thought"]!=true).find_map(|p|p.get("inlineData")))
+        .ok_or("No image returned.")?;
+    let ext=match part["mimeType"].as_str(){
+        Some("image/png")=>"png",Some("image/jpeg")=>"jpg",Some("image/webp")=>"webp",
+        _=>return Err("Unsupported image format.".into())
+    };
+    let data=part["data"].as_str().ok_or("Missing image data.")?;
+    if data.is_empty() || data.len()>32*1024*1024 {return Err("Image too large or empty.".into())}
+    Ok((ext,pc64::engine::general_purpose::STANDARD.decode(data).map_err(|_|"Invalid image data.")?))
+}
+pub fn generate(key:&str,brief:&str,h:u32,dir:&std::path::Path)->Result<String,String>{
+    use std::io::Write;
+    let ratio=match h {1080=>"1:1",1920=>"9:16",_=>"4:5"};
+    let body=json!({"contents":[{"parts":[{"text":image_prompt(brief,h)}]}],
+        "generationConfig":{"responseModalities":["IMAGE"],"imageConfig":{"aspectRatio":ratio}}});
+    let client=ureq::AgentBuilder::new().timeout(Duration::from_secs(150)).redirects(0).build();
+    let res=client.post("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent")
+        .set("x-goog-api-key",key).set("Content-Type","application/json").send_string(&body.to_string())
+        .map_err(|e|match e {ureq::Error::Status(c,_)=>format!("Image request HTTP {c}."),_=>"Image connection failed.".into()})?;
+    let v:Value=serde_json::from_reader(res.into_reader().take(34*1024*1024)).map_err(|_|"Invalid image response.")?;
+    let (ext,bytes)=image_bytes(&v)?;
+    let stamp=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
+    let name=format!("pc_gen_{stamp}.{ext}");
+    let path=dir.join(&name);
+    let mut out=std::fs::OpenOptions::new().write(true).create_new(true).open(&path).map_err(|_|"Image cache unavailable.")?;
+    if out.write_all(&bytes).is_err(){let _=std::fs::remove_file(path);return Err("Image cache full.".into())}
+    Ok(name)
+}
+#[test]
+fn generated_image_reply(){
+    let v=json!({"candidates":[{"content":{"parts":[{"thought":true,"inlineData":{}},{"inlineData":{"mimeType":"image/png","data":"YWJj"}}]}}]});
+    let (ext,b)=image_bytes(&v).unwrap();
+    assert_eq!(ext,"png");assert_eq!(b.as_slice(),b"abc");
+    assert!(image_bytes(&json!({"candidates":[]})).is_err());
+    assert!(image_prompt("lake",1920).contains("9:16"));
 }

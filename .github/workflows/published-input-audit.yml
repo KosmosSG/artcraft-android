@@ -1,0 +1,48 @@
+name: Read-only published APK input audit
+on:
+  push:
+    branches: [audit/android-panel-input-20261228]
+    paths: [.github/workflows/published-input-audit.yml]
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check signatures, versions, DEX input routes and native panel markers
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          python3 - <<'PY'
+          import subprocess as sp, pathlib, hashlib, re, zipfile
+          def cmd(*args):
+              return sp.check_output(args,text=True,errors='replace')
+          for tag,name,sha in [["gridcraft-v0.20.0-android.12","GridCraft-v0.20.0-android.12-arm64-v8a.apk","ca624d60430bb8bba8a110097708b340d4c92123f30a1ffdaade9850b17a1b78"],["designcraft-v0.23.0-android.1","DesignCraft-v0.23.0-android.1-arm64-v8a.apk","635fdcdf1255bfd44de6e2e43719b50d37e17e5c3184782a6d95453f6df7293e"],["lightcraft-v0.23.0-android.2","LightCraft-v0.23.0-android.2-arm64-v8a.apk","d6a0a964f4f9abdf1faa30de11fef6fefba6732beb3b3dd00c822e3d757fec4d"],["filmcraft-v0.21.1-android.10","FilmCraft-v0.21.1-android.10-arm64-v8a.apk","294759d5ea82cb8d6a3cef83a6fd27dffda3370e175e6e1a0d806fb7e763b9af"],["deckcraft-v0.20.0-android.5","DeckCraft-v0.20.0-android.5-arm64-v8a.apk","0f210ace1f11976c754654cb68f8024e57fe0f32b82a3274392cd9c11de8e616"],["cadcraft-v0.22.1-android.2","CADCraft-v0.22.1-android.2-arm64-v8a.apk","55fe9d4835561c249c7e9666845ef22cb4f1fb483afca916341febff065f081b"],["vectorcraft-v0.26.0-android.2","VectorCraft-v0.26.0-android.2-arm64-v8a.apk","979d79a80f6a2a71ae3ecfbbe6aab4ff10c96c8d5eee5ab7dd4ce5bf88ce7e87"],["effectcraft-v0.27.0-android.1","EffectCraft-v0.27.0-android.1-arm64-v8a.apk","4dd9c286d3d4e6173e4897f1b833974ac35046c439971fb1e923d2d38a94ec3e"],["photocraft-v0.24.6-android.2","PhotoCraft-v0.24.6-android.2-arm64-v8a.apk","609cd6de637300f96e1732d353964e2857722fd439e6750e49296e0f4aa93cd0"],["wordcraft-v0.21.0-android.1","wordcraft-0.21.0-android.1-arm64-v8a.apk","8219d3818089ed0be30e29b156d82eb6424b5e166bfbf72f8d57fc5a7e7fa8ee"],["pdfcraft-v0.23.2-android.4","PDFCraft-v0.23.2-arm64-release.apk","e4df5430da8a3ef4c9d9c771d94f9dfb06dd2af3c09201b3560049343ac78d8c"],["artcraft-launcher-v0.1.0-android.15","ArtCraft-Launcher-v0.1.0-android.15-arm64-v8a.apk","c02ea803ebaaa27435df4b6a651887815b90241e8ee171b841e393a4bda41f8f"]]:
+              print('BEGIN',tag,flush=True)
+              sp.check_call(['curl','-fsSL','--retry','3',f'https://github.com/KosmosSG/artcraft-android/releases/download/{tag}/{name}','-o','release.apk'])
+              assert hashlib.sha256(pathlib.Path('release.apk').read_bytes()).hexdigest()==sha
+              print(cmd('apksigner','verify','--print-certs','release.apk').splitlines()[1])
+              print(cmd('aapt','dump','badging','release.apk').splitlines()[0])
+              z=zipfile.ZipFile('release.apk')
+              assert z.testzip() is None
+              for item in z.namelist():
+                  if item.endswith('.so') and item.startswith('lib/'):
+                      lib=z.read(item)
+                      print(item,len(lib),[i for i in ['ScrollArea','scroll_area','trackpad','panel_scroll','wheel_scroll','touch_scroll','scroll_delta','smooth_scroll','scroll_to_cursor','overscroll','scrollbar'] if i.encode() in lib])
+                  if not re.fullmatch(r'classes\d*\.dex',item):continue
+                  pathlib.Path('in.dex').write_bytes(z.read(item))
+                  dex=cmd('dexdump','-d','in.dex')
+                  for cls in dex.split('Class descriptor  : ')[1:]:
+                      title=cls.splitlines()[0]
+                      if not re.search('craft|winit|NativeActivity|GameActivity',title,re.I):continue
+                      for block in re.split(r'\n    #\d+\s+: ',cls):
+                          m=re.search(r"name\s+: '([^']+)'",block)
+                          if not m:continue
+                          method=m[1]
+                          if not re.search(r'getAxisValue|setOverScrollMode|canScrollVertically|requestDisallowInterceptTouchEvent',block) and not re.search('dispatchGenericMotionEvent|dispatchTouchEvent|onGenericMotionEvent|onInterceptTouchEvent|onTouchEvent',method):continue
+                          calls=re.findall(r';\.([\w$]+):\(',block)
+                          print('ROUTE',title,method,','.join(dict.fromkeys(calls))[:950])
+              print('END',tag,flush=True)
+          PY

@@ -101,7 +101,9 @@ jobs:
           This stable update installs over v0.26.0 Android.2. The test app remains separate.
           MD
           gh api "repos/$PUBLIC_REPO/compare/$SOURCE_SHA...$GITHUB_SHA" | jq -e '.status=="ahead" and ([.files[].filename]==[".github/workflows/vectorcraft-v0270-android1-publish-signed.yml"])'
-          if ! gh release create "$TAG" -R "$PUBLIC_REPO" --target "$GITHUB_SHA" --draft --title "VectorCraft v0.27.0-android.1 — Stable ARM64" --notes-file release-notes.md --latest=false; then
+          gh api --method POST "repos/$PUBLIC_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" | jq -e --arg sha "$GITHUB_SHA" '.object.sha==$sha'
+          test "$(gh api "repos/$PUBLIC_REPO/git/ref/tags/$TAG" --jq .object.sha)" = "$GITHUB_SHA"
+          if ! gh release create "$TAG" -R "$PUBLIC_REPO" --verify-tag --draft --title "VectorCraft v0.27.0-android.1 — Stable ARM64" --notes-file release-notes.md --latest=false; then
             echo "::error::Release creation failed. Correct GITHUB_TOKEN permissions (Contents read/write on KosmosSG/artcraft-android) then rerun this publication-only workflow."
             exit 1
           fi

@@ -95,6 +95,41 @@ replace_once(wheel,anchor,'''if !menu {
 replace_once(wheel,'for _ in 0..16 {','for _ in 0..32 {')
 print("PASS: layer row bounds, touch arbitration and native/Java wheel paths staged")
 
+# Resolve the inspector before either native pan or the Java pinch fallback.
+anchor='let native = android_activity::pc_pad_gesture_take();'
+replace_once(wheel,anchor,anchor+'''
+    let modified = pc_modified_wheel || raw.events.iter().any(|e|
+        matches!(e,Event::MouseWheel{modifiers,..} if modifiers.any()));
+    let packet = native_wheel_present || !native.is_empty()
+        || raw.events.iter().any(|e|matches!(e,Event::Zoom(_)));
+    if let Some(at) = crate::layer_input::inspector(ctx,raw,menu || modified || brush_open,packet) {
+        let mut received = packet;
+        let mut fallback = 0.0_f32;
+        for _ in 0..32 {
+            let Ok(Some(data)) = bridge.poll_trackpad_scroll() else { break };
+            received = true;
+            if let Some(dy) = data.split(',').nth(1).and_then(|v|v.parse::<f32>().ok()).filter(|v|v.is_finite()) {
+                fallback += dy * 42.0;
+            }
+        }
+        for _ in 0..64 {
+            let Ok(Some(_)) = bridge.poll_trackpad_pinch() else { break };
+            received = true;
+        }
+        if received {
+            if native.iter().any(|g|g[0].abs()+g[1].abs()>0.01) {
+                fallback = native.iter().map(|g|g[1]/ppp).filter(|v|v.is_finite()).sum();
+            }
+            crate::layer_input::capture(at,raw,fallback);
+        }
+        return;
+    }''')
+canvas = adapter/'src/canvas_gesture.rs'
+anchor='if photocraft_ui_egui::menus::pc_menu_active(ctx) {'
+replace_once(canvas,anchor,'if crate::layer_input::owns_frame(ctx) || photocraft_ui_egui::menus::pc_menu_active(ctx) {')
+anchor='if area.contains(pos) && !brush_hit'
+replace_once(canvas,anchor,'if area.contains(pos) && !crate::layer_input::scroll_hit(ctx,pos) && !brush_hit')
+
 # Keep the layer list's wheel entirely outside the canvas raw input stream.
 replace_once(rust,'layer_input::route(ctx, raw);','''layer_input::route(ctx, raw);
         layer_input::isolate(ctx, raw);''')
@@ -113,11 +148,16 @@ replace_once(runtime,anchor,'''    // Consume once, including when the vertical 
 ''' + anchor)
 anchor = '        state.wake(now)'
 replace_once(runtime,anchor,'''        if let Some((frame, at, dy)) = pc_layers
-            && pc_frame.saturating_sub(frame) <= 1 && !blocked && dy.is_finite() && dy != 0.0
+            && pc_frame.saturating_sub(frame) <= 1 && !blocked && dy.is_finite()
         {
             // Only registered scrolling controls under the layer rows qualify.
             // Ignore available room: the collection clamps its own offset.
             let inspector = pc_props.filter(|(f,r,_)| pc_frame.saturating_sub(*f) <= 1 && r.contains(at));
+            if inspector.is_some() {
+                // Clear any simultaneous pan/zoom shares, including horizontal-only input.
+                state.shares.clear();
+                state.recipients.clear();
+            }
             let target = if let Some((_,panel,_)) = inspector {
                 // Resolve the main inspector viewport even over a child field,
                 // fixed document header, section label or scrollbar gutter.
@@ -128,7 +168,7 @@ replace_once(runtime,anchor,'''        if let Some((frame, at, dy)) = pc_layers
                 state.last.iter().filter(|t| t.scrolls && t.rect.contains(at))
                     .min_by(|a,b| a.rect.area().total_cmp(&b.rect.area()))
             };
-            if let Some(owner) = target.map(|t| t.owner)
+            if let Some(owner) = target.map(|t| t.owner).filter(|_|dy != 0.0)
             {
                 state.shares.retain(|(id,_)| *id != owner);
                 state.recipients.push(owner);

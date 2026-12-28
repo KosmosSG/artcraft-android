@@ -177,3 +177,66 @@ pub fn isolate(ctx: &egui::Context, raw: &mut RawInput) {
         ctx.request_repaint();
     }
 }
+
+// Android can send the contacts' centroid separately from the desktop cursor.
+// Remember a stationary cursor through PointerGone, and pin a wheel burst
+// before any native sample can enqueue a document view transform.
+#[derive(Default)]
+struct Inspector {
+    cursor: Option<Pos2>,
+    burst: Option<(std::time::Instant,Pos2)>,
+}
+thread_local! { static PANEL: std::cell::RefCell<Inspector> = Default::default(); }
+
+pub fn inspector(ctx:&egui::Context, raw:&RawInput, blocked:bool, packet:bool) -> Option<Pos2> {
+    PANEL.with(|cell| {
+        let mut state = cell.borrow_mut();
+        if blocked || !raw.focused || raw.events.iter().any(|e|matches!(e,Event::WindowFocused(false))) {
+            *state = Inspector::default();
+            return None;
+        }
+        let moved = raw.events.iter().rev().find_map(|e| match e {
+            Event::PointerMoved(p) => Some(*p), _ => None
+        });
+        let touch = raw.events.iter().any(|e|matches!(e,Event::Touch{..}));
+        let press = raw.events.iter().any(|e|matches!(e,Event::PointerButton{pressed:true,..}));
+        let over = |p: &Pos2| panel_hit(ctx,*p,"pc-android-properties") && !hit(ctx,*p);
+        if press && !packet {
+            state.burst = None;
+            state.cursor = moved;
+            return None;
+        }
+        if let Some((when,p)) = state.burst {
+            if when.elapsed().as_millis() < 180 && (packet || moved.is_none() || touch)
+                && over(&p) {
+                return Some(p);
+            }
+            state.burst = None;
+        }
+        let parked = state.cursor.or_else(||ctx.pointer_hover_pos());
+        if !touch && (!packet || moved.is_some_and(|p|over(&p)) || !parked.as_ref().is_some_and(over)) {
+            state.cursor = moved.or(parked);
+        }
+        state.cursor.or(parked).filter(over).or_else(||ctx.pointer_hover_pos().filter(over).filter(|_|packet))
+    })
+}
+
+pub fn capture(at:Pos2, raw:&mut RawInput, fallback:f32) {
+    PANEL.with(|cell| cell.borrow_mut().burst = Some((std::time::Instant::now(),at)));
+    // Multiple Android paths may deliver the same motion. Keep winit first.
+    raw.events.retain(|e| !matches!(e,Event::Zoom(_) | Event::PointerGone));
+    raw.events.push(Event::PointerMoved(at));
+    if !raw.events.iter().any(|e|matches!(e,Event::MouseWheel{..})) {
+        raw.events.push(Event::MouseWheel {
+            unit: MouseWheelUnit::Point, delta: egui::vec2(0.0,fallback),
+            phase: TouchPhase::Move, modifiers: egui::Modifiers::NONE,
+            source: MouseWheelSource::Trackpad,
+        });
+    }
+}
+
+pub fn owns_frame(ctx:&egui::Context) -> bool {
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data(|d|d.get_temp::<(u64,Pos2,f32)>(egui::Id::new("pc-exclusive-layer-wheel")))
+        .is_some_and(|(f,at,_)| f==frame && !hit(ctx,at))
+}

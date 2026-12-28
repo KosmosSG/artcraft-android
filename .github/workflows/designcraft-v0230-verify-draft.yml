@@ -1,0 +1,52 @@
+name: Verify and publish signed DesignCraft 0.23.0 Android.1
+on:
+  push:
+    branches: ['release/designcraft-v0230-android1-20261228']
+    paths: ['.github/workflows/designcraft-v0230-verify-draft.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    if: github.repository == 'KosmosSG/artcraft-android'
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: designcraft-v0.23.0-android.1
+      APK: DesignCraft-v0.23.0-android.1-arm64-v8a.apk
+      SOURCE: 4bc6d70b684e0a95d0c50d42bda9e546df99aaf4
+      CERT: c45236b436cbfbfbeade716b11cb24a50a795a6af3f147132ce6f19753fea394
+      DRAFT: '500426880'
+    steps:
+      - name: Verify six signed release assets, original certificate and updater
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$api/git/ref/tags/$TAG" --jq .object.sha)" = "$SOURCE"
+          gh api "$api/releases/$DRAFT" > draft.json
+          python3 - <<'PY'
+          import json,os,subprocess,hashlib,pathlib
+          r=json.load(open('draft.json'))
+          assert r['draft'] and not r['prerelease'] and r['tag_name']==os.environ['TAG']
+          expected={"designcraft-update.json":"sha256:c34a123f8664c40b6cbff805fe3493988ca5feb2b06b7382ab51bc5bfe9cf990","DesignCraft-v0.23.0-android.1-arm64-v8a.apk":"sha256:635fdcdf1255bfd44de6e2e43719b50d37e17e5c3184782a6d95453f6df7293e","release-evidence.json":"sha256:26f328b2643f56a6cd6d88daf08bab848e10aea16e59358c4ba203f0e29d6bc1","SHA256SUMS.txt":"sha256:04d1577d8fc9e01c29fd46422113cedd03735650d3f48131392f2c00d52dde22","SOURCE-COMMIT.txt":"sha256:a94adf1ee793d8695fdd819a51cf29a33149a8e7db39afd445b490ee6d2e8c28","verification.json":"sha256:7839827884c8b7b1b8f0d47f1801066f6a063327b44f188f2452e93ea0268968"}
+          assert {a['name']:a['digest'] for a in r['assets']}==expected
+          for asset in r["assets"]:
+              p=pathlib.Path(asset['name'])
+              with p.open('wb') as f:
+                  subprocess.run(['gh','api','repos/'+os.environ['GITHUB_REPOSITORY']+'/releases/assets/'+str(asset['id']),'-H','Accept: application/octet-stream'],check=True,stdout=f)
+              assert 'sha256:'+hashlib.sha256(p.read_bytes()).hexdigest()==expected[p.name]
+          assert pathlib.Path('SOURCE-COMMIT.txt').read_text().strip()==os.environ['SOURCE']
+          for f in ['verification.json','designcraft-update.json']:
+              x=json.load(open(f))
+              assert x['package']=='com.artcraft.designcraft' and x['version_name']=='0.23.0-android.1' and x['version_code']==16810001
+              assert x['certificate_sha256']==os.environ['CERT'] and 'sha256:'+x['apk_sha256']==expected[os.environ['APK']]
+          assert x['apk_url']=='https://github.com/'+os.environ['GITHUB_REPOSITORY']+'/releases/download/'+os.environ['TAG']+'/'+os.environ['APK']
+          PY
+          sha256sum -c SHA256SUMS.txt
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/apksigner" verify --verbose --print-certs "$APK" > verified.txt
+          grep -F "certificate SHA-256 digest: $CERT" verified.txt
+          "$tools/aapt" dump badging "$APK" > badging.txt
+          grep -F "package: name='com.artcraft.designcraft' versionCode='16810001' versionName='0.23.0-android.1'" badging.txt
+          gh api -X PATCH "$api/releases/$DRAFT" -F draft=false -F prerelease=false -f make_latest=false --jq .html_url
+          curl --retry 5 --retry-all-errors -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$APK" -o public.apk
+          cmp public.apk "$APK"

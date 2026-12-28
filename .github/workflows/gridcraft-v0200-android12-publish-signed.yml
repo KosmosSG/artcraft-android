@@ -1,0 +1,46 @@
+name: Publish retained GridCraft Android.12 signed APK
+on:
+  push:
+    branches: ['release/gridcraft-v0200-android12-20261228']
+    paths: ['.github/workflows/gridcraft-v0200-android12-publish-signed.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency: gridcraft-android12-publication
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    if: github.repository == 'KosmosSG/artcraft-android'
+    env:
+      TAG: gridcraft-v0.20.0-android.12
+      APK: GridCraft-v0.20.0-android.12-arm64-v8a.apk
+      SOURCE: 8e1dc3ee59c090da26835b684b603267f25db426
+    steps:
+      - name: Verify retained artifact and original signing certificate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/18026027397 | jq -e --arg sha "$SOURCE" '.workflow_run.id==52233014599 and .workflow_run.head_sha==$sha and .digest=="sha256:f650b6dffa9e409ed5845f58a4c7b5768f7939c77e51afe78b0cc4782ba68960" and .expired==false'
+          gh run download 52233014599 -R "$GITHUB_REPOSITORY" -n 'GridCraft-v0200-android12-permanently-signed' -D output
+          cd output
+          sha256sum -c SHA256SUMS.txt
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/apksigner" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/verify"
+          grep -F 'Signer #1 certificate SHA-256 digest: 09d292709d4dcce84a65e828bdd8a2ce93de62fa4dc6c584bd6269839da8090d' "$RUNNER_TEMP/verify"
+          "$tools/aapt" dump badging "$APK" > "$RUNNER_TEMP/badging"
+          grep -F "package: name='com.artcraft.gridcraft' versionCode='16782347' versionName='0.20.0-android.12'" "$RUNNER_TEMP/badging"
+      - name: Publish checked release without changing previous versions
+        env:
+          GH_TOKEN: ${{ secrets.GRIDCRAFT_RELEASE_TOKEN || github.token }}
+        run: |
+          set -euo pipefail
+          cd output
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 1; fi
+          gh release create "$TAG" "$APK" SHA256SUMS.txt glass-license.txt APK-SIZE-REPORT.txt signing-verification.txt android-manifest-verification.txt GOLDEN-RULES-REVIEW.txt -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --latest=false --title 'GridCraft v0.20.0-android.12 — Stable ARM64' --notes-file RELEASE-NOTES.md
+          id=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json databaseId --jq .databaseId)
+          digest="sha256:$(sha256sum "$APK" | cut -d' ' -f1)"
+          gh api "repos/$GITHUB_REPOSITORY/releases/$id" | jq -e --arg sha "$GITHUB_SHA" --arg f "$APK" --arg d "$digest" '.draft and .target_commitish==$sha and any(.assets[];.name==$f and .digest==$d)'
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -F draft=false -F prerelease=false -f make_latest=false --jq .html_url
+          curl -fsSL --retry 5 --retry-all-errors "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$APK" -o "$RUNNER_TEMP/retrieved.apk"
+          cmp "$APK" "$RUNNER_TEMP/retrieved.apk"

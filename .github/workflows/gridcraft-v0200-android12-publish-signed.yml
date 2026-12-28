@@ -42,10 +42,11 @@ jobs:
             gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$SOURCE" > "$RUNNER_TEMP/tag.json"
           fi
           jq -e --arg sha "$SOURCE" '.object.sha==$sha' "$RUNNER_TEMP/tag.json"
-          gh release create "$TAG" "$APK" SHA256SUMS.txt glass-license.txt APK-SIZE-REPORT.txt signing-verification.txt android-manifest-verification.txt GOLDEN-RULES-REVIEW.txt -R "$GITHUB_REPOSITORY" --verify-tag --target "$SOURCE" --draft --latest=false --title 'GridCraft v0.20.0-android.12 — Stable ARM64' --notes-file RELEASE-NOTES.md
+          gh release create "$TAG" "$APK" SHA256SUMS.txt glass-license.txt APK-SIZE-REPORT.txt signing-verification.txt android-manifest-verification.txt GOLDEN-RULES-REVIEW.txt -R "$GITHUB_REPOSITORY" --verify-tag --draft --latest=false --title 'GridCraft v0.20.0-android.12 — Stable ARM64' --notes-file RELEASE-NOTES.md
           id=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json databaseId --jq .databaseId)
           digest="sha256:$(sha256sum "$APK" | cut -d' ' -f1)"
-          gh api "repos/$GITHUB_REPOSITORY/releases/$id" | jq -e --arg sha "$SOURCE" --arg f "$APK" --arg d "$digest" '.draft and .target_commitish==$sha and any(.assets[];.name==$f and .digest==$d)'
+          gh api "repos/$GITHUB_REPOSITORY/releases/$id" | jq -e --arg sha "$SOURCE" --arg f "$APK" --arg d "$digest" '.draft and any(.assets[];.name==$f and .digest==$d)'
+          test "$(gh api repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG --jq .object.sha)" = "$SOURCE"
           gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -F draft=false -F prerelease=false -f make_latest=false --jq .html_url
           curl -fsSL --retry 5 --retry-all-errors "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$APK" -o "$RUNNER_TEMP/retrieved.apk"
           cmp "$APK" "$RUNNER_TEMP/retrieved.apk"

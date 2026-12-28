@@ -1,0 +1,28 @@
+name: WordCraft audit review
+on:
+  push:
+    branches: [integration/wordcraft-0220-evidence-20261229]
+    paths: [.github/workflows/wordcraft-0220-evidence.yml]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Read Android audit results
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download 52333715823 --repo "$GITHUB_REPOSITORY" --name wordcraft-v0220-android1-dependency-evidence --dir evidence
+          cd evidence
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path('.')
+          tree=next(p.rglob('android-tree.txt')).read_text().splitlines()
+          for f in json.loads(next(p.rglob('audit.json')).read_text())['vulnerabilities']['list']:
+            name=f['package']['name']
+            print('RESULT',f['advisory']['id'],name,f['package']['version'],f['advisory']['title'],f['affected'].get('arch'),f['versions'])
+            print('MATCHES',[s[:150] for s in tree if name+' v' in s][:8])
+          PY

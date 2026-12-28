@@ -23,6 +23,6 @@ jobs:
           tree=next(p.rglob('android-tree.txt')).read_text().splitlines()
           for f in json.loads(next(p.rglob('audit.json')).read_text())['vulnerabilities']['list']:
             name=f['package']['name']
-            print('RESULT',f['advisory']['id'],name,f['package']['version'],f['advisory']['title'],f['affected'].get('arch'),f['versions'])
+            print('RESULT',f['advisory']['id'],name,f['package']['version'],f['advisory']['title'],(f['affected'] or {}).get('arch'),f['versions'])
             print('MATCHES',[s[:150] for s in tree if name+' v' in s][:8])
           PY

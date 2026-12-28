@@ -1,0 +1,132 @@
+name: Publish verified VectorCraft Android.1 from approved run 52229192688
+on:
+  push:
+    branches: [release/vectorcraft-v0270-android1-20261228]
+    paths: [.github/workflows/vectorcraft-v0270-android1-publish-signed.yml]
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: vectorcraft-v0270-android1-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'KosmosSG/artcraft-android'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PUBLIC_REPO: KosmosSG/artcraft-android
+      SOURCE_SHA: 6ad3345ced368760c121fc863555547a1ecc7622
+      TAG: vectorcraft-v0.27.0-android.1
+      APK_NAME: VectorCraft-v0.27.0-android.1-arm64-v8a.apk
+      APK_SHA: ddcce74915c427d74307f96f6686dc769f46639985d14311572c78b14b25883a
+      CERT_SHA: 7fc384231187a50f7ac3d6fe45e1f0c5b728e195ef24e783b087dce0d3af93f5
+    steps:
+      - name: Assemble signed public assets and verify the exact APK before publication
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$PUBLIC_REPO/actions/runs/52259055668" | jq -e --arg sha "$SOURCE_SHA" '.head_sha==$sha and .conclusion=="success"'
+          mkdir signed
+          gh api "repos/$PUBLIC_REPO/git/blobs/e588ccf9fdedcb055f6cbac6b6f6b16ab77a7ab7" --jq .content | base64 -d > release-data
+          gh api "repos/$PUBLIC_REPO/actions/artifacts/18038969004/zip" > production.zip
+          echo "3453a73b36c62087ff44dadc27fd877d392dede260c7011814236207ba2f60aa  production.zip" | sha256sum -c -
+          unzip -q production.zip -d candidate
+          (cd candidate && sha256sum --check SHA256SUMS.txt)
+          python3 - <<'PY'
+          import os,zipfile,base64,hashlib,json,zlib
+          from pathlib import Path
+          parts,meta=json.loads(zlib.decompress(base64.b64decode(Path("release-data").read_text())))
+          out=Path("signed")/os.environ['APK_NAME']
+          with zipfile.ZipFile(next(Path("candidate").glob("*.apk"))) as src, out.open("wb") as dst:
+              for part,name,method in parts:
+                  dst.write(base64.b64decode(part))
+                  if name is None: continue
+                  b=src.read(name)
+                  if method==8:
+                      c=zlib.compressobj(9,zlib.DEFLATED,-15)
+                      b=c.compress(b)+c.flush()
+                  dst.write(b)
+          assert hashlib.sha256(out.read_bytes()).hexdigest()==os.environ['APK_SHA']
+          with zipfile.ZipFile(out) as z: assert z.testzip() is None
+          for name in ['verification.json','SHA256SUMS.txt','size-report.json','golden-pretest-evidence.json']:
+              (Path('signed')/name).write_text(meta[name])
+          PY
+          (cd signed && sha256sum --check SHA256SUMS.txt)
+          jq -e --arg sha "$APK_SHA" --arg cert "$CERT_SHA" --arg src "$SOURCE_SHA" '.apk_sha256==$sha and .certificate_sha256==$cert and .production_compile_commit==$src and .version_code==16784927 and .source_commit=="435984f511fb9fd89e67988ba5ee6f914fbf27b2"' signed/verification.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Recheck signed APK without accessing signing material
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          "$SDKMANAGER" --install 'build-tools;35.0.0'
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          APK="signed/$APK_NAME"
+          "$BT/aapt" dump badging "$APK" > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='com.artcraft.vectorcraft' versionCode='16784927' versionName='0.27.0-android.1'" "$RUNNER_TEMP/badging.txt"
+          "$BT/apksigner" verify --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/signer.txt"
+          "$BT/apksigner" verify --min-sdk-version 24 --max-sdk-version 24 --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/signer-v2.txt"
+          grep -Eix 'Verified using v2 scheme \(APK Signature Scheme v2\):[[:space:]]*true' "$RUNNER_TEMP/signer-v2.txt"
+          grep -Eix 'Verified using v3 scheme \(APK Signature Scheme v3\):[[:space:]]*true' "$RUNNER_TEMP/signer.txt"
+          for report in "$RUNNER_TEMP/signer.txt" "$RUNNER_TEMP/signer-v2.txt"; do
+            grep -Fix "Signer #1 certificate SHA-256 digest: $CERT_SHA" "$report"
+          done
+          echo "PASS: original VectorCraft certificate, V2/V3 signatures and production identity"
+      - name: Publish with repository release permissions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN" || { echo "::error::Missing GITHUB_TOKEN"; exit 1; }
+          if gh release view "$TAG" -R "$PUBLIC_REPO" >/dev/null 2>&1; then
+            echo "::error::Release already exists; inspect and verify existing assets before any further action"; exit 1
+          fi
+          if gh api "repos/$PUBLIC_REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo "::error::Tag already exists; no overwrite or movement"; exit 1
+          fi
+          cat > release-notes.md <<'MD'
+          VectorCraft v0.27.0 Android.1 for ARM64
+
+          - Adds new Repeater layouts and expands Create Font.
+          - Includes the upstream Data Recovery fix for folders containing unrelated work.
+          - Retains the Android Liquid Glass controls, stylus wheel and Save As filename preview.
+
+          This stable update installs over v0.26.0 Android.2. The test app remains separate.
+          MD
+          gh api "repos/$PUBLIC_REPO/compare/$SOURCE_SHA...$GITHUB_SHA" | jq -e '.status=="ahead" and ([.files[].filename]==[".github/workflows/vectorcraft-v0270-android1-publish-signed.yml"])'
+          if ! gh release create "$TAG" -R "$PUBLIC_REPO" --target "$GITHUB_SHA" --draft --title "VectorCraft v0.27.0-android.1 — Stable ARM64" --notes-file release-notes.md --latest=false; then
+            echo "::error::Release creation failed. Correct GITHUB_TOKEN permissions (Contents read/write on KosmosSG/artcraft-android) then rerun this publication-only workflow."
+            exit 1
+          fi
+          gh release upload "$TAG" -R "$PUBLIC_REPO" "signed/$APK_NAME" signed/SHA256SUMS.txt signed/verification.json signed/size-report.json signed/golden-pretest-evidence.json
+          mkdir -p confirmed
+          gh release download "$TAG" -R "$PUBLIC_REPO" -p "$APK_NAME" -p SHA256SUMS.txt -D confirmed
+          (cd confirmed && sha256sum --check SHA256SUMS.txt)
+          cmp "signed/$APK_NAME" "confirmed/$APK_NAME"
+          id="$(gh release view "$TAG" -R "$PUBLIC_REPO" --json databaseId --jq .databaseId)"
+          gh api "repos/$PUBLIC_REPO/releases/$id/assets" > assets.json
+          jq -e --arg name "$APK_NAME" --arg digest "sha256:$APK_SHA" --argjson bytes "$(stat -c%s "signed/$APK_NAME")" '[.[]|select(.name==$name and .state=="uploaded" and .size==$bytes and .digest==$digest)]|length==1' assets.json
+          for asset in SHA256SUMS.txt verification.json size-report.json golden-pretest-evidence.json; do
+            jq -e --arg name "$asset" '[.[]|select(.name==$name and .state=="uploaded")]|length==1' assets.json
+          done
+          gh release edit "$TAG" -R "$PUBLIC_REPO" --draft=false --prerelease=false --latest=false
+          gh release view "$TAG" -R "$PUBLIC_REPO" --json tagName,isDraft,isPrerelease,url,assets | jq -e --arg tag "$TAG" --arg apk "$APK_NAME" '.tagName==$tag and .isDraft==false and .isPrerelease==false and (.assets|any(.name==$apk))'
+      - name: Verify anonymous public APK and stable updater metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://github.com/$PUBLIC_REPO/releases/download/$TAG"
+          curl --fail --location --silent --show-error --retry 3 "$base/$APK_NAME" -o "$RUNNER_TEMP/published.apk"
+          printf '%s  %s\n' "$APK_SHA" "$RUNNER_TEMP/published.apk" | sha256sum -c -
+          cmp "signed/$APK_NAME" "$RUNNER_TEMP/published.apk"
+          curl --fail --location --silent --show-error --retry 3 "$base/SHA256SUMS.txt" -o "$RUNNER_TEMP/public-SHA256SUMS.txt"
+          cmp signed/SHA256SUMS.txt "$RUNNER_TEMP/public-SHA256SUMS.txt"
+          curl --fail --silent --show-error --retry 3 "https://api.github.com/repos/$PUBLIC_REPO/releases/tags/$TAG" | jq -e --arg tag "$TAG" --arg name "$APK_NAME" --arg url "$base/$APK_NAME" '.tag_name==$tag and .draft==false and .prerelease==false and (.assets|any(.name==$name and .browser_download_url==$url))'
+          echo "PASS: anonymous public APK byte-identical; stable tag and canonical updater asset available"

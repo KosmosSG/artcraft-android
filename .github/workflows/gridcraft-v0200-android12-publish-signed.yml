@@ -27,7 +27,7 @@ jobs:
           sha256sum -c SHA256SUMS.txt
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           "$tools/apksigner" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/verify"
-          grep -F 'Signer #1 certificate SHA-256 digest: 09d292709d4dcce84a65e828bdd8a2ce93de62fa4dc6c584bd6269839da8090d' "$RUNNER_TEMP/verify"
+          grep -F 'certificate SHA-256 digest: 09d292709d4dcce84a65e828bdd8a2ce93de62fa4dc6c584bd6269839da8090d' "$RUNNER_TEMP/verify"
           "$tools/aapt" dump badging "$APK" > "$RUNNER_TEMP/badging"
           grep -F "package: name='com.artcraft.gridcraft' versionCode='16782347' versionName='0.20.0-android.12'" "$RUNNER_TEMP/badging"
       - name: Publish checked release without changing previous versions

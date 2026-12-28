@@ -1,5 +1,6 @@
 // Only the visible layer rows own this gesture. The panel header, footer,
 // popups, brush picker and document keep their usual input paths.
+#[path="panel_policy.rs"] pub mod policy;
 use egui::{Event, Pos2, PointerButton, TouchPhase, RawInput, MouseWheelSource, MouseWheelUnit};
 
 pub fn hit(ctx: &egui::Context, p: Pos2) -> bool {
@@ -7,7 +8,16 @@ pub fn hit(ctx: &egui::Context, p: Pos2) -> bool {
 }
 
 pub fn scroll_hit(ctx:&egui::Context, p:Pos2) -> bool {
-    hit(ctx,p) || panel_hit(ctx,p,"pc-android-properties")
+    target(ctx,p).is_some()
+}
+
+fn target(ctx:&egui::Context,p:Pos2)->Option<(&'static str,egui::Rect)> {
+    for name in ["pc-android-layer-rows","pc-android-properties","pc-r1-history","pc-r1-actions","pc-r1-channels","pc-r1-paths","pc-r1-layerComps","pc-r1-swatches","pc-r1-brushes","pc-r1-brushSettings","pc-r1-patterns","pc-r1-gradients","pc-r1-toolPresets","pc-r1-adjustments"] {
+        if panel_hit(ctx,p,name) {
+            return ctx.data(|d|d.get_temp::<(u64,egui::Rect,egui::LayerId)>(egui::Id::new(name))).map(|(_,r,_)|(name,r));
+        }
+    }
+    None
 }
 
 fn panel_hit(ctx:&egui::Context, p:Pos2, panel:&'static str) -> bool {
@@ -46,7 +56,7 @@ impl Input {
         let new_touch = !menu && raw.events.iter().any(|e|
             matches!(e, Event::Touch{phase:TouchPhase::Start,pos,..} if hit(ctx,*pos)));
         if self.fingers.is_empty() && !new_touch {
-            if !menu && wheel && pointer.is_some_and(|p|hit(ctx,p)) && !ctx.input(|i|i.pointer.primary_down()) {
+            if !menu && wheel && pointer.is_some_and(|p|scroll_hit(ctx,p)) && !ctx.input(|i|i.pointer.primary_down()) {
                 // Some trackpads emulate a press in the wheel packet.
                 raw.events.retain(|e| !matches!(e,Event::PointerButton{button:PointerButton::Primary,..}));
             }
@@ -138,9 +148,11 @@ pub fn isolate(ctx: &egui::Context, raw: &mut RawInput) {
         Event::PointerMoved(p) => Some(*p), _ => None,
     });
     let Some(at) = current.or_else(||ctx.pointer_hover_pos()).filter(|p|scroll_hit(ctx,*p)) else { return };
+    if raw.events.iter().any(|e|matches!(e,Event::MouseWheel{modifiers,..} if modifiers.any())) {return;}
+    let Some((name,panel))=target(ctx,at) else {return};
     let mut y = 0.0_f32;
     let mut consumed = false;
-    let page = ctx.content_rect().height();
+    let page = panel.height();
     raw.events.retain(|e| match e {
         Event::MouseWheel {delta, unit, modifiers, ..} if !modifiers.any() => {
             let scale = match unit {
@@ -155,7 +167,7 @@ pub fn isolate(ctx: &egui::Context, raw: &mut RawInput) {
         Event::Zoom(_) => false,
         _ => true,
     });
-    if !hit(ctx,at) {
+    if name=="pc-android-properties" {
         // Apply short, bounded smoothing only inside the Properties inspector.
         let frame = ctx.cumulative_frame_nr();
         let key = egui::Id::new("pc-properties-remainder");
@@ -164,16 +176,16 @@ pub fn isolate(ctx: &egui::Context, raw: &mut RawInput) {
             && p.distance(at) < 12.0).map_or(0.0,|v|v.2);
         let carry = if y * tail < 0.0 {0.0} else {tail};
         if y.is_finite() && (consumed || carry.abs() > 0.01) {
-            let pending = (y * 0.82 + carry).clamp(-110.0,110.0);
-            y = if pending.abs()<1.0 { pending } else {(pending*0.56).clamp(-32.0,32.0)};
-            ctx.data_mut(|d| d.insert_temp(key,(frame,at,pending-y)));
+            let (step,left)=policy::smooth(y,carry);
+            y=step;
+            ctx.data_mut(|d| d.insert_temp(key,(frame,at,left)));
             consumed = true;
         }
     }
     if consumed {
         let frame = ctx.cumulative_frame_nr();
         let key = egui::Id::new("pc-exclusive-layer-wheel");
-        ctx.data_mut(|d| d.insert_temp(key,(frame,at,y)));
+        ctx.data_mut(|d| d.insert_temp(key,(frame,at,y,panel,egui::Id::new(name))));
         ctx.request_repaint();
     }
 }
@@ -184,7 +196,7 @@ pub fn isolate(ctx: &egui::Context, raw: &mut RawInput) {
 #[derive(Default)]
 struct Inspector {
     cursor: Option<Pos2>,
-    burst: Option<(std::time::Instant,Pos2)>,
+    burst: Option<(std::time::Instant,Pos2,egui::Id)>,
 }
 thread_local! { static PANEL: std::cell::RefCell<Inspector> = Default::default(); }
 
@@ -200,15 +212,14 @@ pub fn inspector(ctx:&egui::Context, raw:&RawInput, blocked:bool, packet:bool) -
         });
         let touch = raw.events.iter().any(|e|matches!(e,Event::Touch{..}));
         let press = raw.events.iter().any(|e|matches!(e,Event::PointerButton{pressed:true,..}));
-        let over = |p: &Pos2| panel_hit(ctx,*p,"pc-android-properties") && !hit(ctx,*p);
+        let over = |p: &Pos2| scroll_hit(ctx,*p);
         if press && !packet {
             state.burst = None;
             state.cursor = moved;
             return None;
         }
-        if let Some((when,p)) = state.burst {
-            if when.elapsed().as_millis() < 180 && (packet || moved.is_none() || touch)
-                && over(&p) {
+        if let Some((when,p,key)) = state.burst {
+            if policy::keep_burst(when.elapsed().as_millis(),packet,moved.is_some(),touch,target(ctx,p).is_some_and(|(n,_)|egui::Id::new(n)==key)) {
                 return Some(p);
             }
             state.burst = None;
@@ -221,8 +232,9 @@ pub fn inspector(ctx:&egui::Context, raw:&RawInput, blocked:bool, packet:bool) -
     })
 }
 
-pub fn capture(at:Pos2, raw:&mut RawInput, fallback:f32) {
-    PANEL.with(|cell| cell.borrow_mut().burst = Some((std::time::Instant::now(),at)));
+pub fn capture(ctx:&egui::Context,at:Pos2, raw:&mut RawInput, fallback:f32) {
+    let Some((name,_))=target(ctx,at) else {return};
+    PANEL.with(|cell| cell.borrow_mut().burst = Some((std::time::Instant::now(),at,egui::Id::new(name))));
     // Multiple Android paths may deliver the same motion. Keep winit first.
     raw.events.retain(|e| !matches!(e,Event::Zoom(_) | Event::PointerGone));
     raw.events.push(Event::PointerMoved(at));
@@ -237,6 +249,6 @@ pub fn capture(at:Pos2, raw:&mut RawInput, fallback:f32) {
 
 pub fn owns_frame(ctx:&egui::Context) -> bool {
     let frame = ctx.cumulative_frame_nr();
-    ctx.data(|d|d.get_temp::<(u64,Pos2,f32)>(egui::Id::new("pc-exclusive-layer-wheel")))
-        .is_some_and(|(f,at,_)| f==frame && !hit(ctx,at))
+    ctx.data(|d|d.get_temp::<(u64,Pos2,f32,egui::Rect,egui::Id)>(egui::Id::new("pc-exclusive-layer-wheel")))
+        .is_some_and(|(f,_,_,_,_)| f==frame)
 }

@@ -33,7 +33,13 @@ report = json.loads((evidence / "audit.json").read_text())
 findings = report["vulnerabilities"]["list"]
 if report["vulnerabilities"]["count"] != len(findings) or int(sys.argv[2]) != int(bool(findings)):
     raise SystemExit("Cargo audit did not complete with the expected status")
+tree = (evidence / "android-tree.txt").read_text()
+if "zbus v" in tree:
+    raise SystemExit("Unexpected desktop D-Bus dependency in Android build")
 for finding in findings:
+    if finding["advisory"]["id"]=="RUSTSEC-2026-0724" and finding["package"]["name"]=="zbus":
+        print("Desktop-only zbus present in cross-platform lock, verified absent from Android dependency tree")
+        continue
     if (finding["advisory"]["id"] != "RUSTSEC-2026-0620"
         or finding["package"]["name"] != "curve25519-dalek"
         or finding["package"]["version"] != "4.1.3"

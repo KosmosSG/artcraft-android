@@ -1,4 +1,4 @@
-name: wordcraft v0.22.0 ARM64 test - Directional Save As glass R2
+name: wordcraft v0.22.0 ARM64 test - Save As R2 without desktop D-Bus portals
 
 on:
   workflow_dispatch:

@@ -139,6 +139,19 @@ android-activity = {version="0.6.1",features=["game-activity"]}""",file=out)
     home=Path(os.environ.get("CARGO_HOME",Path.home()/".cargo"))
     [shared]=(home/"git/checkouts").glob("craft-libs-*/"+pin[:7]+"*")
     assert subprocess.check_output(["git","-C",str(shared),"rev-parse","HEAD"],text=True).strip()==pin
+    # Android uses the native host, never the freedesktop settings or capture portals.
+    platform=shared/'crates/platform'
+    cfg=platform/'Cargo.toml'
+    zbus='zbus = { version = "5", default-features = false, features = ["async-io"], optional = true }'
+    cfg.write_text(once(cfg.read_text(), zbus, '') + """
+[target.'cfg(all(unix, not(target_os = "macos"), not(target_os = "android"), not(target_arch = "wasm32")))'.dependencies]
+""" + zbus + "\n")
+    for mod in ('appearance.rs','screen.rs'):
+        src=platform/'src'/mod
+        before=src.read_text()
+        after=before.replace('all(unix, not(target_os = "macos")','all(unix, not(target_os = "android"), not(target_os = "macos")')
+        assert before!=after
+        src.write_text(after)
     p=shared/'crates/ui-contract/src/primitives/surface.rs'
     hook='        let mut shapes = Surface::shapes(&surface_style(tokens, kind), None, rect, Corners::All, direction, self.painter.pixels_per_point());'
     p.write_text(once(p.read_text(),hook,'''        if matches!(kind,SurfaceKind::Popup | SurfaceKind::Dialog)

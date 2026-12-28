@@ -1,4 +1,4 @@
-name: deckcraft v0.21.0 ARM64 test - Pen actions, glass, keys and startup R3
+name: deckcraft v0.21.0 ARM64 test - Native pen actions, glass, keys and startup R3
 on:
   push:
     branches: ['integration/deckcraft-v0210-glass-r3-20261228']

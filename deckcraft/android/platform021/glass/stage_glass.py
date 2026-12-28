@@ -53,7 +53,7 @@ def stage(root,app):
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.22.4"
 ndk-context = "0.1.1"
-android-activity = {version="0.6.1",features=["game-activity"]}""",file=out)
+""",file=out)
         tomllib.loads(cfg.read_text())
         s=s.replace('path = "vendor/egui-winit"','path = "../artcraft-glass-egui/crates/egui-winit"')
     renderer.stage(egui)

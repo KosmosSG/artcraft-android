@@ -82,7 +82,7 @@ replace_once(body,anchor,'''    let area = (ctx.cumulative_frame_nr(), out.respo
 ''' + anchor)
 shutil.copyfile(here/'panel_policy.rs',adapter/'src/panel_policy.rs')
 anchor="    fn body(&mut self, panel: &String, ui: &mut egui::Ui, _: &mut BodyCx<'_>) {"
-patch('src/panel_docking.rs',anchor,anchor+'''
+patch('src/panels/panel_docking.rs',anchor,anchor+'''
         if matches!(panel.as_str(),"history"|"actions"|"channels"|"paths"|"layerComps"|"swatches"|
             "brushes"|"brushSettings"|"gradients"|"patterns"|"toolPresets"|"adjustments") {
             let key=egui::Id::new(format!("pc-r1-{panel}").as_str());

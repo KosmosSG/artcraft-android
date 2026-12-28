@@ -57,11 +57,10 @@ jobs:
           APK="verified-apk/$OUTPUT_NAME"
           test "$(gh api "repos/$PUBLIC_REPO/commits/$SOURCE_SHA" --jq .sha)" = "$SOURCE_SHA"
           (cd verified-apk && sha256sum -c SHA256SUMS.txt)
-          gh api "repos/$PUBLIC_REPO/compare/$SOURCE_SHA...$GITHUB_SHA" | jq -e '.status=="ahead" and .total_commits==2 and (.files|length==3) and all(.files[]; .filename==".github/workflows/photocraft-verified-ai9-release.yml" or .filename=="tools/pc_release_ai9/container.json" or .filename=="tools/pc_release_ai9/assemble.py")'
+          gh api "repos/$PUBLIC_REPO/compare/$SOURCE_SHA...$GITHUB_SHA" | jq -e '.status=="ahead" and .total_commits==3 and (.files|length==3) and all(.files[]; .filename==".github/workflows/photocraft-verified-ai9-release.yml" or .filename=="tools/pc_release_ai9/container.json" or .filename=="tools/pc_release_ai9/assemble.py")'
           gh api "repos/$PUBLIC_REPO/releases?per_page=100" --jq '.[]|select(.tag_name=="photocraft-v0.24.6-android.3")|{id,draft,target_commitish,assets:[.assets[].name]}' > matching.json
           cat matching.json
           test ! -s matching.json
-          if gh api "repos/$PUBLIC_REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then echo "STOP: Tag exists"; exit 1; fi
           cat > verified-apk/RELEASE-NOTES.md <<'NOTES'
           # PhotoCraft v0.24.6-android.3 — Stable ARM64
           - Create a poster in a new document with editable type, a colour fill and an optional embedded image. Find AI Assistant in the Pc or Window menu.
@@ -73,13 +72,15 @@ jobs:
           NOTES
           branch=release/photocraft-v0246-android3-ai9-20261228
           test "$(gh api "repos/$PUBLIC_REPO/git/ref/heads/$branch" --jq .object.sha)" = "$SOURCE_SHA"
-          echo "Creating draft at verified release commit"
-          gh release create "$TAG" -R "$PUBLIC_REPO" --draft --target "$GITHUB_SHA" --title "PhotoCraft v0.24.6-android.3 — Stable ARM64" --notes-file verified-apk/RELEASE-NOTES.md --latest=false
-          echo "Uploading verified files"
-          gh release upload "$TAG" "$APK" verified-apk/SHA256SUMS.txt -R "$PUBLIC_REPO"
-          echo "Publishing draft"
-          gh release edit "$TAG" -R "$PUBLIC_REPO" --draft=false --latest=false --prerelease=false
-          test "$(gh api "repos/$PUBLIC_REPO/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
+          if ! gh api "repos/$PUBLIC_REPO/git/ref/tags/$TAG" > tag.json 2>/dev/null; then
+            gh api --method POST "repos/$PUBLIC_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$SOURCE_SHA" > tag.json
+          fi
+          jq -e --arg sha "$SOURCE_SHA" '.object.sha==$sha' tag.json
+          gh release create "$TAG" "$APK" verified-apk/SHA256SUMS.txt -R "$PUBLIC_REPO" --verify-tag --draft --title "PhotoCraft v0.24.6-android.3 — Stable ARM64" --notes-file verified-apk/RELEASE-NOTES.md --latest=false
+          id=$(gh release view "$TAG" -R "$PUBLIC_REPO" --json databaseId --jq .databaseId)
+          gh api "repos/$PUBLIC_REPO/releases/$id" | jq -e --arg f "$OUTPUT_NAME" --arg d "sha256:549242ec0d919cc24d0f16f99262f18b4a7f3f272c4bd7496f74d497f5e457a3" '.draft and any(.assets[];.name==$f and .digest==$d) and any(.assets[];.name=="SHA256SUMS.txt")'
+          test "$(gh api "repos/$PUBLIC_REPO/commits/$TAG" --jq .sha)" = "$SOURCE_SHA"
+          gh api -X PATCH "repos/$PUBLIC_REPO/releases/$id" -F draft=false -F prerelease=false -f make_latest=false --jq .html_url
           gh release view "$TAG" -R "$PUBLIC_REPO" --json tagName,isPrerelease,isDraft,url,assets
           mkdir -p "$RUNNER_TEMP/public-download-check"
           gh release download "$TAG" -R "$PUBLIC_REPO" --pattern "$OUTPUT_NAME" --pattern SHA256SUMS.txt --dir "$RUNNER_TEMP/public-download-check"

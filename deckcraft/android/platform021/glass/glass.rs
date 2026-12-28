@@ -92,7 +92,7 @@ mod tests {
 }
 
 pub fn wheel_layer(id: Id)->bool {
-    ["effectcraft-stylus-customize","filmcraft.stylus.settings","wc_stylus_wheel_settings","lightcraft.android.wheel.settings.window","dc-wheel-customize-dialog","cadcraft_android_wheel_customize"].iter().any(|s|Id::new(*s)==id)
+    ["deckcraft-wheel-settings","effectcraft-stylus-customize","filmcraft.stylus.settings","wc_stylus_wheel_settings","lightcraft.android.wheel.settings.window","dc-wheel-customize-dialog","cadcraft_android_wheel_customize"].iter().any(|s|Id::new(*s)==id)
 }
 fn wheel_choice(ctx:&Context)->u8 {
     ensure(ctx);
@@ -144,7 +144,7 @@ pub fn settings(ui:&mut egui::Ui) {
         }
         ui.ctx().request_repaint();
     }
-    ui.collapsing("Panel appearance",panel_menu);
+    let _=wheel(ui.ctx());
 }
 pub fn lens(p:&egui::Painter,c:egui::Pos2,r:f32)->bool {
     if !wheel(p.ctx()){return false;}
@@ -183,4 +183,11 @@ pub fn wc_theme(ui:&mut egui::Ui){
     if ui.visuals().dark_mode!=dark {
         *ui.visuals_mut()=if dark {egui::Visuals::dark()}else{egui::Visuals::light()};
     }
+}
+
+pub fn reset_wheel(ctx:&Context) {
+    ctx.data_mut(|d|d.insert_temp(Id::new("artcraft.wheel.choice"),0u8));
+    if let Some(p)=path(){let _=std::fs::remove_file(p.with_extension("wheel.v1"));}
+    let _=wheel(ctx);
+    ctx.request_repaint();
 }

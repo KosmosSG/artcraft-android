@@ -233,7 +233,7 @@ impl GlassState {
         let t=((now-a.since)/if down{0.18}else{0.32}).clamp(0.,1.) as f32;
         a.press=a.from+((if down{1.0}else{0.0})-a.from)*(1.-(1.-t)*(1.-t));
         // Idle frames must retain full optical coverage, including the first pen hover.
-        let reveal=1.0;
+        let reveal=if m.0=="dk.wheel.glass" && m.3 {ctx.data(|d|d.get_temp::<f32>(egui::Id::new("dk.wheel.opacity")).unwrap_or(1.0))}else{1.0};
         if t<1. && (down || a.from>0.) {ctx.request_repaint();}
         let (light,clear)=ctx.data(|d|(
             d.get_temp::<[f32;2]>(egui::Id::new("dk.glass.light")).unwrap_or([0.866,0.5]),

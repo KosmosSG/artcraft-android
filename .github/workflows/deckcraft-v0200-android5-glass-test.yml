@@ -1,7 +1,7 @@
-name: deckcraft v0.21.0 ARM64 test - Native pen actions, glass, keys and startup R4
+name: deckcraft v0.21.0 ARM64 test - Custom stylus wheel and Save As R5
 on:
   push:
-    branches: ['integration/deckcraft-v0210-glass-r3-20261228']
+    branches: ['integration/deckcraft-v0210-wheel-r5-20261229']
     paths:
       - '.github/workflows/deckcraft-v0200-android5-glass-test.yml'
       - 'deckcraft/android/**'
@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   candidate:
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/deckcraft-v0210-glass-r3-20261228'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/deckcraft-v0210-wheel-r5-20261229'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
@@ -86,23 +86,26 @@ jobs:
           python3 suite/deckcraft/android/platform021/stage.py
           cd builder/source/deckcraft/crates/ui-egui/src
           rustfmt --edition 2024 --emit stdout android_save_as.rs >/dev/null
+          rustfmt --edition 2024 --emit stdout android_wheel.rs >/dev/null
           grep -Fq 'android_menu(app,ui)' ribbon/title_bar.rs
           grep -Fq 'app.saveAsDialog" => self.open_backstage' app/commands.rs
       - name: Compile DeckCraft for ARM64
         working-directory: builder
         run: |
-          bash build.sh -deckcraft -tag=v0.21.0 --noupdate -packagename=com.artcraft.deckcraft.candidate_v0210a4 "-appname=DeckCraft Test" "-appicon=$GITHUB_WORKSPACE/baseline/tools/approved-branding/assets/DeckCraft.png"
+          bash build.sh -deckcraft -tag=v0.21.0 --noupdate -packagename=com.artcraft.deckcraft.candidate_v0210a5 "-appname=DeckCraft Test" "-appicon=$GITHUB_WORKSPACE/baseline/tools/approved-branding/assets/DeckCraft.png"
           test "$(git -C source/deckcraft rev-parse HEAD)" = fc21937dcc043c6bff4f3e393521539db1ef3edc
           mkdir ../test-apk
-          cp output/deckcraft-*-arm64-v8a.apk ../test-apk/DeckCraft-v0.21.0-R4-ARM64-TEST.apk
+          cp output/deckcraft-*-arm64-v8a.apk ../test-apk/DeckCraft-v0.21.0-R5-ARM64-TEST.apk
           cd ../test-apk
           export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
           aapt dump badging *.apk > badging.txt
-          grep "^package: name='com.artcraft.deckcraft.candidate_v0210a4'" badging.txt
+          grep "^package: name='com.artcraft.deckcraft.candidate_v0210a5'" badging.txt
           unzip -p *.apk lib/arm64-v8a/libdeckcraft_android.so > /tmp/dk.so
           unzip -p *.apk classes.dex > /tmp/dk.dex
           grep -aq 'dkWheel' /tmp/dk.dex
           grep -aq 'Wheel bridge unavailable' /tmp/dk.dex
+          grep -aq 'Wheel slots' /tmp/dk.so
+          grep -aq 'Customize Wheel' /tmp/dk.so
           grep -aq 'DeckAssets' /tmp/dk.dex
           readelf -Ws /tmp/dk.so | grep 'DeckCraftActivity_dkWheel'
           grep "^native-code: 'arm64-v8a'" badging.txt
@@ -110,6 +113,6 @@ jobs:
           sha256sum *.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: DeckCraft-v0210-Platform-ARM64-test
+          name: DeckCraft-v0.21.0-R5-ARM64-TEST
           path: test-apk
           if-no-files-found: error

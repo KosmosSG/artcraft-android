@@ -98,7 +98,7 @@ patch("lib/build-common.sh","\nbuild_native_library\n",'''
 cat >> src/lib.rs <<'RUST'
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_artcraft_deckcraft_candidate_1v0210a4_DeckCraftActivity_dkWheel(
+pub extern "system" fn Java_com_artcraft_deckcraft_candidate_1v0210a5_DeckCraftActivity_dkWheel(
     _: *mut std::ffi::c_void, _: *mut std::ffi::c_void, x:f32, y:f32
 ) {
     deckcraft_ui_egui::android_wheel::request(x,y);
@@ -120,3 +120,14 @@ append("app/commands",'''impl crate::SlideApp {
         }
     }
 }''')
+
+edit("lib","pub(crate) dialogs: dialogs::DialogState,","pub(crate) android_hand: Option<craft::ui::canvas::HandTool>, pub(crate) dialogs: dialogs::DialogState,")
+edit("app","dialogs: Default::default(),","android_hand: None, dialogs: Default::default(),")
+edit("app/commands","self.session.set_tool(kind);","self.android_hand=None; self.session.set_tool(kind);")
+edit("canvas","fn navigation() -> NavigationOptions {","pub(crate) fn navigation() -> NavigationOptions {")
+edit("canvas","let result = if !app.anim_preview_active()",'''if app.android_hand.is_some() && (ui.input(|i|i.key_pressed(egui::Key::Escape)) || app.session.tool.kind!=deckcraft_engine::ToolKind::Select) {
+                    app.android_hand=None;
+                }
+                let result = if let Some(hand)=app.android_hand.as_mut(){
+                    ToolHost::new().run(ui,&pass,hand)
+                }else if !app.anim_preview_active()''')

@@ -45,7 +45,10 @@ fn android_menu(app: &mut SlideApp, ui: &mut egui::Ui) {
                         crate::android_wheel::request(0.5,0.5);
                         ui.close();
                     }
-                    egui::glass::settings(ui);
+                    if ui.button("Customize Wheel…").clicked(){
+                        crate::android_wheel::customize(ui.ctx());
+                        ui.close();
+                    }
                 });
             } else if ui.add_enabled(ready || cmd!="app.saveAsDialog",egui::Button::new(label).frame(false)).clicked(){
                 command=Some(cmd);

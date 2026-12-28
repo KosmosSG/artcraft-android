@@ -1,0 +1,51 @@
+name: Read-only VectorCraft public download verification
+on:
+  push:
+    branches: [audit/android-panel-input-20261228]
+    paths: [.github/workflows/vectorcraft-public-check.yml]
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check signatures, versions, DEX input routes and native panel markers
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          python3 - <<'PY'
+          import subprocess as sp, pathlib, hashlib, re, zipfile
+          def cmd(*args):
+              return sp.check_output(args,text=True,errors='replace')
+          for tag,name,sha in [["vectorcraft-v0.27.0-android.1","VectorCraft-v0.27.0-android.1-arm64-v8a.apk","ddcce74915c427d74307f96f6686dc769f46639985d14311572c78b14b25883a"]]:
+              print('BEGIN',tag,flush=True)
+              sp.check_call(['curl','-fsSL','--retry','3',f'https://github.com/KosmosSG/artcraft-android/releases/download/{tag}/{name}','-o','release.apk'])
+              assert hashlib.sha256(pathlib.Path('release.apk').read_bytes()).hexdigest()==sha
+              print(cmd('apksigner','verify','--print-certs','release.apk').splitlines()[1])
+              print(cmd('aapt','dump','badging','release.apk').splitlines()[0])
+              sums=cmd('curl','-fsSL','--retry','3',f'https://github.com/KosmosSG/artcraft-android/releases/download/{tag}/SHA256SUMS.txt')
+              assert any(l.split() and l.split()[0]==sha and l.split()[-1].lstrip('*')==name for l in sums.splitlines())
+              assert '7fc384231187a50f7ac3d6fe45e1f0c5b728e195ef24e783b087dce0d3af93f5' in cmd('apksigner','verify','--print-certs','release.apk')
+              z=zipfile.ZipFile('release.apk')
+              assert z.testzip() is None
+              for item in z.namelist():
+                  if item.endswith('.so') and item.startswith('lib/'):
+                      lib=z.read(item)
+                      print(item,len(lib),[i for i in ['ScrollArea','scroll_area','trackpad','panel_scroll','wheel_scroll','touch_scroll','scroll_delta','smooth_scroll','scroll_to_cursor','overscroll','scrollbar'] if i.encode() in lib])
+                  if not re.fullmatch(r'classes\d*\.dex',item):continue
+                  pathlib.Path('in.dex').write_bytes(z.read(item))
+                  dex=cmd('dexdump','-d','in.dex')
+                  for cls in dex.split('Class descriptor  : ')[1:]:
+                      title=cls.splitlines()[0]
+                      if not re.search('craft|winit|NativeActivity|GameActivity',title,re.I):continue
+                      for block in re.split(r'\n    #\d+\s+: ',cls):
+                          m=re.search(r"name\s+: '([^']+)'",block)
+                          if not m:continue
+                          method=m[1]
+                          if not re.search(r'getAxisValue|setOverScrollMode|canScrollVertically|requestDisallowInterceptTouchEvent',block) and not re.search('dispatchGenericMotionEvent|dispatchTouchEvent|onGenericMotionEvent|onInterceptTouchEvent|onTouchEvent',method):continue
+                          calls=re.findall(r';\.([\w$]+):\(',block)
+                          print('ROUTE',title,method,','.join(dict.fromkeys(calls))[:950])
+              print('END',tag,flush=True)
+          PY

@@ -34,9 +34,9 @@ pub fn show(app:&mut SlideApp,ctx:&Context) {
     let mut submit=false;
     let width=(ctx.content_rect().width()-76.0).clamp(220.0,440.0);
     egui::Modal::new(Id::new("deckcraft.android.saveas"))
-        .frame(egui::Frame::popup(&ctx.global_style())
+        .frame(egui::glass::frame(ctx,egui::Frame::popup(&ctx.global_style())
             .stroke(egui::Stroke::new(1.0,ctx.global_style().visuals.widgets.noninteractive.bg_stroke.color))
-            .fill(visuals.window_fill).corner_radius(12).inner_margin(egui::Margin::same(24)))
+            .fill(visuals.window_fill).corner_radius(12).inner_margin(egui::Margin::same(24)),false,12))
         .show(ctx,|ui|{
             ui.set_width(width);
             ui.style_mut().spacing.interact_size.y=44.0;

@@ -34,3 +34,78 @@ edit("app/files","let suggested = self.suggested_name(ext);\n        let files =
         let files = match format {''')
 append("lib","mod android_save_as;")
 shutil.copyfile(here/"android_save_as.rs",src/"android_save_as.rs")
+
+append("lib","pub mod android_wheel;")
+shutil.copyfile(here/"android_wheel.rs",src/"android_wheel.rs")
+edit("app","self.sync_backstage();\n        if !self.backstage",'''egui::glass::ensure(&ctx);
+        let theme=if self.ui.brightness==crate::state::Brightness::Dark {"dark"}else{"light"};
+        ctx.data_mut(|d|d.insert_temp(egui::Id::new("wc_menu_interface_theme"),theme.to_owned()));
+        self.sync_backstage();
+        if !crate::android_wheel::open(&ctx) && !self.backstage''')
+edit("app","self.issue_captures(ui);","crate::android_wheel::show(self,&ctx); self.issue_captures(ui);")
+
+def patch(path,a,b):
+    p=Path("builder")/path
+    data=p.read_text()
+    assert data.count(a)==1,(path,a)
+    p.write_text(data.replace(a,b))
+java='templates/android/__CLASS__.java'
+patch(java,'public final class __CLASS__ extends NativeActivity {','''public final class __CLASS__ extends NativeActivity {
+    private static native void dkWheel(float x,float y);
+    private float dkX=.5f,dkY=.5f;
+    private boolean dkHeld;
+    private long dkLast=-1000;
+    private void dkOpen() {
+        long now=android.os.SystemClock.uptimeMillis();
+        if(now-dkLast<230) return;
+        dkLast=now;
+        try {
+            System.loadLibrary("deckcraft_android");
+            dkWheel(dkX,dkY);
+        } catch(UnsatisfiedLinkError e) {android.util.Log.e("DeckCraft","Wheel bridge unavailable",e);}
+    }
+    private boolean dkPen(MotionEvent m) {
+        if(m==null || m.getPointerCount()==0)return false;
+        int tool=m.getToolType(0);
+        if(tool!=MotionEvent.TOOL_TYPE_STYLUS && tool!=MotionEvent.TOOL_TYPE_ERASER)return false;
+        android.view.View root=getWindow().getDecorView();
+        dkX=m.getX()/Math.max(1,root.getWidth());
+        dkY=m.getY()/Math.max(1,root.getHeight());
+        int mask=MotionEvent.BUTTON_STYLUS_PRIMARY|MotionEvent.BUTTON_STYLUS_SECONDARY|MotionEvent.BUTTON_SECONDARY;
+        int action=m.getActionMasked();
+        boolean down=(m.getButtonState()&mask)!=0 || (action==MotionEvent.ACTION_BUTTON_PRESS && (m.getActionButton()&mask)!=0);
+        boolean was=dkHeld;
+        if(action==MotionEvent.ACTION_BUTTON_RELEASE || action==MotionEvent.ACTION_CANCEL)down=false;
+        dkHeld=down;
+        if(down && !was)dkOpen();
+        return down || (was && action==MotionEvent.ACTION_BUTTON_RELEASE);
+    }''')
+for sig,arg in [('dispatchTouchEvent(MotionEvent e)','e'),('dispatchGenericMotionEvent(MotionEvent event)','event')]:
+    patch(java,sig+' {',sig+' {\n        if(dkPen('+arg+'))return true;')
+key='public boolean dispatchKeyEvent(KeyEvent event) {'
+patch(java,key,key+'''
+        if(event.getKeyCode()==308 || event.getKeyCode()==309) {
+            if(event.getAction()==KeyEvent.ACTION_DOWN && event.getRepeatCount()==0)dkOpen();
+            return true;
+        }''')
+patch(java,'        extractAssetsIfNeeded();','        new Thread(this::extractAssetsIfNeeded,"DeckAssets").start();')
+fonts="templates/android/system_fonts.rs"
+patch(fonts,"        let state = user_font_state();\n        let linked = link_fonts(&root);","        ensure_real_dir(&root);")
+patch(fonts,"        report_user_fonts(linked, &state);\n        remember_font_state(state);","        // install_system_fonts schedules refresh_font_links_async on first UI pass.")
+patch(fonts,"            let link = dir.join(name);","            let link = dir.join(name);\n            if std::fs::read_link(&link).ok().as_ref()==Some(&path){if from_user {user_files+=1;}continue;}")
+patch("lib/build-common.sh","\nbuild_native_library\n",'''
+(cd "$GITHUB_WORKSPACE" && python3 suite/deckcraft/android/platform021/glass/stage_glass.py)
+cat >> src/lib.rs <<'RUST'
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_artcraft_deckcraft_candidate_1v0210a3_DeckCraftActivity_dkWheel(
+    _: *mut std::ffi::c_void, _: *mut std::ffi::c_void, x:f32, y:f32
+) {
+    deckcraft_ui_egui::android_wheel::request(x,y);
+    if let Ok(g)=EGUI_CTX.lock() {
+        if let Some(ctx)=g.as_ref(){ctx.request_repaint();}
+    }
+}
+RUST
+build_native_library
+''')

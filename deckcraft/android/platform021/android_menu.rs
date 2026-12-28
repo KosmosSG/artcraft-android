@@ -10,7 +10,10 @@ fn android_menu(app: &mut SlideApp, ui: &mut egui::Ui) {
     });
     let mut command=None;
     let ready=app.session.active().is_some();
-    ui.menu_button(egui::Image::new((tex.id(),egui::vec2(22.,22.))),|ui|{
+    let pad=ui.spacing().button_padding;
+    ui.spacing_mut().button_padding=egui::vec2(5.,8.);
+    ui.menu_button(egui::Image::new((tex.id(),egui::vec2(20.,20.))),|ui|{
+        ui.spacing_mut().button_padding=pad;
         ui.set_min_width(224.);
         ui.style_mut().spacing.interact_size.y=32.;
         for (label,cmd) in [
@@ -18,6 +21,7 @@ fn android_menu(app: &mut SlideApp, ui: &mut egui::Ui) {
             ("Save As…     Ctrl+Shift+S","app.saveAsDialog"),
             ("App Updates","app.checkUpdates"),
             ("Appearance","view.dark"),
+            ("Stylus Wheel","android.wheel"),
             ("Preferences…","app.preferences"),
             ("Presentation commands and shortcuts","app.palette"),
             ("About DeckCraft","app.about")
@@ -32,6 +36,16 @@ fn android_menu(app: &mut SlideApp, ui: &mut egui::Ui) {
                             ui.close();
                         }
                     }
+                    ui.separator();
+                    egui::glass::panel_menu(ui);
+                });
+            } else if cmd=="android.wheel" {
+                ui.menu_button(label,|ui|{
+                    if ui.add_enabled(ready,egui::Button::new("Show Wheel")).clicked(){
+                        crate::android_wheel::request(0.5,0.5);
+                        ui.close();
+                    }
+                    egui::glass::settings(ui);
                 });
             } else if ui.add_enabled(ready || cmd!="app.saveAsDialog",egui::Button::new(label).frame(false)).clicked(){
                 command=Some(cmd);
@@ -39,6 +53,7 @@ fn android_menu(app: &mut SlideApp, ui: &mut egui::Ui) {
             }
         }
     }).response.on_hover_text("DeckCraft");
+    ui.spacing_mut().button_padding=pad;
     if let Some(id)=command {
         if id=="app.saveAsDialog" {app.open_backstage(crate::backstage::Page::SaveAs);}
         else if id=="app.about" {app.open_backstage(crate::backstage::Page::About);}

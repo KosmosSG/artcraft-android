@@ -106,11 +106,14 @@ jobs:
           printf '%s' "$KEY_B64" | base64 --decode > "$key"
           keytool -exportcert -keystore "$key" -storepass:env STORE_PASS -alias "$KEY_ALIAS" > "$RUNNER_TEMP/wordcraft-public-cert.der"
           actual="$(sha256sum "$RUNNER_TEMP/wordcraft-public-cert.der" | awk '{print toupper($1)}')"
-          test "$actual" = "$EXPECTED_CERT"
+          test "$actual" = "$EXPECTED_CERT" || { echo "Configured signer does not match published WordCraft"; exit 1; }
+          echo "Verified original certificate before signing"
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/zipalign" -P 16 -f 4 inputs/production.apk "$RUNNER_TEMP/wordcraft-aligned.apk"
-          "$tools/apksigner" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASS --key-pass env:KEY_PASS --v2-signing-enabled true --v4-signing-enabled false --out signed/wordcraft-0.22.0-android.1-arm64-v8a.apk "$RUNNER_TEMP/wordcraft-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs signed/*.apk > signed/final-certificate.txt
+          "$tools/apksigner" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASS --key-pass env:KEY_PASS --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false --min-sdk-version 24 --out signed/wordcraft-0.22.0-android.1-arm64-v8a.apk "$RUNNER_TEMP/wordcraft-aligned.apk"
+          "$tools/apksigner" verify --verbose --min-sdk-version 24 --print-certs signed/*.apk > signed/final-certificate.txt
+          "$tools/apksigner" verify --verbose --print-certs signed/*.apk | grep -E '^Verified using|^Signer #1 certificate SHA-256 digest'
+          grep -F 'Verified using' signed/final-certificate.txt
           grep -F "Verified using v2 scheme (APK Signature Scheme v2): true" signed/final-certificate.txt
           actual="$(awk -F': ' '/certificate SHA-256 digest:/{print toupper($2); exit}' signed/final-certificate.txt | tr -d ':')"
           test "$actual" = "$EXPECTED_CERT"
@@ -167,7 +170,7 @@ jobs:
           apk=wordcraft-0.22.0-android.1-arm64-v8a.apk
           tools="$ANDROID_HOME/build-tools/35.0.0"
           if [[ ! -x "$tools/apksigner" ]]; then "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"; fi
-          "$tools/apksigner" verify --verbose --print-certs "$apk" > final-verify.txt
+          "$tools/apksigner" verify --verbose --min-sdk-version 24 --print-certs "$apk" > final-verify.txt
           grep -F "Verified using v2 scheme (APK Signature Scheme v2): true" final-verify.txt
           test "$(awk -F': ' '/certificate SHA-256 digest:/{print toupper($2); exit}' final-verify.txt | tr -d ':')" = "$EXPECTED_CERT"
           "$tools/aapt2" dump badging "$apk" > final-badging.txt

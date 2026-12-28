@@ -1,0 +1,33 @@
+name: Read-only launcher compatibility check
+on:
+  push:
+    branches: [audit/android-panel-input-20261228]
+    paths: [.github/workflows/launcher-input-check.yml]
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Verify pinned signatures and checksum metadata against published APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          python3 - <<'PY'
+          import subprocess as sp, pathlib, hashlib, re, zipfile
+          def cmd(*args):
+              return sp.check_output(args,text=True,errors='replace')
+          tag,name,sha=["artcraft-launcher-v0.1.0-android.15","ArtCraft-Launcher-v0.1.0-android.15-arm64-v8a.apk","c02ea803ebaaa27435df4b6a651887815b90241e8ee171b841e393a4bda41f8f"]
+          base='https://github.com/KosmosSG/artcraft-android/releases/download/'
+          sp.check_call(['curl','-fsSL','--retry','3',base+tag+'/'+name,'-o','launcher.apk'])
+          assert hashlib.sha256(pathlib.Path('launcher.apk').read_bytes()).hexdigest()==sha
+          z=zipfile.ZipFile('launcher.apk')
+          pins=z.read('assets/verified-signers.properties').decode()
+          for package,cert in {"com.artcraft.gridcraft":"09d292709d4dcce84a65e828bdd8a2ce93de62fa4dc6c584bd6269839da8090d","com.artcraft.designcraft":"c45236b436cbfbfbeade716b11cb24a50a795a6af3f147132ce6f19753fea394","com.artcraft.lightcraft":"b2c894be26afd541ed9915aa3861b82b040f938dfcd84d853feaed8ce29bf2f4","com.artcraft.filmcraft":"8e9e9d03ba4c2c6ebf6aac1d6dfceef7a4a7e3ec1929002337f1462855894042","com.artcraft.deckcraft":"7911c60bdcae5bea6a252e33164855cad150194b8ca567a4f752acd010c80dc9","com.artcraft.cadcraft":"ff3b9c1a3b5808056a190ccf4fd6ba0a2bdbba58a1b6f07e21ff73bb706b7eda","com.artcraft.vectorcraft":"7fc384231187a50f7ac3d6fe45e1f0c5b728e195ef24e783b087dce0d3af93f5","com.artcraft.effectcraft":"10c93a0a55b9d66b6c64ac87372d5f3118c74a11c99fecb6e9f3951d2cbe8577","com.artcraft.photocraft":"edda8ab30390e383e10450193b8ae5864312a6ff80e9d6c7f3437816524e6936","com.artcraft.wordcraft":"c05372ea57ecf5571a7ac27716179606a2a1a8e57f213d1e3e8beb41f4360b65","com.artcraft.pdfcraft":"be7254670cf0d451a17dd7ad8462ada3f806e50ab296d78a5db685e2a30a849f","com.artcraft.launcher":"4448e1999cb3a41c6ba3cae20bdaa09462a5d19dc8e43912d5081565329cbb0e"}.items():
+              print('PIN',package,'property' if package+'='+cert in pins else 'DEX' if cert.encode() in z.read('classes.dex') else 'not found')
+          for tag,name,sha in [["gridcraft-v0.20.0-android.12","GridCraft-v0.20.0-android.12-arm64-v8a.apk","ca624d60430bb8bba8a110097708b340d4c92123f30a1ffdaade9850b17a1b78"],["designcraft-v0.23.0-android.1","DesignCraft-v0.23.0-android.1-arm64-v8a.apk","635fdcdf1255bfd44de6e2e43719b50d37e17e5c3184782a6d95453f6df7293e"],["lightcraft-v0.23.0-android.2","LightCraft-v0.23.0-android.2-arm64-v8a.apk","d6a0a964f4f9abdf1faa30de11fef6fefba6732beb3b3dd00c822e3d757fec4d"],["filmcraft-v0.21.1-android.10","FilmCraft-v0.21.1-android.10-arm64-v8a.apk","294759d5ea82cb8d6a3cef83a6fd27dffda3370e175e6e1a0d806fb7e763b9af"],["deckcraft-v0.20.0-android.5","DeckCraft-v0.20.0-android.5-arm64-v8a.apk","0f210ace1f11976c754654cb68f8024e57fe0f32b82a3274392cd9c11de8e616"],["cadcraft-v0.22.1-android.2","CADCraft-v0.22.1-android.2-arm64-v8a.apk","55fe9d4835561c249c7e9666845ef22cb4f1fb483afca916341febff065f081b"],["vectorcraft-v0.26.0-android.2","VectorCraft-v0.26.0-android.2-arm64-v8a.apk","979d79a80f6a2a71ae3ecfbbe6aab4ff10c96c8d5eee5ab7dd4ce5bf88ce7e87"],["effectcraft-v0.27.0-android.1","EffectCraft-v0.27.0-android.1-arm64-v8a.apk","4dd9c286d3d4e6173e4897f1b833974ac35046c439971fb1e923d2d38a94ec3e"],["photocraft-v0.24.6-android.2","PhotoCraft-v0.24.6-android.2-arm64-v8a.apk","609cd6de637300f96e1732d353964e2857722fd439e6750e49296e0f4aa93cd0"],["wordcraft-v0.21.0-android.1","wordcraft-0.21.0-android.1-arm64-v8a.apk","8219d3818089ed0be30e29b156d82eb6424b5e166bfbf72f8d57fc5a7e7fa8ee"],["pdfcraft-v0.23.2-android.4","PDFCraft-v0.23.2-arm64-release.apk","e4df5430da8a3ef4c9d9c771d94f9dfb06dd2af3c09201b3560049343ac78d8c"],["artcraft-launcher-v0.1.0-android.15","ArtCraft-Launcher-v0.1.0-android.15-arm64-v8a.apk","c02ea803ebaaa27435df4b6a651887815b90241e8ee171b841e393a4bda41f8f"]]:
+              sums=cmd('curl','-fsSL','--retry','3',base+tag+'/SHA256SUMS.txt')
+              print('CHECKSUM',name,sum(1 for line in sums.splitlines() if line.split() and line.split()[0].lower()==sha and line.split()[-1].lstrip('*')==name))
+          PY

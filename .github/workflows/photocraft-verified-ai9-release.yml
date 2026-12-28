@@ -1,0 +1,84 @@
+name: Publish verified PhotoCraft Android.3 AI Build 9
+on:
+  push:
+    branches: [release/photocraft-verified-ai9-public-20261228]
+    paths: [.github/workflows/photocraft-verified-ai9-release.yml]
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: photocraft-ai9-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/release/photocraft-verified-ai9-public-20261228'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      PUBLIC_REPO: KosmosSG/artcraft-android
+      PUBLIC_RUN: '52257654201'
+      SOURCE_SHA: 852f9875ca6094727e0fef863dab881fda4bb100
+      CERT_SHA256: edda8ab30390e383e10450193b8ae5864312a6ff80e9d6c7f3437816524e6936
+      INPUT_NAME: PhotoCraft-v0.24.6-android.3-arm64-v8a-UNSIGNED.apk
+      OUTPUT_NAME: PhotoCraft-v0.24.6-android.3-arm64-v8a.apk
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/pc_release_ai9
+      - name: Restore byte-identical signed ZIP from pinned production input and public APK metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/$PUBLIC_REPO/actions/artifacts/18037177309 | jq -e --arg sha "$SOURCE_SHA" '.workflow_run.head_sha==$sha and .workflow_run.id==52257654201 and .digest=="sha256:8d54e03ad65f0df1a98fddda362a54cb378883f12b8eac1cfcd7fecc232bbee3"'
+          gh api repos/$PUBLIC_REPO/actions/artifacts/18037177309/zip > input.zip
+          echo '8d54e03ad65f0df1a98fddda362a54cb378883f12b8eac1cfcd7fecc232bbee3  input.zip' | sha256sum -c -
+          unzip -q input.zip "$INPUT_NAME"
+          echo "15f14edc89f7a3401216a466032da8bc89e5d23616cad50dfc1e2430528efa6a  $INPUT_NAME" | sha256sum -c -
+          mkdir verified-apk
+          python3 tools/pc_release_ai9/assemble.py "$INPUT_NAME" tools/pc_release_ai9/container.json "verified-apk/$OUTPUT_NAME"
+          cd verified-apk
+          echo "549242ec0d919cc24d0f16f99262f18b4a7f3f272c4bd7496f74d497f5e457a3  $OUTPUT_NAME" > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          bt=$ANDROID_HOME/build-tools/35.0.0
+          "$bt/apksigner" verify --verbose --print-certs "$OUTPUT_NAME" > cert.txt
+          grep -Fi "certificate SHA-256 digest: $CERT_SHA256" cert.txt
+          "$bt/aapt" dump badging "$OUTPUT_NAME" > identity.txt
+          grep -F "name='com.artcraft.photocraft' versionCode='16790024' versionName='0.24.6-android.3'" identity.txt
+      - name: Publish approved stable release without modifying earlier releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN"
+          TAG=photocraft-v0.24.6-android.3
+          APK="verified-apk/$OUTPUT_NAME"
+          test "$(gh api "repos/$PUBLIC_REPO/commits/$SOURCE_SHA" --jq .sha)" = "$SOURCE_SHA"
+          (cd verified-apk && sha256sum -c SHA256SUMS.txt)
+          if gh release view "$TAG" -R "$PUBLIC_REPO" >/dev/null 2>&1; then echo "STOP: Release exists"; exit 1; fi
+          if gh api "repos/$PUBLIC_REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then echo "STOP: Tag exists"; exit 1; fi
+          cat > verified-apk/RELEASE-NOTES.md <<'NOTES'
+          # PhotoCraft v0.24.6-android.3 — Stable ARM64
+          - Create a poster in a new document with editable type, a colour fill and an optional embedded image. Find AI Assistant in the Pc or Window menu.
+          - Gemini Chat works without an API key. Paste the prompt into Gemini and share the image or JSON reply to PhotoCraft within 10 minutes. The next matching share is used.
+          - Gemini API can create the layout directly. Background generation is optional and makes a separate, billable image request. Local templates remain available offline.
+          - Refined New Document glass and two-finger trackpad handling in Properties and Layers. One-finger layer dragging is preserved.
+          - Production package com.artcraft.photocraft, versionCode 16790024. Uses the existing PhotoCraft signing certificate.
+          - The owner tested Build 9. The production upgrade has not been tested on a device. Back up projects before upgrading. Test installations keep their own files.
+          NOTES
+          branch=release/photocraft-v0246-android3-ai9-20261228
+          test "$(gh api "repos/$PUBLIC_REPO/git/ref/heads/$branch" --jq .object.sha)" = "$SOURCE_SHA"
+          gh release create "$TAG" -R "$PUBLIC_REPO" --draft --target "$SOURCE_SHA" --title "PhotoCraft v0.24.6-android.3 — Stable ARM64" --notes-file verified-apk/RELEASE-NOTES.md --latest=false
+          gh release upload "$TAG" "$APK" verified-apk/SHA256SUMS.txt -R "$PUBLIC_REPO"
+          gh release edit "$TAG" -R "$PUBLIC_REPO" --draft=false --latest=false --prerelease=false
+          test "$(gh api "repos/$PUBLIC_REPO/commits/$TAG" --jq .sha)" = "$SOURCE_SHA"
+          gh release view "$TAG" -R "$PUBLIC_REPO" --json tagName,isPrerelease,isDraft,url,assets
+          mkdir -p "$RUNNER_TEMP/public-download-check"
+          gh release download "$TAG" -R "$PUBLIC_REPO" --pattern "$OUTPUT_NAME" --pattern SHA256SUMS.txt --dir "$RUNNER_TEMP/public-download-check"
+          (cd "$RUNNER_TEMP/public-download-check" && sha256sum -c SHA256SUMS.txt)
+          cmp "$APK" "$RUNNER_TEMP/public-download-check/$OUTPUT_NAME"
+          curl --fail --location --retry 4 --retry-all-errors "https://github.com/$PUBLIC_REPO/releases/download/$TAG/$OUTPUT_NAME" -o "$RUNNER_TEMP/public.apk"
+          cmp "$APK" "$RUNNER_TEMP/public.apk"
+          echo "PASS: public release download equals verified permanent-signed APK"

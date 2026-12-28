@@ -80,6 +80,16 @@ anchor = '    BodyOutput { events, response: out.response, drop_preview, hovered
 replace_once(body,anchor,'''    let area = (ctx.cumulative_frame_nr(), out.response.rect.intersect(ui.clip_rect()), ui.layer_id());
     ctx.data_mut(|d| d.insert_temp(egui::Id::new("pc-android-layer-rows"), area));
 ''' + anchor)
+shutil.copyfile(here/'panel_policy.rs',adapter/'src/panel_policy.rs')
+anchor="    fn body(&mut self, panel: &String, ui: &mut egui::Ui, _: &mut BodyCx<'_>) {"
+patch('src/panel_docking.rs',anchor,anchor+'''
+        if matches!(panel.as_str(),"history"|"actions"|"channels"|"paths"|"layerComps"|"swatches"|
+            "brushes"|"brushSettings"|"gradients"|"patterns"|"toolPresets"|"adjustments") {
+            let key=egui::Id::new(format!("pc-r1-{panel}").as_str());
+            let area=(ui.ctx().cumulative_frame_nr(),ui.max_rect().intersect(ui.clip_rect()),ui.layer_id());
+            ui.ctx().data_mut(|d|d.insert_temp(key,area));
+        }
+''')
 shutil.copyfile(here/'layer_input.rs',adapter/'src/layer_input.rs')
 replace_once(rust,'mod trackpad_wheel;', 'mod layer_input;\nmod trackpad_wheel;')
 anchor='self.canvas_gesture.route(ctx, raw, self.shortcut_pad.finger_mode());'
@@ -117,10 +127,9 @@ replace_once(wheel,anchor,anchor+'''
             received = true;
         }
         if received {
-            if native.iter().any(|g|g[0].abs()+g[1].abs()>0.01) {
-                fallback = native.iter().map(|g|g[1]/ppp).filter(|v|v.is_finite()).sum();
-            }
-            crate::layer_input::capture(at,raw,fallback);
+            let dy=native.iter().any(|g|g[0].abs()+g[1].abs()>0.01)
+                .then(|| native.iter().map(|g|g[1]/ppp).filter(|v|v.is_finite()).sum::<f32>());
+            crate::layer_input::capture(ctx,at,raw,crate::layer_input::policy::choose_delta(dy,fallback));
         }
         return;
     }''')
@@ -138,34 +147,29 @@ anchor = '    let wake = PerViewport::<State>::with(ctx, viewport, |state| {'
 replace_once(runtime,anchor,'''    // Consume once, including when the vertical delta is zero or the list
     // has reached its limit. An egui re-layout must not repeat the input.
     let pc_frame = ctx.cumulative_frame_nr();
-    let pc_props = ctx.data(|d| d.get_temp::<(u64,egui::Rect,egui::LayerId)>(Id::new("pc-android-properties")));
     let pc_layers = ctx.data_mut(|d| {
         let key = Id::new("pc-exclusive-layer-wheel");
-        let packet = d.get_temp::<(u64,Pos2,f32)>(key);
-        d.remove::<(u64,Pos2,f32)>(key);
+        let packet = d.get_temp::<(u64,Pos2,f32,egui::Rect,Id)>(key);
+        d.remove::<(u64,Pos2,f32,egui::Rect,Id)>(key);
         packet
     });
 ''' + anchor)
 anchor = '        state.wake(now)'
-replace_once(runtime,anchor,'''        if let Some((frame, at, dy)) = pc_layers
-            && pc_frame.saturating_sub(frame) <= 1 && !blocked && dy.is_finite()
+replace_once(runtime,anchor,'''        if let Some((frame, at, dy, panel, panel_id)) = pc_layers
+            && pc_frame.saturating_sub(frame) <= 1 && !blocked && modal_family.is_none() && dy.is_finite()
         {
             // Only registered scrolling controls under the layer rows qualify.
             // Ignore available room: the collection clamps its own offset.
-            let inspector = pc_props.filter(|(f,r,_)| pc_frame.saturating_sub(*f) <= 1 && r.contains(at));
-            if inspector.is_some() {
-                // Clear any simultaneous pan/zoom shares, including horizontal-only input.
-                state.shares.clear();
-                state.recipients.clear();
-            }
-            let target = if let Some((_,panel,_)) = inspector {
+            state.shares.clear();
+            state.recipients.clear();
+            let target = if panel_id==Id::new("pc-android-properties") {
                 // Resolve the main inspector viewport even over a child field,
                 // fixed document header, section label or scrollbar gutter.
                 state.last.iter().filter(|t| t.scrolls && t.vertical
                     && panel.contains(t.rect.center()) && t.rect.width() >= panel.width()*0.45)
                     .max_by(|a,b| a.rect.intersect(panel).area().total_cmp(&b.rect.intersect(panel).area()))
             } else {
-                state.last.iter().filter(|t| t.scrolls && t.rect.contains(at))
+                state.last.iter().filter(|t| t.scrolls && t.vertical && !t.gated && !t.field && t.rect.contains(at) && panel.contains(t.rect.center()) && t.rect.area()<=panel.area()*1.05)
                     .min_by(|a,b| a.rect.area().total_cmp(&b.rect.area()))
             };
             if let Some(owner) = target.map(|t| t.owner).filter(|_|dy != 0.0)

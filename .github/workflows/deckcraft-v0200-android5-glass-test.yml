@@ -1,7 +1,7 @@
-name: deckcraft v0.21.0 ARM64 test - Use fresh runner test key
+name: deckcraft v0.21.0 ARM64 test - Restore Dk hub and named Save As R2
 on:
   push:
-    branches: ['integration/deckcraft-v0210-20261227']
+    branches: ['integration/deckcraft-v0210-menu-save-20261228']
     paths:
       - '.github/workflows/deckcraft-v0200-android5-glass-test.yml'
       - 'deckcraft/android/**'
@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   candidate:
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/deckcraft-v0210-20261227'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/deckcraft-v0210-menu-save-20261228'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
@@ -76,17 +76,29 @@ jobs:
           }
           beforeProject { p -> addMirror(p.buildscript.repositories) }
           EOF
+      - uses: actions/checkout@v4
+        with:
+          path: suite
+          sparse-checkout: deckcraft/android/platform021
+          persist-credentials: false
+      - name: Restore Dk and native Save As
+        run: |
+          python3 suite/deckcraft/android/platform021/stage.py
+          cd builder/source/deckcraft/crates/ui-egui/src
+          rustfmt --edition 2024 --emit stdout android_save_as.rs >/dev/null
+          grep -Fq 'android_menu(app,ui)' ribbon/title_bar.rs
+          grep -Fq 'app.saveAsDialog" => self.open_backstage' app/commands.rs
       - name: Compile DeckCraft for ARM64
         working-directory: builder
         run: |
-          bash build.sh -deckcraft -tag=v0.21.0 --noupdate -packagename=com.artcraft.deckcraft.candidate_v0210a1 "-appname=DeckCraft Test" "-appicon=$GITHUB_WORKSPACE/baseline/tools/approved-branding/assets/DeckCraft.png"
+          bash build.sh -deckcraft -tag=v0.21.0 --noupdate -packagename=com.artcraft.deckcraft.candidate_v0210a2 "-appname=DeckCraft Test" "-appicon=$GITHUB_WORKSPACE/baseline/tools/approved-branding/assets/DeckCraft.png"
           test "$(git -C source/deckcraft rev-parse HEAD)" = fc21937dcc043c6bff4f3e393521539db1ef3edc
           mkdir ../test-apk
-          cp output/deckcraft-*-arm64-v8a.apk ../test-apk/DeckCraft-v0.21.0-ARM64-TEST.apk
+          cp output/deckcraft-*-arm64-v8a.apk ../test-apk/DeckCraft-v0.21.0-R2-ARM64-TEST.apk
           cd ../test-apk
           export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
           aapt dump badging *.apk > badging.txt
-          grep "^package: name='com.artcraft.deckcraft.candidate_v0210a1'" badging.txt
+          grep "^package: name='com.artcraft.deckcraft.candidate_v0210a2'" badging.txt
           grep "^native-code: 'arm64-v8a'" badging.txt
           apksigner verify --verbose --print-certs *.apk > signature.txt
           sha256sum *.apk > SHA256SUMS.txt

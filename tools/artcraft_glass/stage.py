@@ -150,6 +150,8 @@ android-activity = {version="0.6.1",features=["game-activity"]}""",file=out)
         src=platform/'src'/mod
         before=src.read_text()
         after=before.replace('all(unix, not(target_os = "macos")','all(unix, not(target_os = "android"), not(target_os = "macos")')
+        if mod=='appearance.rs':
+            after=once(after,'match &mut self.worker {','#[cfg(not(target_os = "android"))]\n            match &mut self.worker {')
         assert before!=after
         src.write_text(after)
     p=shared/'crates/ui-contract/src/primitives/surface.rs'

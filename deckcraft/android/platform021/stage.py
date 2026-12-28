@@ -109,3 +109,14 @@ pub extern "system" fn Java_com_artcraft_deckcraft_candidate_1v0210a3_DeckCraftA
 RUST
 build_native_library
 ''')
+
+append("app/commands",'''impl crate::SlideApp {
+    pub(crate) fn pen_action(&mut self,ctx:&egui::Context,cmd:&str) {
+        match cmd {
+            "edit.copy"=>{self.publish_clipboard(ctx,false);},
+            "edit.paste"=>{self.paste(ctx,None);},
+            "file.save"=>{self.save();},
+            _=>{let _=self.run(cmd,serde_json::json!({}));}
+        }
+    }
+}''')

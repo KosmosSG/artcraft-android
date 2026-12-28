@@ -66,5 +66,5 @@ pub(crate) fn show(app:&mut SlideApp,ctx:&Context) {
         if response.clicked(){close(ctx);}
     });
     if result.should_close(){close(ctx);}
-    if let Some(cmd)=action {let _=app.run(cmd,serde_json::json!({}));}
+    if let Some(cmd)=action {app.pen_action(ctx,cmd);}
 }

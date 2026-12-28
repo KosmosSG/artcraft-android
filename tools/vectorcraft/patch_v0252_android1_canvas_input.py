@@ -46,7 +46,7 @@ CHANGES = json.loads(r'''[
   [
     "source/craft-libs/crates/ui-canvas/src/canvas/mod.rs",
     "        let wheel = cx.take_wheel();",
-    "        if self.vc_android_input && !measure::active(&ctx) {\n            crate::runtime::wheel::vc_register_android_canvas(&ctx, cx.core.id);\n        }\n        let wheel = cx.take_wheel();"
+    "        if self.vc_android_input && !measure::active(&cx.response.ctx) {\n            crate::runtime::wheel::vc_register_android_canvas(&cx.response.ctx, cx.core.id);\n        }\n        let wheel = cx.take_wheel();"
   ],
   [
     "source/vectorcraft/crates/ui-egui/src/canvas.rs",

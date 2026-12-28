@@ -34,7 +34,7 @@ def wheel(s,app):
     match=re.search(r'\.show\(ctx,\s*\|ui\|\s*\{',s[win.end():])
     i=win.end()+match.end()
     s=s[:i]+'\n                egui::glass::settings(ui);'+s[i:]
-    white='Color32::from_black_alpha(25)'
+    white='(if egui::glass::wc_dark(ctx){Color32::from_black_alpha(25)}else{Color32::from_white_alpha(18)})'
     ink='if egui::glass::wc_dark(ctx){Color32::from_gray(242)}else{Color32::from_gray(30)}'
     def wrap(s,start,end,call):
         i=s.index(start);j=s.index(end,i)

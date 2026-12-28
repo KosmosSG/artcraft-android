@@ -162,7 +162,7 @@ fn clear_at(q:vec2f)->vec3f {
     let regular = mix(vivid/(1.0+1.20*lum),tint,0.29);
     let transparent_ink = vivid*(0.76-0.35*e);
     let ink = select(regular,transparent_ink,clear_material);
-    let paper = mix(vivid*0.83,vec3<f32>(0.82,0.875,0.94),select(0.77,0.64,clear_material)-0.24*lum);
+    let paper = mix(vivid*0.90,vec3<f32>(0.83,0.89,0.97),select(0.83,0.72,clear_material)-0.22*lum);
     let facing = dot(n,-safe_unit(p.motion.xy));
     let front = pow(max(facing,0.0),4.5);
     let back = pow(max(-facing,0.0),4.5);
@@ -173,7 +173,7 @@ fn clear_at(q:vec2f)->vec3f {
     let glow = glow_in*pow(clamp(1.0-(-d-3.0)/band_w,0.0,1.0),1.5)*cov;
     let hair = clamp(1.0-abs(d+1.0)/2.0,0.0,1.0)*cov;
     let spec = (hair*0.70*(front+back)+glow*0.10*front)*(1.0-0.35*press);
-    let result = clamp(select(ink,paper*(1.0-0.17*hair),light)+vec3<f32>(spec),vec3<f32>(0.0),vec3<f32>(1.0));
+    let result = clamp(select(ink,paper*(1.0-0.12*hair),light)+vec3<f32>(spec),vec3<f32>(0.0),vec3<f32>(1.0));
     return vec4f(mix(raw_at(base),result,cov*p.motion.z),1.);
 }
 '''
@@ -240,7 +240,7 @@ impl GlassState {
             d.get_temp::<u8>(egui::Id::new(if m.0=="dk.wheel.glass" {"dk.wheel.effective"} else {"dk.panel.mode"}))==Some(2)));
         // Marker bit 3 distinguishes standard lenses (true) from menu lenses (false).
         // PhotoCraft uses sigma 2 at mip 2 for Clear and mip 3 for dense Regular.
-        let blur=if clear || (scale<=1.15 && !m.3) {11.0} else {16.0};
+        let blur=if !m.2 {if clear {17.0} else {21.0}} else if clear || (scale<=1.15 && !m.3) {11.0} else {16.0};
         let clip=rect.intersect(clip);
         let w=target.width(); let h=target.height();
         let x=(clip.min.x*scale).floor().clamp(0.,w as f32) as u32;

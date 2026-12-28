@@ -57,7 +57,7 @@ jobs:
           APK="verified-apk/$OUTPUT_NAME"
           test "$(gh api "repos/$PUBLIC_REPO/commits/$SOURCE_SHA" --jq .sha)" = "$SOURCE_SHA"
           (cd verified-apk && sha256sum -c SHA256SUMS.txt)
-          gh api "repos/$PUBLIC_REPO/compare/$SOURCE_SHA...$GITHUB_SHA" | jq -e '.status=="ahead" and .total_commits==3 and (.files|length==3) and all(.files[]; .filename==".github/workflows/photocraft-verified-ai9-release.yml" or .filename=="tools/pc_release_ai9/container.json" or .filename=="tools/pc_release_ai9/assemble.py")'
+          gh api "repos/$PUBLIC_REPO/compare/$SOURCE_SHA...$GITHUB_SHA" | jq -e '.status=="ahead" and .total_commits==4 and (.files|length==3) and all(.files[]; .filename==".github/workflows/photocraft-verified-ai9-release.yml" or .filename=="tools/pc_release_ai9/container.json" or .filename=="tools/pc_release_ai9/assemble.py")'
           gh api "repos/$PUBLIC_REPO/releases?per_page=100" --jq '.[]|select(.tag_name=="photocraft-v0.24.6-android.3")|{id,draft,target_commitish,assets:[.assets[].name]}' > matching.json
           cat matching.json
           test ! -s matching.json
@@ -73,7 +73,10 @@ jobs:
           branch=release/photocraft-v0246-android3-ai9-20261228
           test "$(gh api "repos/$PUBLIC_REPO/git/ref/heads/$branch" --jq .object.sha)" = "$SOURCE_SHA"
           if ! gh api "repos/$PUBLIC_REPO/git/ref/tags/$TAG" > tag.json 2>/dev/null; then
-            gh api --method POST "repos/$PUBLIC_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$SOURCE_SHA" > tag.json
+            gh auth setup-git
+            git fetch --no-tags --depth=1 origin "$SOURCE_SHA"
+            git push origin "$SOURCE_SHA:refs/tags/$TAG"
+            gh api "repos/$PUBLIC_REPO/git/ref/tags/$TAG" > tag.json
           fi
           jq -e --arg sha "$SOURCE_SHA" '.object.sha==$sha' tag.json
           gh release create "$TAG" "$APK" verified-apk/SHA256SUMS.txt -R "$PUBLIC_REPO" --verify-tag --draft --title "PhotoCraft v0.24.6-android.3 — Stable ARM64" --notes-file verified-apk/RELEASE-NOTES.md --latest=false

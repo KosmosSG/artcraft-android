@@ -1,4 +1,4 @@
-name: lightcraft v0.24.0 ARM64 test - Bind versioned craft-update to local UI
+name: lightcraft v0.24.0 ARM64 test - Adapt model picker callback
 
 on:
   workflow_dispatch:
@@ -381,6 +381,15 @@ jobs:
           p.write_text(s)
           PY
           python3 suite/tools/lightcraft/craft_surfaces.py builder
+          python3 - <<'PY'
+          from pathlib import Path
+          for p in Path("builder/lib").rglob("*"):
+              if p.suffix in (".py",".sh",".rs"):
+                  s=p.read_text()
+                  old="move || saf_open_paths(&denoise_bridge, &denoise_state)"
+                  if old in s:
+                      p.write_text(s.replace(old,old.replace("||","|_|")))
+          PY
           python3 suite/tools/lightcraft/glass.py builder
           python3 suite/tools/lightcraft/start.py builder/source/lightcraft/crates/ui-egui/src/app/frame.rs builder/lib/build-common.sh
           grep -Fq 'shell.inner.install_framework(&cc.egui_ctx)' builder/lib/build-common.sh

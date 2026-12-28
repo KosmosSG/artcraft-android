@@ -280,8 +280,7 @@ jobs:
           }
           beforeProject { p -> addMirror(p.buildscript.repositories) }
           EOF
-          bash builder/build.sh -gridcraft -packagename=com.artcraft.gridcraft.crystal7.candidate -appicon="$ICON"
-          bash builder/build.sh -gridcraft -appicon="$ICON"
+          bash builder/build.sh -gridcraft -packagename=com.artcraft.gridcraft -appicon="$ICON"
           test -s builder/output/gridcraft-0.20.0.apk
           mkdir -p output baseline
           cp builder/output/gridcraft-0.20.0.apk "output/$APK_NAME"

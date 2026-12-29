@@ -74,7 +74,7 @@ jobs:
           APK="verified-apk/$OUTPUT_NAME"
           test "$(gh api "repos/$PUBLIC_REPO/commits/$SOURCE_SHA" --jq .sha)" = "$SOURCE_SHA"
           (cd verified-apk && sha256sum -c SHA256SUMS.txt)
-          gh api "repos/$PUBLIC_REPO/compare/$SOURCE_SHA...$GITHUB_SHA" | jq -e '.status=="ahead" and .total_commits==1 and (.files|length==1) and .files[0].filename==".github/workflows/photocraft-verified-panelr3-release.yml"'
+          gh api "repos/$PUBLIC_REPO/compare/$SOURCE_SHA...$GITHUB_SHA" | jq -e '.status=="ahead" and .total_commits==2 and (.files|length==1) and .files[0].filename==".github/workflows/photocraft-verified-panelr3-release.yml"'
           gh api "repos/$PUBLIC_REPO/releases?per_page=100" --jq '.[]|select(.tag_name=="photocraft-v0.24.6-android.4")|{id,draft,target_commitish,assets:[.assets[].name]}' > matching.json
           cat matching.json
           test ! -s matching.json
@@ -88,9 +88,7 @@ jobs:
           branch=release/photocraft-v0246-android4-panelr3-20261229
           test "$(gh api "repos/$PUBLIC_REPO/git/ref/heads/$branch" --jq .object.sha)" = "$SOURCE_SHA"
           if ! gh api "repos/$PUBLIC_REPO/git/ref/tags/$TAG" > tag.json 2>/dev/null; then
-            gh auth setup-git
-            git fetch --no-tags --depth=1 origin "$SOURCE_SHA"
-            git push origin "$SOURCE_SHA:refs/tags/$TAG"
+            gh api -X POST "repos/$PUBLIC_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$SOURCE_SHA"
             gh api "repos/$PUBLIC_REPO/git/ref/tags/$TAG" > tag.json
           fi
           jq -e --arg sha "$SOURCE_SHA" '.object.sha==$sha' tag.json

@@ -1,0 +1,109 @@
+name: Publish verified PhotoCraft Android.4 Panel R3
+on:
+  push:
+    branches: [release/photocraft-verified-panelr3-public-20261229]
+    paths: [.github/workflows/photocraft-verified-panelr3-release.yml]
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: photocraft-panelr3-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/release/photocraft-verified-panelr3-public-20261229'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      PUBLIC_REPO: KosmosSG/artcraft-android
+      PUBLIC_RUN: '52445215322'
+      SOURCE_SHA: 1916d0cfb11c46e6862a0dec621f3efc34dc8b57
+      CERT_SHA256: edda8ab30390e383e10450193b8ae5864312a6ff80e9d6c7f3437816524e6936
+      INPUT_NAME: PhotoCraft-v0.24.6-android.4-arm64-v8a-UNSIGNED.apk
+      OUTPUT_NAME: PhotoCraft-v0.24.6-android.4-arm64-v8a.apk
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/workflows
+      - name: Restore byte-identical signed ZIP from pinned production input and public APK metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/$PUBLIC_REPO/actions/artifacts/18114498547 | jq -e --arg sha "$SOURCE_SHA" '.workflow_run.head_sha==$sha and .workflow_run.id==52445215322 and .digest=="sha256:b6e14d7bc48b7a8a549a372ac1bde69d89d4e78763a7470caccbe4aa32aafbd0"'
+          gh api repos/$PUBLIC_REPO/actions/artifacts/18114498547/zip > input.zip
+          echo 'b6e14d7bc48b7a8a549a372ac1bde69d89d4e78763a7470caccbe4aa32aafbd0  input.zip' | sha256sum -c -
+          unzip -q input.zip "$INPUT_NAME"
+          echo "7cf9968540b0f3efc80eac5ab5695614fbde0c65baf53ddab9a18b8768560c03  $INPUT_NAME" | sha256sum -c -
+          mkdir verified-apk
+          python3 - "$INPUT_NAME" container.json "verified-apk/$OUTPUT_NAME" <<'PY'
+          import base64,hashlib,zlib,pathlib
+          meta=zlib.decompress(base64.b64decode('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',validate=True))
+          assert hashlib.sha256(meta).hexdigest()=='198073ee25dea7d929c026056cffd9076f6aa5258001e090c33a9ea6ce5521ab'
+          pathlib.Path('container.json').write_bytes(meta)
+          import base64,zipfile,struct,sys,json
+          from pathlib import Path
+          src=Path(sys.argv[1]).read_bytes()
+          parts=json.loads(Path(sys.argv[2]).read_text())
+          with zipfile.ZipFile(sys.argv[1]) as archive,open(sys.argv[3],'xb') as f:
+           for i,v in enumerate(parts):
+            if i%2==0:f.write(base64.b64decode(v,validate=True))
+            else:
+             z=archive.getinfo(v)
+             off=z.header_offset
+             begin=off+30+sum(struct.unpack_from('<HH',src,off+26))
+             f.write(src[begin:begin+z.compress_size])
+          PY
+          cd verified-apk
+          echo "ddeb320c07277c30d1e6c54e6f50b401fe5baa8bf0b841a77e5ed05dd568f884  $OUTPUT_NAME" > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          bt=$ANDROID_HOME/build-tools/35.0.0
+          "$bt/apksigner" verify --verbose --print-certs "$OUTPUT_NAME" > cert.txt
+          grep -Fi "certificate SHA-256 digest: $CERT_SHA256" cert.txt
+          "$bt/aapt" dump badging "$OUTPUT_NAME" > identity.txt
+          grep -F "name='com.artcraft.photocraft' versionCode='16790025' versionName='0.24.6-android.4'" identity.txt
+      - name: Publish approved stable release without modifying earlier releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN"
+          TAG=photocraft-v0.24.6-android.4
+          APK="verified-apk/$OUTPUT_NAME"
+          test "$(gh api "repos/$PUBLIC_REPO/commits/$SOURCE_SHA" --jq .sha)" = "$SOURCE_SHA"
+          (cd verified-apk && sha256sum -c SHA256SUMS.txt)
+          gh api "repos/$PUBLIC_REPO/compare/$SOURCE_SHA...$GITHUB_SHA" | jq -e '.status=="ahead" and .total_commits==1 and (.files|length==1) and .files[0].filename==".github/workflows/photocraft-verified-panelr3-release.yml"'
+          gh api "repos/$PUBLIC_REPO/releases?per_page=100" --jq '.[]|select(.tag_name=="photocraft-v0.24.6-android.4")|{id,draft,target_commitish,assets:[.assets[].name]}' > matching.json
+          cat matching.json
+          test ! -s matching.json
+          cat > verified-apk/RELEASE-NOTES.md <<'NOTES'
+          # PhotoCraft v0.24.6-android.4 — Stable ARM64
+          - Fixed reversed horizontal two-finger trackpad panning on the canvas. Vertical panning and pinch zoom keep their existing behaviour.
+          - Improved scroll handling over panels, including Properties and Adjustments tabs, so scrolling there no longer pans the canvas.
+          - Production package com.artcraft.photocraft, versionCode 16790025. Uses the existing PhotoCraft signing certificate.
+          - The owner tested the Panel R3 candidate. The production upgrade has not been tested on a device. Back up projects before upgrading. Test installations keep their own files.
+          NOTES
+          branch=release/photocraft-v0246-android4-panelr3-20261229
+          test "$(gh api "repos/$PUBLIC_REPO/git/ref/heads/$branch" --jq .object.sha)" = "$SOURCE_SHA"
+          if ! gh api "repos/$PUBLIC_REPO/git/ref/tags/$TAG" > tag.json 2>/dev/null; then
+            gh auth setup-git
+            git fetch --no-tags --depth=1 origin "$SOURCE_SHA"
+            git push origin "$SOURCE_SHA:refs/tags/$TAG"
+            gh api "repos/$PUBLIC_REPO/git/ref/tags/$TAG" > tag.json
+          fi
+          jq -e --arg sha "$SOURCE_SHA" '.object.sha==$sha' tag.json
+          gh release create "$TAG" "$APK" verified-apk/SHA256SUMS.txt -R "$PUBLIC_REPO" --verify-tag --draft --title "PhotoCraft v0.24.6-android.4 — Stable ARM64" --notes-file verified-apk/RELEASE-NOTES.md --latest=false
+          id=$(gh release view "$TAG" -R "$PUBLIC_REPO" --json databaseId --jq .databaseId)
+          gh api "repos/$PUBLIC_REPO/releases/$id" | jq -e --arg f "$OUTPUT_NAME" --arg d "sha256:ddeb320c07277c30d1e6c54e6f50b401fe5baa8bf0b841a77e5ed05dd568f884" '.draft and any(.assets[];.name==$f and .digest==$d) and any(.assets[];.name=="SHA256SUMS.txt")'
+          test "$(gh api "repos/$PUBLIC_REPO/commits/$TAG" --jq .sha)" = "$SOURCE_SHA"
+          gh api -X PATCH "repos/$PUBLIC_REPO/releases/$id" -F draft=false -F prerelease=false -f make_latest=false --jq .html_url
+          gh release view "$TAG" -R "$PUBLIC_REPO" --json tagName,isPrerelease,isDraft,url,assets
+          mkdir -p "$RUNNER_TEMP/public-download-check"
+          gh release download "$TAG" -R "$PUBLIC_REPO" --pattern "$OUTPUT_NAME" --pattern SHA256SUMS.txt --dir "$RUNNER_TEMP/public-download-check"
+          (cd "$RUNNER_TEMP/public-download-check" && sha256sum -c SHA256SUMS.txt)
+          cmp "$APK" "$RUNNER_TEMP/public-download-check/$OUTPUT_NAME"
+          curl --fail --location --retry 4 --retry-all-errors "https://github.com/$PUBLIC_REPO/releases/download/$TAG/$OUTPUT_NAME" -o "$RUNNER_TEMP/public.apk"
+          cmp "$APK" "$RUNNER_TEMP/public.apk"
+          echo "PASS: public release download equals verified permanent-signed APK"

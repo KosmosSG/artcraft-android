@@ -1,4 +1,4 @@
-name: vectorcraft v0.27.0 ARM64 test - Use active canvas core ID for touch routing
+name: vectorcraft v0.27.0 ARM64 test - Panel R1 canvas scroll handoff
 
 # Reconstruct the immutable Android.16 production source, then port it to pinned v0.27.0.
 # Separate app ID, mandatory compiled gates, disposable signing only.
@@ -6,7 +6,7 @@ name: vectorcraft v0.27.0 ARM64 test - Use active canvas core ID for touch routi
 on:
   push:
     branches:
-      - integration/vectorcraft-v0270-20261227
+      - integration/vectorcraft-v0270-panel-r1-20261229
     paths:
       - .github/workflows/vectorcraft-v0260-clean-test.yml
       - tools/vectorcraft/**
@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: vectorcraft-v0260-android1-upstream-test
+  group: vectorcraft-panel-r1-20261229
   cancel-in-progress: true
 
 jobs:
@@ -69,14 +69,14 @@ jobs:
           PY
   behaviour-gates:
     name: Protected compiled behavioural gates
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/vectorcraft-v0270-20261227'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/vectorcraft-v0270-panel-r1-20261229'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
       UPSTREAM_SHA: afcec8a0331eda50a9f2fd5063b6bf8b846bb099
       BUILDER_SHA: 52308fbcb26d8d8625f35fc1f048813f8e1e12a8
-      VERSION_NAME: 0.27.0-android.1
-      VERSION_CODE: '16784927'
+      VERSION_NAME: 0.27.0-android.2
+      VERSION_CODE: '16784928'
       LAST_PUBLISHED_CODE: '16784926'
       ORIGINAL_CERT: 7fc384231187a50f7ac3d6fe45e1f0c5b728e195ef24e783b087dce0d3af93f5
       ARTCRAFT_TARGET_SDK: '35'
@@ -329,8 +329,8 @@ jobs:
           p=Path("builder/adapters/vectorcraft/Cargo.toml")
           s=p.read_text()
           assert s.count('label = "VectorCraft Test"')==2
-          p.write_text(s.replace('label = "VectorCraft Test"', 'label = "VectorCraft v0.27.0 Test"'))
-          print("PASS: separate launcher label VectorCraft v0.27.0 Test")
+          p.write_text(s.replace('label = "VectorCraft Test"', 'label = "VectorCraft Panel R1"'))
+          print("PASS: separate launcher label VectorCraft Panel R1")
           PY
           python3 - <<'PY'
           from pathlib import Path
@@ -338,7 +338,7 @@ jobs:
           s=p.read_text()
           old="applicationId '{_groovy(namespace)}.test'"
           assert s.count(old)==1
-          p.write_text(s.replace(old,"applicationId '{_groovy(namespace)}.candidate_v0270clear'",1))
+          p.write_text(s.replace(old,"applicationId '{_groovy(namespace)}.candidate_v0270panelr1'",1))
           PY
           python3 -m pip install --disable-pip-version-check 'Pillow==11.3.0'
           # Owner supplied a NEW flat Vc artwork; the previous glossy approved
@@ -390,6 +390,7 @@ jobs:
           cargo metadata --manifest-path builder/source/vectorcraft/Cargo.toml --format-version 1 > "$RUNNER_TEMP/vc-metadata.json"
           python3 candidate/tools/vectorcraft/bind_v0252_android1_craft_libs.py builder --metadata "$RUNNER_TEMP/vc-metadata.json"
           cargo test --manifest-path builder/source/craft-libs/Cargo.toml -p craft-ui-contract --test it vc_android -- --nocapture | tee "$RUNNER_TEMP/vc-wheel-tests.log"
+          grep -Fq 'vc_android_canvas_hands_scroll_to_panel' "$RUNNER_TEMP/vc-wheel-tests.log"
           grep -Fq 'vc_android_first_pinch_has_no_pointer_and_reaches_only_the_opted_in_canvas' "$RUNNER_TEMP/vc-wheel-tests.log"
           grep -Fq 'vc_android_hoverless_pinch_never_routes_to_two_opted_in_canvases' "$RUNNER_TEMP/vc-wheel-tests.log"
           cargo test --manifest-path builder/source/vectorcraft/Cargo.toml -p vectorcraft-ui-egui --lib android14_inplace_pan --no-default-features | tee "$RUNNER_TEMP/vc-raster-tests.log"
@@ -418,14 +419,14 @@ jobs:
 
   android-preflight:
     name: Android ARM64 source preflight
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/vectorcraft-v0270-20261227'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/vectorcraft-v0270-panel-r1-20261229'
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     env:
       UPSTREAM_SHA: afcec8a0331eda50a9f2fd5063b6bf8b846bb099
       BUILDER_SHA: 52308fbcb26d8d8625f35fc1f048813f8e1e12a8
-      VERSION_NAME: 0.27.0-android.1
-      VERSION_CODE: '16784927'
+      VERSION_NAME: 0.27.0-android.2
+      VERSION_CODE: '16784928'
       LAST_PUBLISHED_CODE: '16784926'
       ORIGINAL_CERT: 7fc384231187a50f7ac3d6fe45e1f0c5b728e195ef24e783b087dce0d3af93f5
       ARTCRAFT_TARGET_SDK: '35'
@@ -678,8 +679,8 @@ jobs:
           p=Path("builder/adapters/vectorcraft/Cargo.toml")
           s=p.read_text()
           assert s.count('label = "VectorCraft Test"')==2
-          p.write_text(s.replace('label = "VectorCraft Test"', 'label = "VectorCraft v0.27.0 Test"'))
-          print("PASS: separate launcher label VectorCraft v0.27.0 Test")
+          p.write_text(s.replace('label = "VectorCraft Test"', 'label = "VectorCraft Panel R1"'))
+          print("PASS: separate launcher label VectorCraft Panel R1")
           PY
           python3 - <<'PY'
           from pathlib import Path
@@ -687,7 +688,7 @@ jobs:
           s=p.read_text()
           old="applicationId '{_groovy(namespace)}.test'"
           assert s.count(old)==1
-          p.write_text(s.replace(old,"applicationId '{_groovy(namespace)}.candidate_v0270clear'",1))
+          p.write_text(s.replace(old,"applicationId '{_groovy(namespace)}.candidate_v0270panelr1'",1))
           PY
           python3 -m pip install --disable-pip-version-check 'Pillow==11.3.0'
           # Owner supplied a NEW flat Vc artwork; the previous glossy approved
@@ -825,14 +826,14 @@ jobs:
   disposable-test-apk:
     name: Optimized ARM64 test APK
     needs: [android-preflight]
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/vectorcraft-v0270-20261227'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/vectorcraft-v0270-panel-r1-20261229'
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     env:
       UPSTREAM_SHA: afcec8a0331eda50a9f2fd5063b6bf8b846bb099
       BUILDER_SHA: 52308fbcb26d8d8625f35fc1f048813f8e1e12a8
-      VERSION_NAME: 0.27.0-android.1
-      VERSION_CODE: '16784927'
+      VERSION_NAME: 0.27.0-android.2
+      VERSION_CODE: '16784928'
       LAST_PUBLISHED_CODE: '16784926'
       ORIGINAL_CERT: 7fc384231187a50f7ac3d6fe45e1f0c5b728e195ef24e783b087dce0d3af93f5
       ARTCRAFT_TARGET_SDK: '35'
@@ -1089,8 +1090,8 @@ jobs:
           p=Path("builder/adapters/vectorcraft/Cargo.toml")
           s=p.read_text()
           assert s.count('label = "VectorCraft Test"')==2
-          p.write_text(s.replace('label = "VectorCraft Test"', 'label = "VectorCraft v0.27.0 Test"'))
-          print("PASS: separate launcher label VectorCraft v0.27.0 Test")
+          p.write_text(s.replace('label = "VectorCraft Test"', 'label = "VectorCraft Panel R1"'))
+          print("PASS: separate launcher label VectorCraft Panel R1")
           PY
           python3 - <<'PY'
           from pathlib import Path
@@ -1098,7 +1099,7 @@ jobs:
           s=p.read_text()
           old="applicationId '{_groovy(namespace)}.test'"
           assert s.count(old)==1
-          p.write_text(s.replace(old,"applicationId '{_groovy(namespace)}.candidate_v0270clear'",1))
+          p.write_text(s.replace(old,"applicationId '{_groovy(namespace)}.candidate_v0270panelr1'",1))
           PY
           python3 -m pip install --disable-pip-version-check 'Pillow==11.3.0'
           # Owner supplied a NEW flat Vc artwork; the previous glossy approved
@@ -1283,7 +1284,7 @@ jobs:
           badging=Path("private-test/badging.txt").read_text()
           resources=Path("private-test/resources.txt").read_text()
           match=re.search(r"^package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'",badging,re.M)
-          assert match and match.groups()==("com.artcraft.vectorcraft.candidate_v0270clear",os.environ["VERSION_CODE"],os.environ["VERSION_NAME"]),match
+          assert match and match.groups()==("com.artcraft.vectorcraft.candidate_v0270panelr1",os.environ["VERSION_CODE"],os.environ["VERSION_NAME"]),match
           assert re.search(r"^launchable-activity: name='com\.artcraft\.vectorcraft\.VectorCraftActivity'",badging,re.M)
           sig=Path("private-test/signature.txt").read_text()
           fingerprints=re.findall(r"Signer #\d+ certificate SHA-256 digest: ([a-fA-F0-9]{64})",sig)
@@ -1306,7 +1307,7 @@ jobs:
           Path("private-test/verification.json").write_text(json.dumps(report,indent=2)+"\n")
           print("PASS: separate-install temporary-signature TEST APK, correct ARM64, launcher, app identity, icon and version")
           PY
-          cp "$APK" "private-test/VectorCraft-v$VERSION_NAME-UPSTREAM-INTEGRATION-ARM64-DISPOSABLE-TEST-SIGNED.apk"
+          cp "$APK" "private-test/VectorCraft-v$VERSION_NAME-PANEL-R1-ARM64-DISPOSABLE-TEST-SIGNED.apk"
           (cd private-test && sha256sum *.apk > SHA256SUMS.txt)
           # Compare against prior test APK (163407944 bytes); this candidate
           # compresses native code in the package, extracting once on install.
@@ -1450,7 +1451,7 @@ jobs:
       - name: Upload test artifact only — never publish a GitHub Release
         uses: actions/upload-artifact@v4
         with:
-          name: VectorCraft-v0.27.0-android.1-UPSTREAM-INTEGRATION-ARM64-TEST-ONLY
+          name: VectorCraft-v0.27.0-android.2-PANEL-R1-ARM64-TEST-ONLY
           path: private-test/
           if-no-files-found: error
           retention-days: 7

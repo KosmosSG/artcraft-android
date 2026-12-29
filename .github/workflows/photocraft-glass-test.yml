@@ -61,7 +61,6 @@ jobs:
           RS
           cargo run --manifest-path /tmp/pc-check/Cargo.toml
   reconcile:
-    needs: [shaders, assistant-tests]
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     env:
@@ -1642,8 +1641,10 @@ jobs:
           UP=source/photocraft
           export RELEASE_UPSTREAM=ce1b4ec6683c161b9686fd20ccd735539a729eaa
           echo "RELEASE_UPSTREAM=$RELEASE_UPSTREAM" >> "$GITHUB_ENV"
-          git -C "$UP" fetch --depth=1 origin refs/tags/v0.25.0
-          git -C "$UP" checkout -f --detach FETCH_HEAD
+          OLD="$RUNNER_TEMP/pc-0246"
+          mv "$UP" "$OLD"
+          git clone --depth 1 --branch v0.25.0 https://github.com/storytold/photocraft.git "$UP"
+          echo "$OLD/.git/objects" > "$UP/.git/objects/info/alternates"
           test "$(git -C "$UP" rev-parse HEAD)" = "$RELEASE_UPSTREAM"
           if ! git -C "$UP" apply --3way --index "$PWD/preservation-report/v0246-overlay.patch" 2> preservation-report/port.log; then
             cat preservation-report/port.log

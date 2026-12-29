@@ -848,7 +848,7 @@ public final class MainActivity extends Activity {
             :"No APK passed the release filename and SHA-256 checks for "+
               app.name+" on the selected channel. You can still browse "+
               app.name+"'s published downloads.";
-        new AlertDialog.Builder(this).setTitle(app.name+" downloads")
+        launcherAlert().setTitle(app.name+" downloads")
             .setMessage(message).setNegativeButton("Cancel",null)
             .setPositiveButton("Browse "+app.name,(d,w)->openAppDownloads(app)).show();
     }
@@ -859,7 +859,7 @@ public final class MainActivity extends Activity {
      * honor the requested black menu on HONOR/MagicOS.
      */
     private void openMenu(View anchor) {
-        final String glassMode=GlassMenuSurface.normalize(settings.getString("menu_glass_mode","clear"));
+        final String glassMode=appearance();
         final boolean glass=!glassMode.equals("standard");
         LinearLayout content=vertical();
         content.setPadding(dp(7),dp(7),dp(7),dp(7));
@@ -875,8 +875,14 @@ public final class MainActivity extends Activity {
         int menuWidth=Math.min(308,Math.max(210,maxWidth-32));
         int menuHeight=Math.max(dp(96),Math.min(dp(560),
             getResources().getDisplayMetrics().heightPixels-dp(120)));
-        GlassMenuSurface glassSurface=glass?new GlassMenuSurface(this,root,scroll,glassMode,dark):null;
-        View popupContent=glass?glassSurface:scroll;
+        View popupContent=scroll;
+        if(glass){
+            android.widget.FrameLayout frame=new android.widget.FrameLayout(this);
+            frame.addView(scroll,new android.widget.FrameLayout.LayoutParams(-1,-1));
+            new GlassMenuSurface(this,glassMode,dark).attach(frame,null);
+            frame.setClipToOutline(true);
+            popupContent=frame;
+        }
         PopupWindow popup=new PopupWindow(popupContent,dp(menuWidth),menuHeight,true);
         popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         popup.setOutsideTouchable(true);
@@ -921,7 +927,7 @@ public final class MainActivity extends Activity {
         });
         menuDivider(content);
 
-        menuGroup(content,"MENU APPEARANCE");
+        menuGroup(content,"MENU & DIALOG APPEARANCE");
         for(String mode:new String[]{"standard","regular","clear"}) {
             String label=GlassMenuSurface.label(mode);
             menuItem(content,popup,(mode.equals(glassMode)?"✓  ":"     ")+label,
@@ -934,7 +940,7 @@ public final class MainActivity extends Activity {
         menuGroup(content,"MORE");
         menuItem(content,popup,"GitHub Releases",false,this::openReleases);
         menuItem(content,popup,"About ArtCraft Launcher",false,()->{
-            new AlertDialog.Builder(this)
+            launcherAlert()
                 .setTitle("ArtCraft Android Launcher")
                 .setMessage("v0.1.0-android.16  •  Liquid Glass candidate\\n\\n"+
                     "Standalone hub for ArtCraft and community projects. APK installs require your approval. "+
@@ -948,12 +954,7 @@ public final class MainActivity extends Activity {
             scroll.setTranslationY(-dp(8));
         }
         popup.showAsDropDown(anchor,0,dp(5),anchor.getWidth()>dp(100)?Gravity.START:Gravity.END);
-        if(glass){
-            // Capture the actual underlying launcher once after popup placement.
-            // Keep labels sharp and interactive; never blur the controls.
-            glassSurface.captureOnce();
-            popup.setOnDismissListener(glassSurface::release);
-        }else{
+        if(!glass){
             scroll.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
                 .setDuration(230L).setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f)).start();
             for(int i=0;i<content.getChildCount();i++) {
@@ -975,7 +976,7 @@ public final class MainActivity extends Activity {
         Dialog dialog=new Dialog(this);
         LinearLayout panel=vertical();
         panel.setPadding(dp(22),dp(20),dp(22),dp(22));
-        panel.setBackground(shape(surface,border,20));
+        if("standard".equals(appearance())) panel.setBackground(shape(surface,border,20));
 
         LinearLayout heading=horizontal();
         heading.setGravity(Gravity.CENTER_VERTICAL);
@@ -1038,6 +1039,7 @@ public final class MainActivity extends Activity {
         Window window=dialog.getWindow();
         if(window!=null) {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            styleWindow(window);
             window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             window.setGravity(Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
             window.setLayout(Math.min(getResources().getDisplayMetrics().widthPixels-dp(28),dp(640)),
@@ -1150,7 +1152,7 @@ public final class MainActivity extends Activity {
             "\\nAvailable: v"+release.version+
             (release.preview?" (Preview)":" (Stable)")+
             "\\n\\nDownload only from official KosmosSG GitHub Releases. The update must have the same signing certificate and an increasing Android versionCode. Disposable test APKs cannot update each other unless signing identities match.";
-        new AlertDialog.Builder(this).setTitle("ArtCraft Launcher Update")
+        launcherAlert().setTitle("ArtCraft Launcher Update")
             .setMessage(summary).setNegativeButton("Not now",null)
             .setNeutralButton("Release details",(d,w)->openUrl(release.notesUrl))
             .setPositiveButton("Download",(d,w)->startLauncherDownload(release)).show();
@@ -1186,7 +1188,7 @@ public final class MainActivity extends Activity {
         String msg=(installed==null?"Install ":"Update ")+app.name+" v"+release.version+"?"+
             "\n\nFrom KosmosSG GitHub Releases"+(release.preview?" (Preview channel)":" (Stable channel)")+
             "\n\nThe launcher verifies SHA-256, app package, versionCode and signing compatibility before asking Android to install. No silent changes.";
-        new AlertDialog.Builder(this).setTitle("Review APK download")
+        launcherAlert().setTitle("Review APK download")
             .setMessage(msg).setNegativeButton("Cancel",null)
             .setPositiveButton("Download APK",(d,w)->startDownload(app,release)).show();
     }
@@ -1484,7 +1486,7 @@ public final class MainActivity extends Activity {
             notice("This verified download is a preview. Enable preview or cancel the download.");return;
         }
         if(Build.VERSION.SDK_INT>=26 && !getPackageManager().canRequestPackageInstalls()) {
-            new AlertDialog.Builder(this).setTitle("Allow APK installation")
+            launcherAlert().setTitle("Allow APK installation")
                 .setMessage("Android must allow ArtCraft Launcher to request app installations. The system will ask you to confirm the individual APK separately.")
                 .setPositiveButton("Open Settings",(d,w)->{
                     Intent i=new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
@@ -1492,7 +1494,7 @@ public final class MainActivity extends Activity {
                     startActivity(i);
                 }).setNegativeButton("Not now",null).show();
         } else {
-            new AlertDialog.Builder(this).setTitle("APK verified")
+            launcherAlert().setTitle("APK verified")
                 .setMessage("SHA-256, application identity and update compatibility checks passed. Continue to Android's installer?")
 .setNegativeButton("Not now",null)
                 .setPositiveButton("Continue",(d,w)->{
@@ -1604,7 +1606,7 @@ public final class MainActivity extends Activity {
         if(apps.isEmpty()) {notice("No eligible "+(updates?"updates":"verified fresh installs")+" in the selected channel.");return;}
         boolean[] selected=new boolean[apps.size()];
         java.util.Arrays.fill(selected,true);
-        new AlertDialog.Builder(this).setTitle(updates?"Update selected apps":"Install selected apps")
+        launcherAlert().setTitle(updates?"Update selected apps":"Install selected apps")
             .setMultiChoiceItems(labels.toArray(new String[0]),selected,(dialog,index,checked)->selected[index]=checked)
             .setNegativeButton("Cancel",null)
             .setPositiveButton("Add to queue",(dialog,which)->{
@@ -1623,7 +1625,7 @@ public final class MainActivity extends Activity {
         if(downloadBusy())names.add("Active: "+settings.getString("download_package","Preparing APK"));
         for(DownloadQueue.Entry entry:queued)names.add(entry.key+" · "+entry.tag);
         if(names.isEmpty()) {notice("No active or queued downloads.");return;}
-        new AlertDialog.Builder(this).setTitle("Download Queue")
+        launcherAlert().setTitle("Download Queue")
             .setMessage(String.join("\n",names))
             .setNegativeButton("Close",null)
             .setNeutralButton("Clear waiting",(d,w)->{queued.clear();persistQueue();updateDownloadProgress();})
@@ -1677,6 +1679,30 @@ public final class MainActivity extends Activity {
             clearPending();updateDownloadProgress();updateCards();
             notice("Installation detected. Select Next to continue the queue.");
         }
+    }
+
+    private String appearance() {
+        return GlassMenuSurface.normalize(settings.getString("menu_glass_mode","clear"));
+    }
+
+    private void styleWindow(Window window) {
+        String mode=appearance();
+        if(window!=null && !"standard".equals(mode))
+            new GlassMenuSurface(this,mode,dark).attach(window.getDecorView(),window);
+    }
+
+    private AlertDialog.Builder launcherAlert() {
+        if("standard".equals(appearance())) return new AlertDialog.Builder(this);
+        int theme=dark?android.R.style.Theme_Material_Dialog_Alert:
+                android.R.style.Theme_Material_Light_Dialog_Alert;
+        return new AlertDialog.Builder(this,theme) {
+            @Override public AlertDialog show() {
+                AlertDialog dialog=create();
+                dialog.show();
+                styleWindow(dialog.getWindow());
+                return dialog;
+            }
+        };
     }
 
     private void notice(String message) {

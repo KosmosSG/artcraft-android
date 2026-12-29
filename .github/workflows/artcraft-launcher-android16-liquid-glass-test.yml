@@ -1,7 +1,7 @@
 name: launcher PhotoCraft Clear Glass theme validation only
 on:
   push:
-    branches: [integration/launcher-photocraft-clear-20261220]
+    branches: [integration/launcher-photocraft-glass-20261229]
     paths:
       - 'launcher-android/**'
       - '.github/workflows/artcraft-launcher-android16-liquid-glass-test.yml'
@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   compile-preflight:
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/launcher-photocraft-clear-20261220'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/launcher-photocraft-glass-20261229'
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     steps:
@@ -36,8 +36,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/launcher_verify_publisher_baselines.py
-      - name: Compile and run Launcher host tests without distributing installers
-        run: gradle -p launcher-android --no-daemon testDebugUnitTest
+      - name: Compile Launcher and run host tests without distribution
+        run: gradle -p launcher-android --no-daemon testDebugUnitTest assembleDebug
       # Distribution hold while Google Play Protect review is pending.
       - name: Build and run native unit tests
         if: ${{ false }}

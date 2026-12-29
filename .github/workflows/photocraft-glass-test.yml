@@ -1,4 +1,4 @@
-name: PhotoCraft Android.4 canvas trackpad R3 isolated ARM64 test
+name: PhotoCraft v0.25.0 Android.1 isolated ARM64 test
 on:
   workflow_call:
     inputs:
@@ -7,7 +7,7 @@ on:
         required: true
   push:
     branches:
-      - integration/photocraft-v0246-panel-r3-20261229
+      - integration/photocraft-v0250-android1-20261229
 permissions:
   contents: read
   actions: read
@@ -45,7 +45,7 @@ jobs:
           set -euo pipefail
           mkdir -p source/photocraft
           git init -q source/pc-egui
-          git -C source/pc-egui fetch --depth=1 https://github.com/storytold/egui.git c4550042e06a4bb43b2c453464b21e247e295dff
+          git -C source/pc-egui fetch --depth=1 https://github.com/storytold/egui.git 3825167ffcd80f99c1c72993f084d7cd86c50ba9
           git -C source/pc-egui checkout -q FETCH_HEAD
           PYTHONPATH=tools/pc_glass python3 -c 'import stage'
           cargo new --quiet --name pc_check /tmp/pc-check
@@ -89,7 +89,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$GITHUB_REF" in
-            refs/heads/integration/photocraft-v0246-panel-r3-20261229) test "$(git rev-parse HEAD)" = "$GITHUB_SHA" ;;
+            refs/heads/integration/photocraft-v0250-android1-20261229) test "$(git rev-parse HEAD)" = "$GITHUB_SHA" ;;
             refs/heads/main) test "$(git rev-parse HEAD)" = "$PC_SOURCE_SHA" ;;
             *) exit 1 ;;
           esac
@@ -1639,10 +1639,23 @@ jobs:
       - name: Stage glass renderer
         run: |
           set -euo pipefail
-          sed -i 's/0\.24\.6-android\.2/0.24.6-android.4/g' tools/pc_glass/stage.py
+          UP=source/photocraft
+          export RELEASE_UPSTREAM=ce1b4ec6683c161b9686fd20ccd735539a729eaa
+          echo "RELEASE_UPSTREAM=$RELEASE_UPSTREAM" >> "$GITHUB_ENV"
+          git -C "$UP" fetch --depth=1 origin refs/tags/v0.25.0
+          git -C "$UP" checkout -f --detach FETCH_HEAD
+          test "$(git -C "$UP" rev-parse HEAD)" = "$RELEASE_UPSTREAM"
+          if ! git -C "$UP" apply --3way --index "$PWD/preservation-report/v0246-overlay.patch" 2> preservation-report/port.log; then
+            cat preservation-report/port.log
+            git -C "$UP" diff --diff-filter=U --unified=4 | tee preservation-report/conflicts.diff
+            exit 1
+          fi
+          sed -i 's/Official upstream: v0.24.6/Official upstream: v0.25.0/g' "$UP/crates/ui-egui/src/panels/brand.rs"
+          grep -F "Official upstream: v0.25.0" "$UP/crates/ui-egui/src/panels/brand.rs"
+          grep -Fx 'version = "0.25.0"' "$UP/Cargo.toml"
           python3 tools/pc_glass/stage.py
           python3 tools/pc_glass/assistant/stage.py
-          sed -i 's/label = "PhotoCraft"/label = "PhotoCraft Panel R3"/g' adapters/photocraft/Cargo.toml
+          sed -i 's/label = "PhotoCraft"/label = "PhotoCraft 0.25 Test"/g' adapters/photocraft/Cargo.toml
           grep -F 'policy::keep_burst' adapters/photocraft/src/layer_input.rs
           grep -F 'pc-r1-' source/photocraft/crates/ui-egui/src/panels/panel_docking.rs
           if grep -Fq 'ui.painter().rect_filled(strip,5.0,ink)' source/photocraft/crates/ui-egui/src/menus/bar.rs; then
@@ -1663,8 +1676,8 @@ jobs:
           test -s "$SDK_JAR"
           # Stage with the same adapter prepare script as build-common.sh,
           # then javac the entire staged Java tree, not merely the helper.
-          bash adapters/photocraft/prepare.sh photocraft PhotoCraft source/photocraft release "com.artcraft.photocraft.candidate_v0246panelr3"
-          grep -F 'version = "0.24.6-android.4"' source/photocraft/apps/photocraft-android/Cargo.toml
+          bash adapters/photocraft/prepare.sh photocraft PhotoCraft source/photocraft release "com.artcraft.photocraft.candidate_v0250a1"
+          grep -F 'version = "0.25.0-android.1"' source/photocraft/apps/photocraft-android/Cargo.toml
           JAVA_ROOT=source/photocraft/apps/photocraft-android/java
           ACTIVITY="$JAVA_ROOT/com/artcraft/photocraft/PhotoCraftActivity.java"
           cmp "$ACTIVITY" adapters/photocraft/java/com/artcraft/photocraft/PhotoCraftActivity.java
@@ -1716,7 +1729,7 @@ jobs:
           assert s.count(old)==1,"Unexpected ndk-build2 1.5.0 serializer"
           new=old+'''
                   // PhotoCraft test candidate only; preserve generated content.
-                  if self.package == "com.artcraft.photocraft.candidate_v0246panelr3" {
+                  if self.package == "com.artcraft.photocraft.candidate_v0250a1" {
                       assert!(buf.matches("<application").count() == 1);
                       assert!(!buf.contains("android:enableOnBackInvokedCallback="));
                       let filter = r#"<intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="content"/><data android:scheme="file"/><data android:mimeType="image/*"/><data android:mimeType="application/x-photocraft"/><data android:mimeType="application/vnd.adobe.photoshop"/><data android:mimeType="application/octet-stream"/><data android:mimeType="application/pdf"/></intent-filter><intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="text/plain"/><data android:mimeType="image/*"/></intent-filter>"#;
@@ -1736,13 +1749,13 @@ jobs:
           PY
           cargo install --path "$RUNNER_TEMP/pc-apk2/cargo-apk2" --offline --force
           cargo apk2 --version
-      - name: Compile Android.2 candidate with disposable signer only
+      - name: Compile Android.1 candidate with disposable signer only
         shell: bash
         run: |
           set -euo pipefail
           export ARTCRAFT_TARGET_SDK=35 ARTCRAFT_BUILD_TOOLS_VERSION=35.0.0
           export CARGO_BUILD_JOBS=2 CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_STRIP=symbols
-          export PHOTOCRAFT_OVERRIDE_VERSION=0.24.6-android.4
+          export PHOTOCRAFT_OVERRIDE_VERSION=0.25.0-android.1
           mkdir -p keys
           test ! -e keys/artcraft-builder.jks
           python3 - <<'PY' > keys/.keystore-password
@@ -1755,15 +1768,15 @@ jobs:
           chmod 600 keys/artcraft-builder.jks
           EXPECTED_CERT="$(keytool -exportcert -keystore keys/artcraft-builder.jks -alias artcraftbuilder -storepass "$TEST_KEY_PASSWORD" | sha256sum | awk '{print tolower($1)}')"
           echo "EXPECTED_CERT=$EXPECTED_CERT" >> "$GITHUB_ENV"
-          bash build.sh -photocraft -packagename=com.artcraft.photocraft.candidate_v0246panelr3
-          test -s output/photocraft-0.24.6.apk
+          bash build.sh -photocraft -packagename=com.artcraft.photocraft.candidate_v0250a1
+          test -s output/photocraft-0.25.0.apk
           mkdir -p verified
-          cp output/photocraft-0.24.6.apk verified/PhotoCraft-v0.24.6-android.4-Panel-R3-ARM64-TEST.apk
+          cp output/photocraft-0.25.0.apk verified/PhotoCraft-v0.25.0-android.1-ARM64-TEST.apk
       - name: Verify candidate APK package, version, ABI and disposable signature
         shell: bash
         run: |
           set -euo pipefail
-          APK=verified/PhotoCraft-v0.24.6-android.4-Panel-R3-ARM64-TEST.apk
+          APK=verified/PhotoCraft-v0.25.0-android.1-ARM64-TEST.apk
           AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
           APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           "$AAPT" dump badging "$APK" | tee verified/package.txt
@@ -1778,8 +1791,8 @@ jobs:
                   assert marker in dex,marker
           print("PASS: packaged Back handling, Save As formats and native browser bridge verified")
           PY
-          grep -Fq "name='com.artcraft.photocraft.candidate_v0246panelr3'" verified/package.txt
-          grep -Fq "versionName='0.24.6-android.4'" verified/package.txt
+          grep -Fq "name='com.artcraft.photocraft.candidate_v0250a1'" verified/package.txt
+          grep -Fq "versionName='0.25.0-android.1'" verified/package.txt
           grep -Eq "versionCode='[0-9]+'" verified/package.txt
           grep -Fq 'android.permission.INTERNET' verified/manifest.txt
           grep -Fq 'android.intent.action.SEND' verified/manifest.txt
@@ -1807,16 +1820,17 @@ jobs:
               assert any(b"pc-r1-history" in z.read(n) and b"pc-r2-dock-groups" in z.read(n) for n in libs)
               assert any(b"pc_glass_optics" in z.read(n) for n in libs), "Missing glass shader"
           PY
+          git -C source/photocraft diff --check HEAD > preservation-report/v0250-review.txt || true
           sha256sum "$APK" > verified/SHA256SUMS.txt
-          printf 'upstream=%s\nbaseline=%s\ncommit=%s\n' "$RELEASE_UPSTREAM" "55bacaea6f2d8bd05669319f3f7c872c4321a869" "$(git rev-parse HEAD)" > verified/SOURCE.txt
+          printf 'upstream=%s\nbaseline=%s\ncommit=%s\n' "$RELEASE_UPSTREAM" "91acba5cfba29eefcab0d20fc7719d316bf663d2" "$(git rev-parse HEAD)" > verified/SOURCE.txt
       - name: Best-effort Golden Rules review evidence
         shell: bash
         run: |
           python3 - <<'PY'
           import json
           from pathlib import Path
-          apk=Path("verified/PhotoCraft-v0.24.6-android.4-Panel-R3-ARM64-TEST.apk")
-          review=Path("preservation-report/v0246-code-review-diff-check.txt")
+          apk=Path("verified/PhotoCraft-v0.25.0-android.1-ARM64-TEST.apk")
+          review=Path("preservation-report/v0250-review.txt")
           rules={
             "Code review":{"status":"reviewed_with_limits","detail":"Overlay whitespace check; semantic review and runtime verification not complete","diff_check":review.read_text()[:8000]},
             "APK size optimization":{"status":"measured","bytes":apk.stat().st_size,"detail":"Retained existing release strip and cold-path optimization settings; no size gate"},
@@ -1839,7 +1853,7 @@ jobs:
       - name: Upload verified isolated test APK to Actions only
         uses: actions/upload-artifact@v4
         with:
-          name: PhotoCraft-v0.24.6-android.4-Panel-R3-ARM64-TEST
+          name: PhotoCraft-v0.25.0-android.1-ARM64-TEST
           path: verified/
           if-no-files-found: error
           retention-days: 14
@@ -1847,7 +1861,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: PhotoCraft-v0246-android4-panel-r3-evidence
+          name: PhotoCraft-v0250-android1-evidence
           path: |
             preservation-report/
             logs/photocraft*.log

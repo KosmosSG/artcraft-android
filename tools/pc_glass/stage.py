@@ -4,7 +4,7 @@ import re, subprocess, tomllib
 here = Path(__file__).resolve().parent
 up = Path('source/photocraft')
 fork = Path('source/pc-egui')
-rev = 'c4550042e06a4bb43b2c453464b21e247e295dff'
+rev = '3825167ffcd80f99c1c72993f084d7cd86c50ba9'
 def run(*cmd):
     subprocess.run(cmd,check=True)
 def edit(s, a, b, n=1):
@@ -25,7 +25,7 @@ if __name__ == '__main__':
     assert rev not in src
     # Patch the exact framework checkout, including its internal path dependencies.
     shared = Path('source/pc-craft')
-    pin = '5645472602bd6021c93542c3706c83d58ee1795d'
+    pin = 'a7a019e1a4b923a2cd3d75f367214e3d56f92c6f'
     run('git','init','-q',str(shared))
     run('git','-C',str(shared),'fetch','--depth=1','https://github.com/storytold/craft-libs',pin)
     run('git','-C',str(shared),'checkout','-q','--detach',pin)
@@ -321,8 +321,8 @@ if __name__ == '__main__':
 '''))
 
     adapter = Path('adapters/photocraft/Cargo.toml')
-    adapter.write_text(edit(adapter.read_text(), 'version = "0.24.6-android.1"', 'version = "0.24.6-android.2"'))
-    assert tomllib.loads(adapter.read_text())['package']['version']=='0.24.6-android.2'
+    adapter.write_text(edit(adapter.read_text(), 'version = "0.24.6-android.1"', 'version = "0.25.0-android.1"'))
+    assert tomllib.loads(adapter.read_text())['package']['version']=='0.25.0-android.1'
 
     brand = up/'crates/ui-egui/src/panels/brand.rs'
     anchor = 'ui.menu_button("Appearance", |ui| {'

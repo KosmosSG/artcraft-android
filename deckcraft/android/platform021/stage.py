@@ -51,18 +51,74 @@ def patch(path,a,b):
     p.write_text(data.replace(a,b))
 java='templates/android/SafActivity.java'
 patch(java,'public final class __CLASS__ extends NativeActivity {','''public final class __CLASS__ extends NativeActivity {
-    private static native void dkWheel(float x,float y);
+    private static native void dkWheel(float x,float y,boolean erase);
+    private long dkLastSingle=-1000,dkLastDouble=-1000;
+    private boolean dkPencilKey(KeyEvent event) {
+        final int code=event.getKeyCode();
+        if(code!=KeyEvent.KEYCODE_DPAD_DOWN && code!=KeyEvent.KEYCODE_DPAD_UP)return false;
+        android.view.InputDevice device=event.getDevice();
+        if(device==null || device.getName()==null)return false;
+        String name=device.getName().toLowerCase(java.util.Locale.ROOT);
+        if(!name.contains("magic-pencil") && !name.contains("magic pencil") && !name.contains("magicpencil"))return false;
+        if(event.getAction()==KeyEvent.ACTION_UP && !event.isCanceled()){
+            boolean erase=code==KeyEvent.KEYCODE_DPAD_UP;
+            long now=android.os.SystemClock.uptimeMillis();
+            if(now-(erase?dkLastDouble:dkLastSingle)>=650){
+                if(erase)dkLastDouble=now;else dkLastSingle=now;
+                dkSignal(erase);
+            }
+        }
+        return true;
+    }
     private float dkX=.5f,dkY=.5f;
     private boolean dkHeld;
     private long dkLast=-1000;
-    private void dkOpen() {
+    private void dkOpen(){dkSignal(false);}
+    private void dkSignal(boolean erase) {
         long now=android.os.SystemClock.uptimeMillis();
-        if(now-dkLast<230) return;
+        if(!erase && now-dkLast<260) return;
         dkLast=now;
         try {
             System.loadLibrary("deckcraft_android");
-            dkWheel(dkX,dkY);
+            dkWheel(dkX,dkY,erase);
         } catch(UnsatisfiedLinkError e) {android.util.Log.e("DeckCraft","Wheel bridge unavailable",e);}
+    }
+    private android.view.View dkHoverSurface;
+    private boolean dkHoverObserverInstalled=false;
+    private android.view.View dkFindSurface(android.view.View view) {
+        if (view==null) return null;
+        if (view instanceof android.view.SurfaceView) return view;
+        if (view instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group=(android.view.ViewGroup)view;
+            for(int n=0;n<group.getChildCount();n++) {
+                android.view.View found=dkFindSurface(group.getChildAt(n));
+                if(found!=null) return found;
+            }
+        }
+        return null;
+    }
+    private void dkInstallNativeHover() {
+        if(getWindow()==null) return;
+        android.view.View decor=getWindow().getDecorView();
+        if(decor==null) return;
+        android.view.View nativeView=dkFindSurface(decor);
+        if(nativeView==null || nativeView==dkHoverSurface) return;
+        nativeView.setOnHoverListener((view,event)->{
+            dkPen(event);
+            return false;
+        });
+        dkHoverSurface=nativeView;
+    }
+    private void dkSetupNativeHover() {
+        if(getWindow()==null) return;
+        android.view.View decor=getWindow().getDecorView();
+        if(decor==null) return;
+        if(!dkHoverObserverInstalled) {
+            dkHoverObserverInstalled=true;
+            decor.getViewTreeObserver().addOnGlobalLayoutListener(
+                ()->dkInstallNativeHover());
+        }
+        decor.post(()->dkInstallNativeHover());
     }
     private boolean dkPen(MotionEvent m) {
         if(m==null || m.getPointerCount()==0)return false;
@@ -84,11 +140,12 @@ for sig,arg in [('dispatchTouchEvent(MotionEvent e)','e'),('dispatchGenericMotio
     patch(java,sig+' {',sig+' {\n        if(dkPen('+arg+'))return true;')
 key='public boolean dispatchKeyEvent(KeyEvent event) {'
 patch(java,key,key+'''
+        if(dkPencilKey(event))return true;
         if(event.getKeyCode()==308 || event.getKeyCode()==309) {
             if(event.getAction()==KeyEvent.ACTION_DOWN && event.getRepeatCount()==0)dkOpen();
             return true;
         }''')
-patch(java,'        extractAssetsIfNeeded();','        new Thread(this::extractAssetsIfNeeded,"DeckAssets").start();')
+patch(java,'        extractAssetsIfNeeded();','        new Thread(this::extractAssetsIfNeeded,"DeckAssets").start(); dkSetupNativeHover();')
 fonts="templates/android/system_fonts.rs"
 patch(fonts,"        let state = user_font_state();\n        let linked = link_fonts(&root);","        ensure_real_dir(&root);")
 patch(fonts,"        report_user_fonts(linked, &state);\n        remember_font_state(state);","        // install_system_fonts schedules refresh_font_links_async on first UI pass.")
@@ -98,13 +155,11 @@ patch("lib/build-common.sh","\nbuild_native_library\n",'''
 cat >> src/lib.rs <<'RUST'
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_artcraft_deckcraft_candidate_1v0210a5_DeckCraftActivity_dkWheel(
-    _: *mut std::ffi::c_void, _: *mut std::ffi::c_void, x:f32, y:f32
+pub extern "system" fn Java_com_artcraft_deckcraft_candidate_1v0210a6_DeckCraftActivity_dkWheel(
+    _: *mut std::ffi::c_void, _: *mut std::ffi::c_void, x:f32, y:f32, erase:u8
 ) {
-    deckcraft_ui_egui::android_wheel::request(x,y);
-    if let Ok(g)=EGUI_CTX.lock() {
-        if let Some(ctx)=g.as_ref(){ctx.request_repaint();}
-    }
+    deckcraft_ui_egui::android_wheel::pen_request(x,y,erase!=0);
+
 }
 RUST
 build_native_library

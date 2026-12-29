@@ -2,9 +2,15 @@
 use crate::SlideApp;
 use egui::{Color32,Context,Id,Pos2,Shape,Stroke,pos2,FontId,vec2};
 use std::sync::Mutex;
-static NEXT:Mutex<Option<(f32,f32)>>=Mutex::new(None);
+static WAKE:Mutex<Option<Context>>=Mutex::new(None);
+static NEXT:Mutex<Option<(f32,f32,bool)>>=Mutex::new(None);
 pub fn request(x:f32,y:f32){
-    if let Ok(mut next)=NEXT.lock(){*next=Some((x,y));}
+    pen_request(x,y,false);
+}
+pub fn pen_request(x:f32,y:f32,erase:bool){
+    if let Ok(mut next)=NEXT.lock(){*next=Some((x,y,erase));}
+    let wake=WAKE.lock().ok().and_then(|slot|slot.clone());
+    if let Some(ctx)=wake{ctx.request_repaint();}
 }
 fn id()->Id {Id::new("dk.pen.origin")}
 pub(crate) fn open(ctx:&Context)->bool {ctx.data(|d|d.get_temp::<Pos2>(id()).is_some() || d.get_temp::<bool>(prefs_id()).unwrap_or(false))}
@@ -262,6 +268,7 @@ fn editor(ctx:&Context,w:&mut Wheel) {
     }
 }
 pub(crate) fn show(app:&mut SlideApp,ctx:&Context) {
+    if let Ok(mut slot)=WAKE.lock(){*slot=Some(ctx.clone());}
     let next=NEXT.lock().ok().and_then(|mut n|n.take());
     let mut w=ctx.data_mut(|d|d.get_temp_mut_or_insert_with(Id::new("dk.preferences"),Wheel::load).clone());
     if ctx.data(|d|d.get_temp::<bool>(prefs_id()).unwrap_or(false)){editor(ctx,&mut w);return;}
@@ -270,7 +277,8 @@ pub(crate) fn show(app:&mut SlideApp,ctx:&Context) {
         return;
     }
     let screen=ctx.content_rect();
-    if let Some((x,y))=next {
+    if let Some((x,y,erase))=next {
+        if erase {close(ctx);choose(app,ctx,3);return;}
         if open(ctx){close(ctx);return;}
         let point=screen.min+vec2(screen.width()*x,screen.height()*y);
         ctx.data_mut(|d|d.insert_temp(id(),point));

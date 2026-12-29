@@ -10,25 +10,27 @@ fn android_menu(app: &mut SlideApp, ui: &mut egui::Ui) {
     });
     let mut command=None;
     let ready=app.session.active().is_some();
-    let pad=ui.spacing().button_padding;
-    ui.spacing_mut().button_padding=egui::vec2(5.,8.);
-    ui.menu_button(egui::Image::new((tex.id(),egui::vec2(20.,20.))),|ui|{
-        ui.spacing_mut().button_padding=pad;
-        ui.set_min_width(224.);
-        ui.style_mut().spacing.interact_size.y=32.;
+    // Preserve the toolbar hit area even when the icon has no button decoration.
+    let trigger=egui::Button::new(egui::Image::new((tex.id(),egui::vec2(20.,20.))))
+        .min_size(egui::vec2(30.,36.)).frame(false);
+    egui::menu::MenuButton::from_button(trigger).ui(ui,|ui|{
+        ui.set_min_width(226.);
+        ui.spacing_mut().button_padding=egui::vec2(8.,3.);
+        ui.spacing_mut().interact_size.y=32.;
         for (label,cmd) in [
             ("Open…","app.openDialog"),
-            ("Save As…     Ctrl+Shift+S","app.saveAsDialog"),
+            ("Save As…","app.saveAsDialog"),
             ("App Updates","app.checkUpdates"),
             ("Appearance","view.dark"),
             ("Stylus Wheel","android.wheel"),
             ("Preferences…","app.preferences"),
-            ("Presentation commands and shortcuts","app.palette"),
+            ("Commands & Shortcuts…","app.palette"),
             ("About DeckCraft","app.about")
         ] {
             if matches!(cmd,"app.checkUpdates"|"app.about"){ui.separator();}
             if cmd=="view.dark"{
                 ui.menu_button(label,|ui|{
+                    ui.spacing_mut().interact_size.y=32.;
                     let dark=app.ui.brightness==crate::state::Brightness::Dark;
                     for (choice,on) in [("Light Theme",!dark),("Dark Theme",dark)]{
                         if ui.selectable_label(on,choice).clicked(){
@@ -41,6 +43,7 @@ fn android_menu(app: &mut SlideApp, ui: &mut egui::Ui) {
                 });
             } else if cmd=="android.wheel" {
                 ui.menu_button(label,|ui|{
+                    ui.spacing_mut().interact_size.y=32.;
                     if ui.add_enabled(ready,egui::Button::new("Show Wheel")).clicked(){
                         crate::android_wheel::request(0.5,0.5);
                         ui.close();
@@ -50,13 +53,12 @@ fn android_menu(app: &mut SlideApp, ui: &mut egui::Ui) {
                         ui.close();
                     }
                 });
-            } else if ui.add_enabled(ready || cmd!="app.saveAsDialog",egui::Button::new(label).frame(false)).clicked(){
+            } else if ui.add_enabled(ready || cmd!="app.saveAsDialog",{let row=egui::Button::new(label); match cmd {"app.saveAsDialog"=>row.shortcut_text("Ctrl+Shift+S"),"app.openDialog"=>row.shortcut_text("Ctrl+O"),_=>row}}).clicked(){
                 command=Some(cmd);
                 ui.close();
             }
         }
-    }).response.on_hover_text("DeckCraft");
-    ui.spacing_mut().button_padding=pad;
+    }).0.on_hover_text("DeckCraft");
     if let Some(id)=command {
         if id=="app.saveAsDialog" {app.open_backstage(crate::backstage::Page::SaveAs);}
         else if id=="app.about" {app.open_backstage(crate::backstage::Page::About);}

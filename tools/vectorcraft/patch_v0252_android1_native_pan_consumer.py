@@ -72,6 +72,77 @@ CHANGES = json.loads(r'''[
   ]
 ]''')
 
+# Resolve the boundary before the framework resumes a latched canvas gesture.
+WHEEL = "source/craft-libs/crates/ui-contract/src/runtime/wheel.rs"
+close = "        let ended = state.close_gesture(pressed_on.is_some(), now);"
+eligible = "                let eligible: Vec<_> = state\n                    .last\n                    .iter()\n                    .copied()"
+CHANGES.extend([
+    (WHEEL, close, """        // Only an opted-in document can surrender its wheel. Keep captured
+        // drags, touch transforms and pointerless pinch on their normal paths.
+        let vc_excluded = vc_canvases.first().copied().filter(|owner| {
+            vc_canvases.len() == 1 && wheel_in.is_some() && captured != Some(*owner)
+                && hover.is_some_and(|at| {
+                    let layer = state.last_layers.get(owner).copied().flatten();
+                    under.as_ref().is_some_and(|top| !top.holds(layer))
+                        || !state.last.iter().any(|t| t.owner == *owner && t.rect.contains(at))
+                })
+        });
+        if let Some(id) = vc_excluded {
+            if state.device_ended.is_some_and(|swipe| swipe.owner == id) {
+                state.device_ended = None;
+            }
+            if state.gesture.owner == Some(id) {
+                let _ = state.close_gesture(false, f64::INFINITY);
+            }
+            state.eases.remove(&id);
+            state.carries.remove(&id);
+        }
+""" + close),
+    (WHEEL, eligible, eligible + "\n                    .filter(|taker| Some(taker.owner) != vc_excluded)"),
+    ("source/craft-libs/crates/ui-contract/tests/it/runtime/wheel.rs",
+     "fn wheel_event(unit:", """fn vc_panel_tick(x: f32) -> Vec<Event> {
+    vec![Event::PointerMoved(Pos2::new(x, 60.0)), Event::MouseWheel {
+        unit: MouseWheelUnit::Point, delta: Vec2::new(0.0, -12.0),
+        phase: TouchPhase::Move, modifiers: Modifiers::NONE, source: MouseWheelSource::Trackpad,
+    }]
+}
+
+#[trial]
+fn vc_android_canvas_hands_scroll_to_panel() {
+    let canvas = Id::unique("vc_canvas");
+    let panel = Id::unique("vc_panel");
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let log = seen.clone();
+    let mut fixture = Fixture::new(move |ui| {
+        let ctx = ui.ctx();
+        register(ctx, WheelTaker::new(canvas, Rect::from_min_size(Pos2::ZERO, Vec2::splat(200.0))).vertical(true).zoom(true));
+        register(ctx, WheelTaker::new(panel, Rect::from_min_size(Pos2::new(200.0, 0.0), Vec2::splat(150.0))).vertical(true));
+        craft_ui::runtime::wheel::vc_register_android_canvas(ctx, canvas);
+        for id in [canvas, panel] {
+            if take_share(ctx, id).is_some_and(|w| w.scroll.y != 0.0) {
+                log.borrow_mut().push(id);
+            }
+        }
+    });
+    fixture.settle();
+    fixture.frame(vc_panel_tick(170.0));
+    assert_eq!(&*seen.borrow(), &[canvas]);
+    seen.borrow_mut().clear();
+    fixture.frame(vc_panel_tick(220.0));
+    assert_eq!(&*seen.borrow(), &[panel]);
+    seen.borrow_mut().clear();
+    fixture.frame(vec![Event::PointerButton { pos: Pos2::new(170.0,60.0), button: egui::PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }]);
+    fixture.frame(vec![Event::PointerButton { pos: Pos2::new(170.0,60.0), button: egui::PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }]);
+    fixture.frame(vc_panel_tick(170.0));
+    assert!(seen.borrow().contains(&canvas));
+    seen.borrow_mut().clear();
+    fixture.frame(vc_panel_tick(375.0));
+    assert!(!seen.borrow().contains(&canvas));
+}
+
+fn wheel_event(unit:"""),
+])
+
 def patch(root: Path) -> None:
     prepared = {}
     for relative, old, new in CHANGES:

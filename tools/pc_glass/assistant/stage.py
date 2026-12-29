@@ -193,7 +193,7 @@ replace_once(runtime,anchor,'''        if let Some((frame, at, dy, panel, panel_
             if let Some(owner) = target.map(|t| t.owner).filter(|_|dy != 0.0)
             {
                 state.shares.retain(|(id,_)| *id != owner);
-                state.recipients.push(owner);
+                state.recipients.push((owner, owner));
                 state.shares.push((owner,Wheel::new(Vec2::new(0.0,dy), Mods::NONE,
                     WheelUnit::Point, WheelPhase::Move).at(at)));
             }

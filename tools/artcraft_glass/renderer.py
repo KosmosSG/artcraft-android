@@ -160,9 +160,11 @@ fn clear_at(q:vec2f)->vec3f {
     let e = smoothstep(0.35,0.75,mix(lum,pane_lum,0.10));
     let tint = mix(vec3<f32>(0.12,0.155,0.19),vec3<f32>(0.075,0.09,0.12),e);
     let regular = mix(vivid/(1.0+1.20*lum),tint,0.29);
-    let transparent_ink = vivid*(0.76-0.35*e);
+    let transparent_ink = mix(vivid*(0.78-0.46*e),vec3f(0.08,0.09,0.11),0.12);
     let ink = select(regular,transparent_ink,clear_material);
-    let paper = mix(vivid*0.90,vec3<f32>(0.83,0.89,0.97),select(0.83,0.72,clear_material)-0.22*lum);
+    let paper = mix(vivid,vec3f(0.968,0.974,0.988),select(0.86,0.72,clear_material)-0.16*lum);
+    let falloff=clamp(0.5-local.y/max(2.0*halfsize.y,1.0),0.0,1.0);
+    let sheen=0.045*falloff*falloff;
     let facing = dot(n,-safe_unit(p.motion.xy));
     let front = pow(max(facing,0.0),4.5);
     let back = pow(max(-facing,0.0),4.5);
@@ -172,8 +174,8 @@ fn clear_at(q:vec2f)->vec3f {
     let glow_in = clamp((-d-1.0)/2.0,0.0,1.0);
     let glow = glow_in*pow(clamp(1.0-(-d-3.0)/band_w,0.0,1.0),1.5)*cov;
     let hair = clamp(1.0-abs(d+1.0)/2.0,0.0,1.0)*cov;
-    let spec = (hair*0.70*(front+back)+glow*0.10*front)*(1.0-0.35*press);
-    let result = clamp(select(ink,paper*(1.0-0.12*hair),light)+vec3<f32>(spec),vec3<f32>(0.0),vec3<f32>(1.0));
+    let spec = (hair*0.77*(front+back)+glow*0.16*front)*(1.0-0.35*press);
+    let result = clamp(select(ink,paper*(1.0-0.20*hair),light)+vec3<f32>(spec+sheen),vec3<f32>(0.0),vec3<f32>(1.0));
     return vec4f(mix(raw_at(base),result,cov*p.motion.z),1.);
 }
 '''
@@ -240,7 +242,7 @@ impl GlassState {
             d.get_temp::<u8>(egui::Id::new(if m.0=="dk.wheel.glass" {"dk.wheel.effective"} else {"dk.panel.mode"}))==Some(2)));
         // Marker bit 3 distinguishes standard lenses (true) from menu lenses (false).
         // PhotoCraft uses sigma 2 at mip 2 for Clear and mip 3 for dense Regular.
-        let blur=if !m.2 {if clear {17.0} else {21.0}} else if clear || (scale<=1.15 && !m.3) {11.0} else {16.0};
+        let blur=if !m.2 {if clear {15.0} else {22.0}} else if clear || (scale<=1.15 && !m.3) {14.0} else {21.0};
         let clip=rect.intersect(clip);
         let w=target.width(); let h=target.height();
         let x=(clip.min.x*scale).floor().clamp(0.,w as f32) as u32;

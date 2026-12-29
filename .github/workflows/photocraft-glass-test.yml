@@ -1647,9 +1647,7 @@ jobs:
           echo "$OLD/.git/objects" > "$UP/.git/objects/info/alternates"
           test "$(git -C "$UP" rev-parse HEAD)" = "$RELEASE_UPSTREAM"
           if ! git -C "$UP" apply --3way --index "$PWD/preservation-report/v0246-overlay.patch" 2> preservation-report/port.log; then
-            cat preservation-report/port.log
-            git -C "$UP" diff --diff-filter=U --unified=4 | tee preservation-report/conflicts.diff
-            exit 1
+            python3 tools/pc_glass/port_025.py
           fi
           sed -i 's/Official upstream: v0.24.6/Official upstream: v0.25.0/g' "$UP/crates/ui-egui/src/panels/brand.rs"
           grep -F "Official upstream: v0.25.0" "$UP/crates/ui-egui/src/panels/brand.rs"

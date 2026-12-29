@@ -40,3 +40,16 @@ mod tests {
         assert_eq!(choose_delta(None,f32::INFINITY),0.);
     }
 }
+
+// Convert Android horizontal scroll distance only for canvas view moves.
+pub fn trackpad_canvas_pan(x: f32, y: f32) -> (f32, f32) {
+    (-x, y)
+}
+
+#[test]
+fn canvas_pan_changes_only_horizontal_direction() {
+    assert_eq!(trackpad_canvas_pan(8., 0.), (-8., 0.));
+    assert_eq!(trackpad_canvas_pan(-3., 4.), (3., 4.));
+    assert_eq!(trackpad_canvas_pan(0., -6.), (0., -6.));
+    assert_eq!(trackpad_canvas_pan(0., 0.), (0., 0.));
+}

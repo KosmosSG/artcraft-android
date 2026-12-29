@@ -1748,6 +1748,12 @@ jobs:
           PY
           cargo install --path "$RUNNER_TEMP/pc-apk2/cargo-apk2" --offline --force
           cargo apk2 --version
+      - name: Restore ARM64 build intermediates for this test branch
+        uses: actions/cache/restore@v4
+        with:
+          path: build/photocraft/target
+          key: pc0250-arm64-v1-${{ github.sha }}
+          restore-keys: pc0250-arm64-v1-
       - name: Compile Android.1 candidate with disposable signer only
         shell: bash
         run: |
@@ -1856,6 +1862,13 @@ jobs:
           path: verified/
           if-no-files-found: error
           retention-days: 14
+      - name: Retain ARM64 dependencies for incremental fixes
+        if: failure()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: build/photocraft/target
+          key: pc0250-arm64-v1-${{ github.sha }}
       - name: Upload preservation evidence
         if: always()
         uses: actions/upload-artifact@v4

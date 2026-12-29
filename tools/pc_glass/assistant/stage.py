@@ -174,7 +174,7 @@ replace_once(runtime,anchor,'''    // Consume once, including when the vertical 
 ''' + anchor)
 anchor = '        (state.wake(now), readers)'
 replace_once(runtime,anchor,'''        if let Some((frame, at, dy, panel, panel_id)) = pc_layers
-            && pc_frame.saturating_sub(frame) <= 1 && !blocked && modal_family.is_none() && dy.is_finite()
+            && pc_frame.saturating_sub(frame) <= 1 && !held_by_modal && dy.is_finite()
         {
             // Only registered scrolling controls under the layer rows qualify.
             // Ignore available room: the collection clamps its own offset.

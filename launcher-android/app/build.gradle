@@ -15,8 +15,8 @@ android {
             minifyEnabled System.getenv('ARTCRAFT_OPTIMIZED_TEST') == '1'
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
             // Install alongside the official permanent-signed production launcher.
-            applicationIdSuffix '.test'
-            manifestPlaceholders = [launcherLabel: 'ArtCraft Launcher TEST']
+            applicationIdSuffix '.glasspreview'
+            manifestPlaceholders = [launcherLabel: 'ArtCraft Glass Preview']
         }
         release {
             minifyEnabled true

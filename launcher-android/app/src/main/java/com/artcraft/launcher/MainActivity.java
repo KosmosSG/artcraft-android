@@ -781,27 +781,19 @@ public final class MainActivity extends Activity {
     }
     /** Open the community project's canonical source repository. */
     private void openCommunityRepo(CatalogClient.App app) {
-        if(app.repo==null || !app.repo.matches("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")) {
-            notice("Community project link is unavailable");
-            return;
-        }
-        startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/"+app.repo)));
+        showPreviewNotice();
     }
 
     private void openUrl(String url) {
-        if(url==null || !url.startsWith("https://github.com/KosmosSG/artcraft-android/releases/")) {
-            openReleases();return;
-        }
-        startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));
+        showPreviewNotice();
     }
     private void openReleases() {
-        startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/KosmosSG/artcraft-android/releases")));
+        showPreviewNotice();
     }
 
     /** App-specific website section, never the unrelated repository-wide releases page. */
     private void openAppDownloads(CatalogClient.App app) {
-        Uri uri=Uri.parse("https://kosmossg.github.io/artcraft-android/#"+app.key);
-        startActivity(new Intent(Intent.ACTION_VIEW,uri));
+        showPreviewNotice();
     }
 
     /**
@@ -810,35 +802,7 @@ public final class MainActivity extends Activity {
      * must not disable Download or route to the unrelated all-app page.
      */
     private void lookupAppRelease(CatalogClient.App app,boolean download) {
-        if(!activeAppLookups.add(app.key)) {
-            notice("Already checking "+app.name+" releases…");return;
-        }
-        notice("Finding official "+app.name+" APK…");
-        final boolean includePreviews=settings.getBoolean("preview",true);
-        worker.execute(()->{
-            try {
-                Map<String,CatalogClient.Release> found=CatalogClient.fetch(includePreviews);
-                ui.post(()->{
-                    activeAppLookups.remove(app.key);
-                    if(isDestroyed() || !foregroundActive)return;
-                    if(includePreviews!=settings.getBoolean("preview",true)){refreshCatalog();return;}
-                    available.clear();available.putAll(found);
-                    catalogLoaded=true;
-                    updateCards();
-                    CatalogClient.Release release=found.get(app.key);
-                    if(release!=null) {
-                        if(download)confirmDownload(app,release);
-                        else openUrl(release.notesUrl);
-                    } else showAppDownloadFallback(app,false);
-                });
-            } catch(Exception e) {
-                ui.post(()->{
-                    activeAppLookups.remove(app.key);
-                    notice(app.name+" release lookup unavailable: "+e.getMessage());
-                    showAppDownloadFallback(app,true);
-                });
-            }
-        });
+        showPreviewNotice();
     }
 
     private void showAppDownloadFallback(CatalogClient.App app,boolean offline) {
@@ -942,8 +906,8 @@ public final class MainActivity extends Activity {
         menuItem(content,popup,"About ArtCraft Launcher",false,()->{
             launcherAlert()
                 .setTitle("ArtCraft Android Launcher")
-                .setMessage("v0.1.0-android.16  •  Liquid Glass candidate\\n\\n"+
-                    "Standalone hub for ArtCraft and community projects. APK installs require your approval. "+
+                .setMessage("v0.1.0-android.16  •  Offline Liquid Glass preview\\n\\n"+
+                    "This preview has no network or installation permissions. "+
                     "Published launcher updates must use a compatible signing certificate.")
                 .setPositiveButton("OK",null).show();
         });
@@ -1090,61 +1054,11 @@ public final class MainActivity extends Activity {
     }
 
     private void refreshCatalog() {
-        if(checking) return;
-        checking=true;
-        notice("Checking published ArtCraft releases…");
-        updateCards();
-        final boolean includePreviews=settings.getBoolean("preview",true);
-        worker.execute(()->{
-            try {
-                Map<String,CatalogClient.Release> result=CatalogClient.fetch(includePreviews);
-                ui.post(()->{
-                    checking=false;
-                    if(isDestroyed())return;
-                    if(includePreviews!=settings.getBoolean("preview",true)){refreshCatalog();return;}
-                    catalogLoaded=true;
-                    available.clear();available.putAll(result);
-                    updateCards();notice("Found matching releases for "+result.size()+" apps");
-                });
-            } catch(Exception e) {
-                ui.post(()->{checking=false;updateCards();notice("Update check unavailable: "+e.getMessage());});
-            }
-        });
+        showPreviewNotice();
     }
 
     private void checkLauncherUpdate(boolean startup) {
-        // The side-by-side TEST package cannot receive production launcher updates.
-        if(getPackageName().endsWith(".test")) {
-            if(!startup)notice("Launcher self-update is disabled in the parallel TEST app");
-            return;
-        }
-        if(checkingLauncher)return;
-        checkingLauncher=true;
-        if(!startup)notice("Checking published launcher updates…");
-        final boolean preview=settings.getBoolean("preview",true);
-        worker.execute(()->{
-            try {
-                CatalogClient.Release latest=CatalogClient.fetchLauncher(preview);
-                ui.post(()->{
-                    checkingLauncher=false;
-                    PackageInfo installed=installed(getPackageName());
-                    String current=installed==null?null:installed.versionName;
-                    if(latest==null) {
-                        if(!startup)notice("No eligible signed launcher release found on GitHub.");
-                    } else if(current==null ||
-                        ReleaseRules.compareVersions(latest.version,current)<=0) {
-                        if(!startup)notice("ArtCraft Launcher is up to date.");
-                    } else {
-                        showLauncherUpdate(latest,current);
-                    }
-                });
-            } catch(Exception e) {
-                ui.post(()->{
-                    checkingLauncher=false;
-                    if(!startup)notice("Launcher update check unavailable: "+e.getMessage());
-                });
-            }
-        });
+        if(!startup) showPreviewNotice();
     }
 
     private void showLauncherUpdate(CatalogClient.Release release,String installedVersion) {
@@ -1159,22 +1073,7 @@ public final class MainActivity extends Activity {
     }
 
     private void startLauncherDownload(CatalogClient.Release release) {
-        if(downloadBusy() || !queued.isEmpty()) {
-            notice("Finish the current download queue first.");return;
-        }
-        preparingDownload=true;
-        notice("Verifying launcher release checksum…");
-        worker.execute(()->{
-            try {
-                CatalogClient.Release exact=CatalogClient.fetchExact(null,release.tag,release.preview);
-                if(!CatalogClient.sameAsset(release,exact))throw new IllegalStateException("Release changed; review again");
-                String hash=CatalogClient.expectedSha256(exact);
-                ui.post(()->{preparingDownload=false;enqueueDownload("ArtCraft Launcher",getPackageName(),
-                    "launcher",exact,hash);});
-            } catch(Exception e) {
-                ui.post(()->{preparingDownload=false;notice("Launcher release rejected: "+e.getMessage());});
-            }
-        });
+        showPreviewNotice();
     }
 
     private void confirmDownload(CatalogClient.App app,CatalogClient.Release release) {
@@ -1194,23 +1093,7 @@ public final class MainActivity extends Activity {
     }
 
     private void startDownload(CatalogClient.App app,CatalogClient.Release release) {
-        if(downloadBusy()) {notice("Another download is active.");return;}
-        if(app.community || (installed(app.packageName)==null && TrustedSigners.forPackage(this,app.packageName)==null)) {
-            notice("Fresh install blocked: publisher certificate is not yet independently verified.");
-            return;
-        }
-        preparingDownload=true;
-        notice("Verifying published checksum for "+app.name+"…");
-        worker.execute(()->{
-            try {
-                CatalogClient.Release exact=CatalogClient.fetchExact(app,release.tag,release.preview);
-                if(!CatalogClient.sameAsset(release,exact))throw new IllegalStateException("Release changed; review again");
-                String sha=CatalogClient.expectedSha256(exact);
-                ui.post(()->{preparingDownload=false;enqueue(app,exact,sha);});
-            } catch(Exception e) {
-                ui.post(()->{preparingDownload=false;notice("Cannot verify "+app.name+" release: "+e.getMessage());});
-            }
-        });
+        showPreviewNotice();
     }
 
     private void enqueue(CatalogClient.App app,CatalogClient.Release release,String sha) {
@@ -1219,42 +1102,7 @@ public final class MainActivity extends Activity {
 
     private void enqueueDownload(String appName,String packageName,String appKey,
                                  CatalogClient.Release release,String sha) {
-        if(isDestroyed() || !foregroundActive || downloadBusy()) {notice("Return to the launcher and retry the selected download.");return;}
-        if(release.preview && !settings.getBoolean("preview",true)) {notice("Preview channel is disabled.");return;}
-        try {
-            if(!release.apkUrl.equals(CatalogClient.DOWNLOAD_PREFIX+release.tag+"/"+release.filename))
-                throw new IllegalStateException("Unexpected GitHub asset URL");
-            File directory=getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
-            if(directory==null) throw new IllegalStateException("Storage unavailable");
-            if(!sha.equals(release.digest) || !sha.matches("[0-9a-f]{64}")) throw new IllegalStateException("Invalid checksum");
-            if(directory.getUsableSpace()<release.size || getFilesDir().getUsableSpace()<release.size*2)
-                throw new IllegalStateException("Insufficient download or verification storage");
-            String filename="ArtCraft-"+appKey+"-"+release.version+"-"+sha.toLowerCase(Locale.ROOT)+".apk";
-            File local=new File(directory,filename);
-            if(local.exists() && !local.delete()) throw new IllegalStateException("Old APK could not be replaced");
-            DownloadManager.Request request=new DownloadManager.Request(Uri.parse(release.apkUrl));
-            request.setTitle(appName+" v"+release.version);
-            request.setDescription("ArtCraft Launcher – verified GitHub release");
-            request.setAllowedOverMetered(true);
-            request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-            request.setDestinationInExternalFilesDir(this,Environment.DIRECTORY_DOWNLOADS,filename);
-            java.util.ArrayList<DownloadQueue.Entry> remaining=new java.util.ArrayList<>(queued);
-            remaining.removeIf(e->e.key.equals(appKey) && e.tag.equals(release.tag) && e.digest.equals(sha));
-            long id=downloads.enqueue(request);
-            if(!settings.edit().putString("download_queue",DownloadQueue.encode(remaining))
-                .putLong("download_id",id).putString("download_file",filename)
-                .putString("download_sha",sha).putString("download_package",packageName)
-                .putString("download_version",release.version).putLong("download_size",release.size)
-                .putBoolean("download_preview",release.preview).commit()) {
-                downloads.remove(id);
-                throw new IllegalStateException("Unable to persist download record");
-            }
-            queued.clear();queued.addAll(remaining);
-            notice("Downloading "+appName+" inside ArtCraft Launcher…");
-            updateDownloadProgress();
-            ui.removeCallbacks(progressPoll);
-            ui.postDelayed(progressPoll,750);
-        } catch(Exception e) {notice("Download failed to start: "+e.getMessage());}
+        showPreviewNotice();
     }
 
     private void inspectDownload() {
@@ -1482,52 +1330,7 @@ public final class MainActivity extends Activity {
     }
 
     private void offerInstaller(File file,String pkg) {
-        if(settings.getBoolean("download_preview",true) && !settings.getBoolean("preview",true)) {
-            notice("This verified download is a preview. Enable preview or cancel the download.");return;
-        }
-        if(Build.VERSION.SDK_INT>=26 && !getPackageManager().canRequestPackageInstalls()) {
-            launcherAlert().setTitle("Allow APK installation")
-                .setMessage("Android must allow ArtCraft Launcher to request app installations. The system will ask you to confirm the individual APK separately.")
-                .setPositiveButton("Open Settings",(d,w)->{
-                    Intent i=new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                        Uri.parse("package:"+getPackageName()));
-                    startActivity(i);
-                }).setNegativeButton("Not now",null).show();
-        } else {
-            launcherAlert().setTitle("APK verified")
-                .setMessage("SHA-256, application identity and update compatibility checks passed. Continue to Android's installer?")
-.setNegativeButton("Not now",null)
-                .setPositiveButton("Continue",(d,w)->{
-                    // Rehash immediately before handing the file to Android; a verified file may
-                    // have changed while waiting for a user decision.
-                    if(checkingDownload)return;
-                    checkingDownload=true;updateDownloadProgress();
-                    final long expectedId=settings.getLong("download_id",-1L);
-                    final String digest=settings.getString("download_sha","");
-                    final String version=settings.getString("download_version","");
-                    worker.execute(()->{
-                        try {
-                            // The installer receives a private immutable copy, not external storage.
-                            File staged=stageVerifiedApk(file,pkg,version,digest);
-                            ui.post(()->{
-                                checkingDownload=false;updateDownloadProgress();
-                                if(!isDestroyed() && foregroundActive && settings.getLong("download_id",-1L)==expectedId) {
-                                    if(settings.edit().putString("install_staged",staged.getName()).commit())
-                                        openInstaller(staged,pkg);
-                                    else notice("Could not authorize the verified APK URI.");
-                                }
-                            });
-                        } catch(Exception e) {
-                            ui.post(()->{
-                                checkingDownload=false;
-                                if(settings.getLong("download_id",-1L)==expectedId) {
-                                    cancelDownload();notice("Install blocked: "+e.getMessage());
-                                }
-                            });
-                        }
-                    });
-                }).show();
-        }
+        showPreviewNotice();
     }
 
     private File stageVerifiedApk(File source,String pkg,String version,String digest) throws Exception {
@@ -1559,17 +1362,7 @@ public final class MainActivity extends Activity {
     }
 
     private void openInstaller(File file,String pkg) {
-        try {
-            Uri uri=new Uri.Builder().scheme("content").authority(getPackageName()+".apks")
-                .appendPath(file.getName()).build();
-            Intent intent=new Intent(Intent.ACTION_VIEW);
-            intent.setDataAndType(uri,"application/vnd.android.package-archive");
-            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            startActivity(intent);
-        } catch(Exception e) {
-            notice("Android installer unavailable: "+e.getMessage());
-        }
+        showPreviewNotice();
     }
 
     private boolean downloadBusy() {
@@ -1588,36 +1381,7 @@ public final class MainActivity extends Activity {
     }
 
     private void reviewBatch(boolean updates) {
-        if(checking || preparingDownload) {notice("Wait for the current release check.");return;}
-        if(!catalogLoaded) {refreshCatalog();notice("Check releases first, then open the batch action again.");return;}
-        java.util.ArrayList<CatalogClient.App> apps=new java.util.ArrayList<>();
-        java.util.ArrayList<CatalogClient.Release> releases=new java.util.ArrayList<>();
-        java.util.ArrayList<String> labels=new java.util.ArrayList<>();
-        for(CatalogClient.App app:CatalogClient.APPS) {
-            if(app.community || queued.stream().anyMatch(e->e.key.equals(app.key))
-                    || app.packageName.equals(settings.getString("download_package","")))continue;
-            CatalogClient.Release release=available.get(app.key);
-            PackageInfo prior=installed(app.packageName);
-            if(release==null || (!settings.getBoolean("preview",true) && release.preview))continue;
-            if(updates ? prior==null || ReleaseRules.compareVersions(release.version,prior.versionName)<=0
-                       : prior!=null || TrustedSigners.forPackage(this,app.packageName)==null)continue;
-            apps.add(app);releases.add(release);labels.add(app.name+"  v"+release.version+(release.preview?" · Preview":""));
-        }
-        if(apps.isEmpty()) {notice("No eligible "+(updates?"updates":"verified fresh installs")+" in the selected channel.");return;}
-        boolean[] selected=new boolean[apps.size()];
-        java.util.Arrays.fill(selected,true);
-        launcherAlert().setTitle(updates?"Update selected apps":"Install selected apps")
-            .setMultiChoiceItems(labels.toArray(new String[0]),selected,(dialog,index,checked)->selected[index]=checked)
-            .setNegativeButton("Cancel",null)
-            .setPositiveButton("Add to queue",(dialog,which)->{
-                for(int i=0;i<apps.size();i++)if(selected[i] && queued.size()<DownloadQueue.MAX) {
-                    CatalogClient.App app=apps.get(i);
-                    CatalogClient.Release release=releases.get(i);
-                    if(queued.stream().noneMatch(e->e.key.equals(app.key)))
-                        queued.add(new DownloadQueue.Entry(app.key,release.tag,release.preview,release.digest,release.size));
-                }
-                if(persistQueue()){updateDownloadProgress();if(!downloadBusy())startNext();}
-            }).show();
+        showPreviewNotice();
     }
 
     private void showQueue() {
@@ -1635,35 +1399,7 @@ public final class MainActivity extends Activity {
     }
 
     private void startNext() {
-        if(downloadBusy() || queued.isEmpty())return;
-        DownloadQueue.Entry entry=queued.get(0);
-        CatalogClient.App app=appForKey(entry.key);
-        if(app==null || (!settings.getBoolean("preview",true) && entry.preview)) {
-            queued.remove(0);persistQueue();updateDownloadProgress();
-            notice("Queued release is no longer eligible in this channel.");return;
-        }
-        preparingDownload=true;
-        notice("Revalidating queued "+app.name+" release…");
-        worker.execute(()->{
-            try {
-                CatalogClient.Release release=CatalogClient.fetchExact(app,entry.tag,entry.preview);
-                if(!entry.digest.equals(release.digest) || entry.size!=release.size || entry.preview!=release.preview)
-                    throw new IllegalStateException("Selected release asset changed; remove and review again");
-                String digest=CatalogClient.expectedSha256(release);
-                ui.post(()->{
-                    preparingDownload=false;
-                    if(isDestroyed() || !foregroundActive || queued.isEmpty() || !queued.get(0).equals(entry))return;
-                    if(!settings.getBoolean("preview",true) && release.preview) {notice("Preview channel is disabled.");return;}
-                    PackageInfo prior=installed(app.packageName);
-                    if(prior!=null && ReleaseRules.compareVersions(release.version,prior.versionName)<=0) {
-                        queued.remove(0);persistQueue();updateDownloadProgress();notice("Already installed or newer; select Next.");return;
-                    }
-                    enqueue(app,release,digest);
-                });
-            } catch(Exception e) {
-                ui.post(()->{preparingDownload=false;updateDownloadProgress();notice("Queue paused: "+e.getMessage()+". Tap Next to retry or clear waiting.");});
-            }
-        });
+        showPreviewNotice();
     }
 
     private void reconcileInstalledDownload() {
@@ -1703,6 +1439,12 @@ public final class MainActivity extends Activity {
                 return dialog;
             }
         };
+    }
+
+    private void showPreviewNotice() {
+        launcherAlert().setTitle("Liquid Glass preview")
+                .setMessage("This offline build lets you try the menus and app details. Downloads, updates and installations are disabled.")
+                .setPositiveButton("OK",null).show();
     }
 
     private void notice(String message) {

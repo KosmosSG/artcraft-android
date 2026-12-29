@@ -1,10 +1,10 @@
-name: WordCraft 0.22 Dialog optics R5 ARM64 test
+name: WordCraft 0.22 Deck-style Save As R6 ARM64 test
 
 on:
   workflow_dispatch:
   push:
     branches:
-      - integration/wordcraft-v0220-optics-r5-20261229
+      - integration/wordcraft-v0220-deck-dialog-r6-20261229
     paths:
       - '.github/workflows/wordcraft-v0210-android1-upstream-test.yml'
 
@@ -13,26 +13,26 @@ permissions:
   actions: read
 
 concurrency:
-  group: wordcraft-0220-optics-r5
+  group: wordcraft-0220-deck-dialog-r6
   cancel-in-progress: true
 
 jobs:
   isolated-candidate:
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/wordcraft-v0220-optics-r5-20261229'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/wordcraft-v0220-deck-dialog-r6-20261229'
     runs-on: ubuntu-24.04
     timeout-minutes: 110
     env:
       TAG: wordcraft-v0.22.0-android.1
       APK: WordCraft-v0.22.0-android.1-arm64-v8a.apk
       APP: wordcraft
-      PACKAGE: com.artcraft.wordcraft.v0220test5
+      PACKAGE: com.artcraft.wordcraft.v0220test6
       VERSION: 0.22.0-android.1
       VERSION_CODE: '100022001'
       WORDCRAFT_UPSTREAM_COMMIT: e059dd7ec2d5477a367195d7789ad085a39a8368
       WORDCRAFT_BUILDER_COMMIT: ac54d62d9d2d6f663295a4afd8972a7a3e79f9af
       WORDCRAFT_VERSION_NAME: 0.22.0-android.1
       WORDCRAFT_CANDIDATE_VERSION_CODE: "100022001"
-      WORDCRAFT_PACKAGE: com.artcraft.wordcraft.v0220test5
+      WORDCRAFT_PACKAGE: com.artcraft.wordcraft.v0220test6
 
     steps:
       - name: Checkout WordCraft-only candidate
@@ -216,7 +216,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$WORDCRAFT_PACKAGE" = "com.artcraft.wordcraft.v0220test5"
+          test "$WORDCRAFT_PACKAGE" = "com.artcraft.wordcraft.v0220test6"
           python3 - <<'PY'
           from pathlib import Path
           workflow = Path(".github/workflows/wordcraft-v0152-android11-pan-first-test.yml").read_text()
@@ -290,7 +290,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$WORDCRAFT_PACKAGE" = "com.artcraft.wordcraft.v0220test5"
+          test "$WORDCRAFT_PACKAGE" = "com.artcraft.wordcraft.v0220test6"
           test "$WORDCRAFT_UPSTREAM_COMMIT" = "e059dd7ec2d5477a367195d7789ad085a39a8368"
           test -f wordcraft/android/test_wordcraft_android11_panfirst.py
           test -f wordcraft/android/patch_builder.py
@@ -785,10 +785,10 @@ jobs:
 
               private android.graphics.drawable.Drawable pcFormatTint(boolean clear) {
                   android.graphics.drawable.GradientDrawable tint = new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                          clear ? new int[]{0xa52b3039,0xb10c0e14,0xa5181c24}
-                                : new int[]{0xcd282b33,0xd215181f,0xc523252e});
-                  if (!wcPanelDark) tint.setColors(clear ? new int[]{0xa0ffffff,0x78eff3f7,0x98fafcff} : new int[]{0xd9ffffff,0xbfe9eef4,0xd2f9fbff});
-                  tint.setCornerRadius(wcDp(15));
+                          clear ? new int[]{0xbc202020,0xbf151515,0xbc191919}
+                                : new int[]{0xd6202020,0xd81b1b1b,0xd51c1c1c});
+                  if (!wcPanelDark) tint.setColors(clear ? new int[]{0xb8fafafa,0xacf2f2f2,0xb6f8f8f8} : new int[]{0xe3ffffff,0xd9f4f4f4,0xe2fafafa});
+                  tint.setCornerRadius(wcDp(13));
                   final boolean ink=wcPanelDark;
                   android.graphics.drawable.ShapeDrawable rim=new android.graphics.drawable.ShapeDrawable(){
                       final android.graphics.RectF rect=new android.graphics.RectF();
@@ -805,13 +805,13 @@ jobs:
                               new float[]{0f,0.20f,0.77f,1f},android.graphics.Shader.TileMode.CLAMP));
                       }
                       @Override public void draw(android.graphics.Canvas canvas){
-                          float r=wcDp(15)-line/2;canvas.drawRoundRect(rect,r,r,getPaint());
+                          float r=wcDp(13)-line/2;canvas.drawRoundRect(rect,r,r,getPaint());
                       }
                   };
                   android.graphics.drawable.GradientDrawable glint=new android.graphics.drawable.GradientDrawable(
                           android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                          new int[]{ink?0x1affffff:0x59ffffff,0x00ffffff,ink?0x14000000:0x0c324a64});
-                  glint.setCornerRadius(wcDp(15));
+                          new int[]{ink?0x08ffffff:0x26ffffff,0x00ffffff,ink?0x06000000:0x05000000});
+                  glint.setCornerRadius(wcDp(13));
                   return new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{tint,glint,rim});
               }
 
@@ -842,7 +842,7 @@ jobs:
                                   m.setScale((float)w/bmp.getWidth(),(float)h/bmp.getHeight());
                                   photo.setLocalMatrix(m);
                                   float[] corners=new float[8];
-                                  java.util.Arrays.fill(corners,(float)wcDp(15));
+                                  java.util.Arrays.fill(corners,(float)wcDp(13));
                                   android.graphics.drawable.ShapeDrawable plate=new android.graphics.drawable.ShapeDrawable(
                                       new android.graphics.drawable.shapes.RoundRectShape(corners,null,null));
                                   plate.getPaint().setFilterBitmap(true);
@@ -863,7 +863,7 @@ jobs:
                                               "return half4(c.rgb+half3(spec*0.52),1.0);}");
                                           lens.setInputShader("scene",photo);
                                           lens.setFloatUniform("size",(float)w,(float)h);
-                                          lens.setFloatUniform("rad",(float)wcDp(15));
+                                          lens.setFloatUniform("rad",(float)wcDp(13));
                                           plate.getPaint().setShader(lens);
                                       } catch (RuntimeException unsupported) { /* retain filtered bitmap */ }
                                   }
@@ -884,15 +884,15 @@ jobs:
                   states.addState(new int[]{android.R.attr.state_pressed},wcShape(primary?0xff164aa9:0x372a68b7,0x885193ef,22));
                   states.addState(new int[]{android.R.attr.state_focused},wcShape(primary?0xff215fbd:0x242a68b7,0xff5299ed,22));
                   states.addState(new int[]{android.R.attr.state_hovered},wcShape(primary?0xff2066cf:0x222a68b7,0x805193ef,22));
-                  states.addState(new int[]{},wcShape(primary ? 0xff215db6 : (wcPanelDark?0x38101924:0x62ffffff),
-                          primary ? 0xff3574cd : (wcPanelDark?0x76ffffff:0x5725384b),22));
+                  states.addState(new int[]{},wcShape(primary ? 0xff215db6 : 0x00000000,
+                          primary ? 0xff3574cd : (wcPanelDark?0x82ffffff:0x54000000),22));
                   return states;
               }
 
               // Filter the small PixelCopy buffer off the UI thread. Never blur labels or controls.
               private static void pcSmoothBackdrop(android.graphics.Bitmap bitmap, boolean clear, boolean lightPanel, Runnable apply) {
                   android.os.AsyncTask.THREAD_POOL_EXECUTOR.execute(() -> {
-                      int w=bitmap.getWidth(), h=bitmap.getHeight(), radius=lightPanel ? (clear ? 9 : 14) : (clear ? 9 : 15);
+                      int w=bitmap.getWidth(), h=bitmap.getHeight(), radius=lightPanel ? (clear ? 6 : 10) : (clear ? 5 : 9);
                       int[] pixels=new int[w*h], scratch=new int[w*h];
                       bitmap.getPixels(pixels,0,w,0,0,w,h);
                       for (int i=0;i<3;i++) {
@@ -926,19 +926,19 @@ jobs:
               }
               private void wcShowSaveFormat(long id, String stem, String[] names, String[] exts, boolean dark) {
                   final int glassMode=wcGlassMode(); wcPanelDark=dark;
-                  final boolean glass=glassMode!=0 && dark;
+                  final boolean glass=glassMode!=0;
                   final int bg = glass ? 0 : dark ? 0xff202020 : 0xffffffff;
-                  final int fg = dark ? 0xffeeeeee : 0xff20242a;
+                  final int fg = dark ? 0xffffffff : 0xff1a1d23;
                   final int muted = glass && dark ? 0xffe4e8ef : dark ? 0xffb8b8b8 : glass ? 0xff36475d : 0xff667085;
-                  final int edge = glass ? (dark ? 0x61ffffff : 0x55384a61) : dark ? 0xff414141 : 0xffd5d9df;
-                  final int field = glass ? (dark ? 0x6411141a : 0x97ffffff) : dark ? 0xff303030 : 0xfff4f5f7;
+                  final int edge = glass ? (dark ? 0x82ffffff : 0x54000000) : dark ? 0xff414141 : 0xffd5d9df;
+                  final int field = glass ? (dark ? 0x50000000 : 0x9bffffff) : dark ? 0xff303030 : 0xfff4f5f7;
                   final int active = dark ? 0xff3b465a : 0xffe7efff;
                   final int blue = 0xff2458c6;
                   final android.app.Dialog dialog = new android.app.Dialog(this);
                   dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
                   android.widget.LinearLayout panel = new android.widget.LinearLayout(this);
                   panel.setOrientation(android.widget.LinearLayout.VERTICAL);
-                  panel.setPadding(wcDp(20), wcDp(19), wcDp(20), wcDp(16));
+                  panel.setPadding(wcDp(19), wcDp(18), wcDp(19), wcDp(19));
                   if (!glass) panel.setBackground(wcShape(bg, edge, 10));
 
                   android.widget.TextView title = wcText("Save As", 22, fg, false);
@@ -946,7 +946,7 @@ jobs:
                   panel.addView(title, new android.widget.LinearLayout.LayoutParams(-1, -2));
                   android.widget.TextView nameLabel = wcText("File name", 13, fg, false);
                   android.widget.LinearLayout.LayoutParams nameLabelParams = new android.widget.LinearLayout.LayoutParams(-1, -2);
-                  nameLabelParams.topMargin = wcDp(15); nameLabelParams.bottomMargin = wcDp(5);
+                  nameLabelParams.topMargin = wcDp(12); nameLabelParams.bottomMargin = wcDp(5);
                   panel.addView(nameLabel, nameLabelParams);
                   final android.widget.EditText filename = new android.widget.EditText(this);
                   filename.setSingleLine(true);
@@ -956,24 +956,24 @@ jobs:
                   filename.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
                   filename.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
                   filename.setPadding(wcDp(10), 0, wcDp(10), 0);
-                  filename.setBackground(wcShape(field, edge, glass ? 8 : 5));
+                  filename.setBackground(wcShape(field, edge, glass ? 6 : 5));
                   filename.setText(stem); filename.setSelectAllOnFocus(true);
                   filename.setOnFocusChangeListener((v, focused) ->
-                      filename.setBackground(wcShape(field, focused ? blue : edge, glass ? 8 : 5)));
-                  panel.addView(filename, new android.widget.LinearLayout.LayoutParams(-1, wcDp(42)));
+                      filename.setBackground(wcShape(field, focused ? blue : edge, glass ? 6 : 5)));
+                  panel.addView(filename, new android.widget.LinearLayout.LayoutParams(-1, wcDp(38)));
                   android.widget.TextView label = wcText("File format", 13, fg, false);
                   android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(-1, -2);
-                  lp.topMargin = wcDp(15); lp.bottomMargin = wcDp(5);
+                  lp.topMargin = wcDp(12); lp.bottomMargin = wcDp(5);
                   panel.addView(label, lp);
 
                   final int[] selected = {0};
                   final android.widget.LinearLayout combo = new android.widget.LinearLayout(this);
                   combo.setGravity(android.view.Gravity.CENTER_VERTICAL);
                   combo.setPadding(wcDp(10), 0, wcDp(10), 0);
-                  combo.setBackground(wcShape(field, edge, glass ? 8 : 5));
+                  combo.setBackground(wcShape(field, edge, glass ? 6 : 5));
                   combo.setFocusable(true); combo.setClickable(true);
                   combo.setContentDescription("File format, " + names[0]);
-                  android.widget.TextView value = wcText(names[0], 14, fg, false);
+                  android.widget.TextView value = wcText(names[0], 13, fg, false);
                   value.setSingleLine(true);
                   value.setEllipsize(android.text.TextUtils.TruncateAt.END);
                   combo.addView(value, new android.widget.LinearLayout.LayoutParams(0, -1, 1f));
@@ -1038,7 +1038,7 @@ jobs:
                               list.setBackground(pcFormatTint(glassMode==2));
                               list.setClipToOutline(true);
                               list.setOutlineProvider(new android.view.ViewOutlineProvider(){
-                                  @Override public void getOutline(android.view.View v,android.graphics.Outline o){o.setRoundRect(0,0,v.getWidth(),v.getHeight(),wcDp(15));}
+                                  @Override public void getOutline(android.view.View v,android.graphics.Outline o){o.setRoundRect(0,0,v.getWidth(),v.getHeight(),wcDp(13));}
                               });
                               pcWatchGlass(list,glassMode==2,null);
                           }
@@ -1061,21 +1061,21 @@ jobs:
                       return false;
                   });
                   combo.setOnFocusChangeListener((v, focused) ->
-                      combo.setBackground(wcShape(field, focused ? blue : edge, glass ? 8 : 5)));
+                      combo.setBackground(wcShape(field, focused ? blue : edge, glass ? 6 : 5)));
 
                   android.widget.LinearLayout footer = new android.widget.LinearLayout(this);
                   footer.setGravity(android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL);
                   android.widget.LinearLayout.LayoutParams fp = new android.widget.LinearLayout.LayoutParams(-1, -2);
-                  fp.topMargin = wcDp(18);
+                  fp.topMargin = wcDp(14);
                   panel.addView(footer, fp);
                   android.widget.Button cancel = new android.widget.Button(this);
                   cancel.setAllCaps(false); cancel.setText("Cancel"); cancel.setTextColor(fg);
                   cancel.setBackground(glass ? pcSaveButtons(false) : wcShape(field, edge, 5));
-                  footer.addView(cancel, new android.widget.LinearLayout.LayoutParams(wcDp(88), wcDp(36)));
+                  footer.addView(cancel, new android.widget.LinearLayout.LayoutParams(wcDp(84), wcDp(38)));
                   android.widget.Button next = new android.widget.Button(this);
                   next.setAllCaps(false); next.setText("Choose location"); next.setTextColor(0xffffffff);
                   next.setBackground(glass ? pcSaveButtons(true) : wcShape(blue, 0, 5));
-                  android.widget.LinearLayout.LayoutParams np = new android.widget.LinearLayout.LayoutParams(wcDp(136), wcDp(36));
+                  android.widget.LinearLayout.LayoutParams np = new android.widget.LinearLayout.LayoutParams(wcDp(138), wcDp(38));
                   np.leftMargin = wcDp(8); footer.addView(next, np);
                   cancel.setOnClickListener(v -> dialog.cancel());
                   final Runnable chooseLocation = () -> {
@@ -1127,13 +1127,14 @@ jobs:
                       w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
                       android.view.WindowManager.LayoutParams attrs = w.getAttributes();
                       if (glass) {
+                          w.setElevation(0f);
                           w.setBackgroundDrawable(pcFormatTint(false));
                           pcWatchGlass(w.getDecorView(),glassMode==2,w);
                       }
-                      attrs.dimAmount = glass ? (dark ? 0.21f : 0.16f) : 0.32f; w.setAttributes(attrs);
+                      attrs.dimAmount = glass ? (dark ? 0.38f : 0.26f) : 0.32f; w.setAttributes(attrs);
                       w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN |
                           android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-                      w.setLayout(Math.min(wcDp(410), getResources().getDisplayMetrics().widthPixels - wcDp(24)), -2);
+                      w.setLayout(Math.min(wcDp(408), getResources().getDisplayMetrics().widthPixels - wcDp(24)), -2);
                   }
                   combo.requestFocus();
               }
@@ -1156,7 +1157,11 @@ jobs:
                                   if (!extensions[i].matches("[a-z0-9]{1,12}")) throw new IllegalArgumentException("Invalid save format");
                               }
                               String stem = wcSaveStem(original, extensions);
-                              wcShowSaveFormat(id, stem, names, extensions, request.optBoolean("dark", false));
+                              String wcMode=request.optString("theme","");
+                              boolean wcNight="system".equalsIgnoreCase(wcMode) ?
+                                  (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES :
+                                  request.optBoolean("dark", false);
+                              wcShowSaveFormat(id, stem, names, extensions, wcNight);
                           } catch (Exception e) { enqueueError(id, "save", e.toString()); }
                       });
                       return;
@@ -1207,7 +1212,7 @@ jobs:
                   let types: Vec<_> = request.filters.iter().filter_map(|f| f.extensions.first().map(|ext|
                       serde_json::json!({"name": f.name, "ext": ext}))).collect();
                   let suggested = if types.len() > 1 && bytes.is_none() {
-                      format!("WC_SAVE_TYPES:{}", serde_json::json!({"name": name, "types": types, "dark": egui::glass::wc_dark(&self.ctx)}))
+                      format!("WC_SAVE_TYPES:{}", serde_json::json!({"name": name, "types": types, "dark": egui::glass::wc_dark(&self.ctx), "theme": self.ctx.data(|d|d.get_temp::<String>(egui::Id::new("wc_menu_interface_theme")))}))
                   } else { name };
                   let mut pending = self.state.wc_saves.lock().unwrap_or_else(|e| e.into_inner());
                   let busy = pending.values().any(|t| t.answer.is_none());
@@ -1293,7 +1298,7 @@ jobs:
                       let files = WcSafFiles { inner: std::sync::Arc::new(files),
                           bridge: shell.saf_bridge.clone_ref(), state: std::sync::Arc::clone(&shell.saf_state), ctx: ctx.clone() };
                       let host = std::sync::Arc::new(craft::host::Host::builder(wordcraft_ui_egui::APP)''')
-          s = once(s, '.app_id("com.artcraft.wordcraft.candidate_v0201clean7")', '.app_id("com.artcraft.wordcraft.v0220test5")')
+          s = once(s, '.app_id("com.artcraft.wordcraft.candidate_v0201clean7")', '.app_id("com.artcraft.wordcraft.v0220test6")')
           shell.write_text(s)
           
           # A staged path is not saved until ContentResolver has acknowledged its write.
@@ -1848,7 +1853,7 @@ jobs:
           python3 wordcraft/android/adaptive_safe.py builder wordcraft
           cd builder
           python3 "$GITHUB_WORKSPACE/glass-source/tools/artcraft_glass/install.py" . wordcraft
-          bash build.sh -wordcraft -packagename=com.artcraft.wordcraft.v0220test5 -appicon="$GITHUB_WORKSPACE/wordcraft/android/icon/wordcraft-approved-192.png"
+          bash build.sh -wordcraft -packagename=com.artcraft.wordcraft.v0220test6 -appicon="$GITHUB_WORKSPACE/wordcraft/android/icon/wordcraft-approved-192.png"
           test -s output/wordcraft-0.22.0-android.1.apk
 
       - name: Verify the compiled Android workspace retained the audited lockfile
@@ -1902,7 +1907,7 @@ jobs:
           grep -F "mipmap/ic_launcher" /tmp/wordcraft-packed-resources.txt
           grep -F "drawable/ic_launcher_foreground" /tmp/wordcraft-packed-resources.txt
           badging="$("$aapt2" dump badging "$apk")"
-          printf '%s\n' "$badging" | grep -F "name='com.artcraft.wordcraft.v0220test5'"
+          printf '%s\n' "$badging" | grep -F "name='com.artcraft.wordcraft.v0220test6'"
           printf '%s\n' "$badging" | grep -F "versionCode='100022001'"
           printf '%s\n' "$badging" | grep -F "versionName='0.22.0-android.1'"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk"
@@ -1919,12 +1924,12 @@ jobs:
           apk="builder/output/wordcraft-0.22.0-android.1.apk"
           aapt2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
           apksigner="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          "$aapt2" dump badging "$apk" | grep -F "name='com.artcraft.wordcraft.v0220test5'"
+          "$aapt2" dump badging "$apk" | grep -F "name='com.artcraft.wordcraft.v0220test6'"
           "$apksigner" verify --verbose --print-certs "$apk" > /tmp/word-updater-cert.txt
           ! grep -qi "C05372EA57ECF5571A7AC27716179606A2A1A8E57F213D1E3E8BEB41F4360B65" /tmp/word-updater-cert.txt
           # The generated Java source directory follows the candidate package;
           # never carry forward old candidate package paths from other builds.
-          test "$WORDCRAFT_PACKAGE" = "com.artcraft.wordcraft.v0220test5"
+          test "$WORDCRAFT_PACKAGE" = "com.artcraft.wordcraft.v0220test6"
           java_pkg="$(printf '%s' "$WORDCRAFT_PACKAGE" | tr '.' '/')"
           test -f "builder/source/wordcraft/apps/wordcraft-android/java/$java_pkg/ArtCraftUpdater.java"
           grep -F 'mod updater;' builder/source/wordcraft/apps/wordcraft-android/src/lib.rs
@@ -1975,7 +1980,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           compression-level: 0
-          name: wordcraft-v0220-optics-r5-test
+          name: wordcraft-v0220-deck-dialog-r6-test
           path: |
             candidate/*.apk
             candidate/SHA256SUMS.txt

@@ -2,6 +2,19 @@
 use crate::SlideApp;
 use egui::{Color32,Context,Id,Pos2,Shape,Stroke,pos2,FontId,vec2};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool,Ordering};
+fn setting()->&'static AtomicBool {
+    static ON:std::sync::OnceLock<AtomicBool>=std::sync::OnceLock::new();
+    ON.get_or_init(||AtomicBool::new(Wheel::path().and_then(|p|std::fs::read_to_string(p.with_extension("enabled")).ok()).as_deref()!=Some("0")))
+}
+pub fn enabled()->bool {setting().load(Ordering::Acquire)}
+pub(crate) fn set_enabled(on:bool){
+    setting().store(on,Ordering::Release);
+    if let Some(path)=Wheel::path(){
+        if let Some(dir)=path.parent(){let _=std::fs::create_dir_all(dir);}
+        let _=std::fs::write(path.with_extension("enabled"),if on{"1"}else{"0"});
+    }
+}
 static WAKE:Mutex<Option<Context>>=Mutex::new(None);
 static NEXT:Mutex<Option<(f32,f32,bool)>>=Mutex::new(None);
 pub fn request(x:f32,y:f32){

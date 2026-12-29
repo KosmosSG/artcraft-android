@@ -51,15 +51,36 @@ def patch(path,a,b):
     p.write_text(data.replace(a,b))
 java='templates/android/SafActivity.java'
 patch(java,'public final class __CLASS__ extends NativeActivity {','''public final class __CLASS__ extends NativeActivity {
-    private static native void dkWheel(float x,float y,boolean erase);
+    private volatile boolean dkEnabled=true;
+    private final java.util.concurrent.atomic.AtomicInteger dkPending=new java.util.concurrent.atomic.AtomicInteger();
+    private int dkDevice=-1;
+    private long dkRefresh;
+    private boolean dkNamedPen(android.view.InputDevice d) {
+        if(d==null || d.getName()==null)return false;
+        String name=d.getName().toLowerCase(java.util.Locale.ROOT);
+        return name.contains("magic-pencil") || name.contains("pencil") ||
+            name.contains("stylus") || name.contains("honor pen");
+    }
+    public long dkWheelTakeSignal(boolean enabled){
+        dkEnabled=enabled;
+        long now=android.os.SystemClock.uptimeMillis();
+        if(enabled && now>=dkRefresh){
+            dkRefresh=now+1000;
+            dkDevice=-1;
+            for(int id:android.view.InputDevice.getDeviceIds()){
+                android.view.InputDevice d=android.view.InputDevice.getDevice(id);
+                if(dkNamedPen(d) && d.supportsSource(android.view.InputDevice.SOURCE_DPAD)){dkDevice=id;break;}
+                if(dkNamedPen(d))dkDevice=id;
+            }
+        }
+        return ((long)dkDevice<<32) | dkPending.getAndSet(0);
+    }
     private long dkLastSingle=-1000,dkLastDouble=-1000;
     private boolean dkPencilKey(KeyEvent event) {
         final int code=event.getKeyCode();
         if(code!=KeyEvent.KEYCODE_DPAD_DOWN && code!=KeyEvent.KEYCODE_DPAD_UP)return false;
         android.view.InputDevice device=event.getDevice();
-        if(device==null || device.getName()==null)return false;
-        String name=device.getName().toLowerCase(java.util.Locale.ROOT);
-        if(!name.contains("magic-pencil") && !name.contains("magic pencil") && !name.contains("magicpencil"))return false;
+        if(!dkEnabled || (!dkNamedPen(device) && !event.isFromSource(android.view.InputDevice.SOURCE_STYLUS)))return false;
         if(event.getAction()==KeyEvent.ACTION_UP && !event.isCanceled()){
             boolean erase=code==KeyEvent.KEYCODE_DPAD_UP;
             long now=android.os.SystemClock.uptimeMillis();
@@ -78,10 +99,9 @@ patch(java,'public final class __CLASS__ extends NativeActivity {','''public fin
         long now=android.os.SystemClock.uptimeMillis();
         if(!erase && now-dkLast<260) return;
         dkLast=now;
-        try {
-            System.loadLibrary("deckcraft_android");
-            dkWheel(dkX,dkY,erase);
-        } catch(UnsatisfiedLinkError e) {android.util.Log.e("DeckCraft","Wheel bridge unavailable",e);}
+        int x=Math.max(0,Math.min(16383,Math.round(dkX*16383)));
+        int y=Math.max(0,Math.min(16383,Math.round(dkY*16383)));
+        if(dkEnabled)dkPending.set(((erase?2:1)<<28)|(x<<14)|y);
     }
     private android.view.View dkHoverSurface;
     private boolean dkHoverObserverInstalled=false;
@@ -121,7 +141,7 @@ patch(java,'public final class __CLASS__ extends NativeActivity {','''public fin
         decor.post(()->dkInstallNativeHover());
     }
     private boolean dkPen(MotionEvent m) {
-        if(m==null || m.getPointerCount()==0)return false;
+        if(!dkEnabled || m==null || m.getPointerCount()==0)return false;
         int tool=m.getToolType(0);
         if(tool!=MotionEvent.TOOL_TYPE_STYLUS && tool!=MotionEvent.TOOL_TYPE_ERASER)return false;
         android.view.View root=getWindow().getDecorView();
@@ -141,7 +161,7 @@ for sig,arg in [('dispatchTouchEvent(MotionEvent e)','e'),('dispatchGenericMotio
 key='public boolean dispatchKeyEvent(KeyEvent event) {'
 patch(java,key,key+'''
         if(dkPencilKey(event))return true;
-        if(event.getKeyCode()==308 || event.getKeyCode()==309) {
+        if(dkEnabled && event.getKeyCode()>=308 && event.getKeyCode()<=311) {
             if(event.getAction()==KeyEvent.ACTION_DOWN && event.getRepeatCount()==0)dkOpen();
             return true;
         }''')
@@ -152,16 +172,6 @@ patch(fonts,"        report_user_fonts(linked, &state);\n        remember_font_s
 patch(fonts,"            let link = dir.join(name);","            let link = dir.join(name);\n            if std::fs::read_link(&link).ok().as_ref()==Some(&path){if from_user {user_files+=1;}continue;}")
 patch("lib/build-common.sh","\nbuild_native_library\n",'''
 (cd "$GITHUB_WORKSPACE" && python3 suite/deckcraft/android/platform021/glass/stage_glass.py)
-cat >> src/lib.rs <<'RUST'
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_com_artcraft_deckcraft_candidate_1v0210a6_DeckCraftActivity_dkWheel(
-    _: *mut std::ffi::c_void, _: *mut std::ffi::c_void, x:f32, y:f32, erase:u8
-) {
-    deckcraft_ui_egui::android_wheel::pen_request(x,y,erase!=0);
-
-}
-RUST
 build_native_library
 ''')
 
@@ -186,3 +196,108 @@ edit("canvas","let result = if !app.anim_preview_active()",'''if app.android_han
                 let result = if let Some(hand)=app.android_hand.as_mut(){
                     ToolHost::new().run(ui,&pass,hand)
                 }else if !app.anim_preview_active()''')
+
+# NativeActivity may deliver the button to the input queue without a Java callback.
+activity=Path("builder/vendor/android-activity/src/lib.rs")
+with activity.open("a") as f:
+    f.write("""
+#[doc(hidden)]
+pub static DK_DEVICE:std::sync::atomic::AtomicI32=std::sync::atomic::AtomicI32::new(-1);
+#[doc(hidden)]
+pub static DK_ENABLED:std::sync::atomic::AtomicBool=std::sync::atomic::AtomicBool::new(true);
+#[doc(hidden)]
+pub static DK_SIGNAL:std::sync::atomic::AtomicI32=std::sync::atomic::AtomicI32::new(0);
+""")
+dispatch="            if let Some(ndk_event) = queue.pre_dispatch(ndk_event) {"
+patch("vendor/android-activity/src/native_activity/mod.rs",dispatch,'''
+            {
+                use std::sync::atomic::{AtomicBool,Ordering::Relaxed};
+                static HELD:AtomicBool=AtomicBool::new(false);
+                if crate::DK_ENABLED.load(Relaxed) {
+                    // The event belongs to the live queue until finish_event.
+                    match &ndk_event {
+                        ndk::event::InputEvent::KeyEvent(key) => unsafe {
+                            let p=key.ptr().as_ptr();
+                            let code=ndk_sys::AKeyEvent_getKeyCode(p);
+                            let device=ndk_sys::AInputEvent_getDeviceId(p);
+                            let pen=(device>=0 && device==crate::DK_DEVICE.load(Relaxed)) ||
+                                (ndk_sys::AInputEvent_getSource(p)&0xc000)!=0;
+                            if (308..=311).contains(&code) || (pen && matches!(code,19|20)) {
+                                if ndk_sys::AKeyEvent_getAction(p)==0 && ndk_sys::AKeyEvent_getRepeatCount(p)==0 {
+                                    crate::DK_SIGNAL.store(if code==19 {2}else{1},Relaxed);
+                                }
+                                queue.finish_event(ndk_event,true);
+                                return true;
+                            }
+                        },
+                        ndk::event::InputEvent::MotionEvent(m) => unsafe {
+                            let p=m.ptr().as_ptr();
+                            if ndk_sys::AMotionEvent_getPointerCount(p)>0 &&
+                                matches!(ndk_sys::AMotionEvent_getToolType(p,0),2|4) {
+                                let down=ndk_sys::AMotionEvent_getButtonState(p)&0x62!=0 &&
+                                    !matches!(ndk_sys::AMotionEvent_getAction(p)&255,3|12);
+                                if !HELD.swap(down,Relaxed) && down {crate::DK_SIGNAL.store(1,Relaxed);}
+                            }
+                        },
+                        _=>{}
+                    }
+                } else {HELD.store(false,Relaxed);}
+            }
+'''+dispatch)
+anchor='        pub fn intent_pending(&self) -> Result<usize, String> {'
+patch("templates/android/saf_bridge.rs",anchor,'''        pub fn dk_read(&self,enabled:bool) -> Result<i64, String> {
+            self.vm
+                .attach_current_thread(|env| -> jni::errors::Result<i64> {
+                    let activity_raw = self.app.activity_as_ptr() as jni::sys::jobject;
+                    // SAFETY: AndroidApp retains this global Activity reference; as_cast_raw borrows it
+                    // without taking ownership or attempting to delete the reference.
+                    let activity = unsafe { env.as_cast_raw::<JObject>(&activity_raw)? };
+                    let value = match env.call_method(
+                        &*activity,
+                        jni_str!("dkWheelTakeSignal"),
+                        jni_sig!("(Z)J"),
+                        &[JValue::Bool(enabled)],
+                    ) {
+                        Ok(value) => value.j()?,
+                        Err(error) => {
+                            // A missing `dkWheelTakeSignal` leaves a pending NoSuchMethodError on the shared
+                            // JNI thread (which the SAF bridge also uses); clear it before returning.
+                            env.exception_clear();
+                            return Err(error);
+                        }
+                    };
+                    Ok(value)
+                })
+                .map_err(|e| e.to_string())
+        }
+
+'''+anchor)
+# Drain Java and native events without forcing continuous editor repaints.
+watcher="""
+        static DK_START:std::sync::Once=std::sync::Once::new();
+        DK_START.call_once(||{
+            let bridge=self.saf_bridge.clone_ref();
+            std::thread::spawn(move || {
+                use std::sync::atomic::Ordering::Relaxed;
+                let mut last=None;
+                while ALIVE.load(Relaxed) {
+                    let on=deckcraft_ui_egui::android_wheel::enabled();
+                    android_activity::DK_ENABLED.store(on,Relaxed);
+                    let packet=bridge.dk_read(on).unwrap_or(-1i64<<32);
+                    android_activity::DK_DEVICE.store((packet>>32) as i32,Relaxed);
+                    let native=android_activity::DK_SIGNAL.swap(0,Relaxed);
+                    let java=(packet as u32>>28) as i32;
+                    let cmd=if java!=0 {java} else {native};
+                    let now=std::time::Instant::now();
+                    if on && cmd!=0 && last.map_or(true,|(t,c)|c!=cmd || now.duration_since(t).as_millis()>400) {
+                        last=Some((now,cmd));
+                        let (x,y)=if java!=0 {(((packet>>14)&16383) as f32/16383.,(packet&16383) as f32/16383.)}else{(0.5,0.5)};
+                        deckcraft_ui_egui::android_wheel::pen_request(x,y,cmd==2);
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(if on {48}else{200}));
+                }
+            });
+        });
+"""
+mark="        gpu_fallback::mark_ok();"
+patch("lib/launcher_generator.py",mark,mark+watcher.replace("{","{{").replace("}","}}"))

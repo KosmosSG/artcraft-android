@@ -11,9 +11,9 @@ fn android_menu(app: &mut SlideApp, ui: &mut egui::Ui) {
     let mut command=None;
     let ready=app.session.active().is_some();
     // Preserve the toolbar hit area even when the icon has no button decoration.
-    let trigger=egui::Button::new(egui::Image::new((tex.id(),egui::vec2(20.,20.))))
+    let trigger=egui::Button::new("")
         .min_size(egui::vec2(30.,36.)).frame(false);
-    egui::menu::MenuButton::from_button(trigger).ui(ui,|ui|{
+    let dk_response=egui::menu::MenuButton::from_button(trigger).ui(ui,|ui|{
         ui.set_min_width(226.);
         ui.spacing_mut().button_padding=egui::vec2(8.,3.);
         ui.spacing_mut().interact_size.y=32.;
@@ -44,7 +44,11 @@ fn android_menu(app: &mut SlideApp, ui: &mut egui::Ui) {
             } else if cmd=="android.wheel" {
                 ui.menu_button(label,|ui|{
                     ui.spacing_mut().interact_size.y=32.;
-                    if ui.add_enabled(ready,egui::Button::new("Show Wheel")).clicked(){
+                    let mut enabled=crate::android_wheel::enabled();
+            if ui.checkbox(&mut enabled,"Enable Stylus Wheel").changed(){
+                crate::android_wheel::set_enabled(enabled);
+            }
+            if ui.add_enabled(ready,egui::Button::new("Show Wheel")).clicked(){
                         crate::android_wheel::request(0.5,0.5);
                         ui.close();
                     }
@@ -59,6 +63,8 @@ fn android_menu(app: &mut SlideApp, ui: &mut egui::Ui) {
             }
         }
     }).0.on_hover_text("DeckCraft");
+    ui.painter().image(tex.id(),egui::Rect::from_center_size(dk_response.rect.center(),egui::vec2(20.,20.)),
+        egui::Rect::from_min_max(egui::pos2(0.,0.),egui::pos2(1.,1.)),egui::Color32::WHITE);
     if let Some(id)=command {
         if id=="app.saveAsDialog" {app.open_backstage(crate::backstage::Page::SaveAs);}
         else if id=="app.about" {app.open_backstage(crate::backstage::Page::About);}

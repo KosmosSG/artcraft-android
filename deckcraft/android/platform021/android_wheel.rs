@@ -176,9 +176,23 @@ fn paint(p:&egui::Painter,c:Pos2,r:f32,w:&Wheel,active:Option<usize>,rotation:f3
     p.circle_stroke(c,r,Stroke::new(0.8,if glass && dark{Color32::from_white_alpha(112)}else{border}));
     p.circle_filled(c,46.*scale,Color32::from_rgb(161,0,10));
     p.circle_stroke(c,46.*scale,Stroke::new(1.3,PINK));
-    if let Some(tex)=p.ctx().data(|d|d.get_temp::<egui::TextureHandle>(Id::new("deckcraft.android.logo"))){
-        p.image(tex.id(),egui::Rect::from_center_size(c-vec2(0.,7.)*scale,vec2(51.,51.)*scale),egui::Rect::from_min_max(pos2(0.,0.),pos2(1.,1.)),Color32::WHITE);
-    }else{p.text(c-vec2(0.,8.)*scale,egui::Align2::CENTER_CENTER,"Dk",FontId::proportional(28.*scale),PINK);}
+    // Only the letters belong on the circular hub. The toolbar keeps the full tile.
+    let key=Id::new("dk.wheel.lettering");
+    let letters=p.ctx().data(|d|d.get_temp::<egui::TextureHandle>(key)).unwrap_or_else(||{
+        // The approved 64px mark has green 0 on the tile and 113 in the lettering.
+        // Exclude the rounded corners and retain antialiasing at the letter edges.
+        let mut rgba=[0u8;64*64*4];
+        for (i,pixel) in include_bytes!("ribbon/dk.rgba").chunks_exact(4).enumerate() {
+            if (5..60).contains(&(i%64)) && (14..50).contains(&(i/64)) {
+                let coverage=((pixel[1] as u16).saturating_sub(4).min(109)*255+54)/109;
+                rgba[i*4..i*4+4].copy_from_slice(&[255,113,127,coverage as u8]);
+            }
+        }
+        let tex=p.ctx().load_texture("Dk wheel letters",egui::ColorImage::from_rgba_unmultiplied([64,64],&rgba),egui::TextureOptions::LINEAR);
+        p.ctx().data_mut(|d|d.insert_temp(key,tex.clone()));
+        tex
+    });
+    p.image(letters.id(),egui::Rect::from_center_size(c-vec2(0.,7.)*scale,vec2(51.,51.)*scale),egui::Rect::from_min_max(pos2(0.,0.),pos2(1.,1.)),Color32::WHITE);
     let caption=active.map(|i|LABELS[w.slots[i]]).unwrap_or(if w.slots==DEFAULT{"Default"}else{"Custom"});
     p.text(c+vec2(0.,23.)*scale,egui::Align2::CENTER_CENTER,caption,FontId::proportional(10.*scale),Color32::WHITE);
 }

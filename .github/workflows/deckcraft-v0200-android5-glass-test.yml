@@ -1,7 +1,7 @@
-name: deckcraft v0.21.0 ARM64 test - In-editor pen cursor and PhotoCraft wheel motion R9
+name: deckcraft v0.21.0 ARM64 test - Transparent Dk wheel lettering R10
 on:
   push:
-    branches: ['integration/deckcraft-v0210-proximity-r9-20261229']
+    branches: ['integration/deckcraft-v0210-wheel-r10-20261229']
     paths:
       - '.github/workflows/deckcraft-v0200-android5-glass-test.yml'
       - 'deckcraft/android/**'
@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   candidate:
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/deckcraft-v0210-proximity-r9-20261229'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/deckcraft-v0210-wheel-r10-20261229'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
@@ -92,17 +92,18 @@ jobs:
       - name: Compile DeckCraft for ARM64
         working-directory: builder
         run: |
-          bash build.sh -deckcraft -tag=v0.21.0 --noupdate -packagename=com.artcraft.deckcraft.candidate_v0210a9 "-appname=DeckCraft Test" "-appicon=$GITHUB_WORKSPACE/baseline/tools/approved-branding/assets/DeckCraft.png"
+          bash build.sh -deckcraft -tag=v0.21.0 --noupdate -packagename=com.artcraft.deckcraft.candidate_v0210a10 "-appname=DeckCraft Test" "-appicon=$GITHUB_WORKSPACE/baseline/tools/approved-branding/assets/DeckCraft.png"
           test "$(git -C source/deckcraft rev-parse HEAD)" = fc21937dcc043c6bff4f3e393521539db1ef3edc
           mkdir ../test-apk
-          cp output/deckcraft-*-arm64-v8a.apk ../test-apk/DeckCraft-v0.21.0-R9-ARM64-TEST.apk
+          cp output/deckcraft-*-arm64-v8a.apk ../test-apk/DeckCraft-v0.21.0-R10-ARM64-TEST.apk
           cd ../test-apk
           export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
           aapt dump badging *.apk > badging.txt
-          grep "^package: name='com.artcraft.deckcraft.candidate_v0210a9'" badging.txt
+          grep "^package: name='com.artcraft.deckcraft.candidate_v0210a10'" badging.txt
           unzip -p *.apk lib/arm64-v8a/libdeckcraft_android.so > /tmp/dk.so
           unzip -p *.apk classes.dex > /tmp/dk.dex
           grep -aq 'dkHoverSample' /tmp/dk.dex
+          grep -aq 'Dk wheel letters' /tmp/dk.so
           grep -aq 'lens_color' /tmp/dk.so
           grep -aq 'dkPencilKey' /tmp/dk.dex
           grep -aq 'magic-pencil' /tmp/dk.dex
@@ -118,6 +119,6 @@ jobs:
           sha256sum *.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: DeckCraft-v0.21.0-R9-ARM64-TEST
+          name: DeckCraft-v0.21.0-R10-ARM64-TEST
           path: test-apk
           if-no-files-found: error

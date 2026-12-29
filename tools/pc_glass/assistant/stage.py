@@ -145,6 +145,13 @@ replace_once(wheel,anchor,anchor+'''
         return;
     }''')
 canvas = adapter/'src/canvas_gesture.rs'
+# Scope the axis change to the validated trackpad view transform.
+anchor = 'from: at, to: at + delta,'
+assert anchor in canvas.read_text().split('pub(crate) fn trackpad_view(',1)[1].split('\n    }',1)[0]
+replace_once(canvas,anchor,'''from: at, to: {
+                let (x,y) = crate::layer_input::policy::trackpad_canvas_pan(delta.x,delta.y);
+                at + egui::vec2(x,y)
+            },''')
 anchor='if photocraft_ui_egui::menus::pc_menu_active(ctx) {'
 replace_once(canvas,anchor,'if crate::layer_input::owns_frame(ctx) || photocraft_ui_egui::menus::pc_menu_active(ctx) {')
 anchor='if area.contains(pos) && !brush_hit'

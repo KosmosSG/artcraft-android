@@ -92,7 +92,7 @@ patch('src/panels/panel_docking.rs',anchor,anchor+'''
 ''')
 # Include the tab bar and fixed chrome even on replayed panel bodies.
 dock_area = Path("source/pc-craft/crates/ui-patterns/src/patterns/dock/area.rs")
-anchor = '    let focused = report\n        .shown'
+anchor = '    let mut proposed: Option<Option<P>> = None;'
 replace_once(dock_area,anchor,'''    let pc_groups: Vec<(String, egui::Rect)> = report.shown.iter().filter_map(|g| {
         let name = (&g.panel as &dyn std::any::Any).downcast_ref::<String>()?;
         if scene.spec(&g.panel).canvas || name == "toolbar" { return None; }

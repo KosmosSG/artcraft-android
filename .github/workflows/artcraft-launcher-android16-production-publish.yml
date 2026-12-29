@@ -1,0 +1,264 @@
+name: ArtCraft Launcher Android.16 owner-approved production signing and publication
+
+on:
+  push:
+    branches: [release/artcraft-launcher-v0.1.0-android.16-production-20261229]
+    paths:
+      - '.github/workflows/artcraft-launcher-android16-production-publish.yml'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: artcraft-launcher-android16-production
+  cancel-in-progress: false
+
+jobs:
+  build-and-sign:
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/release/artcraft-launcher-v0.1.0-android.16-production-20261229'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_SHA: '59c18bffcc23e0ed94a3f989acc9379d04514cb1'
+      EXPECTED_PACKAGE: 'com.artcraft.launcher'
+      EXPECTED_VERSION: '0.1.0-android.16'
+      EXPECTED_VERSION_CODE: '16'
+      EXPECTED_CERT: '4448e1999cb3a41c6ba3cae20bdaa09462a5d19dc8e43912d5081565329cbb0e'
+      KEYSTORE_BASE64: ${{ secrets.ARTCRAFT_LAUNCHER_KEYSTORE_BASE64 }}
+      STORE_PASSWORD: ${{ secrets.ARTCRAFT_LAUNCHER_STORE_PASSWORD }}
+      KEY_PASSWORD: ${{ secrets.ARTCRAFT_LAUNCHER_KEY_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.ARTCRAFT_LAUNCHER_KEY_ALIAS }}
+      CERT_SHA256: ${{ secrets.ARTCRAFT_LAUNCHER_CERT_SHA256 }}
+      BACKUP_VERIFIED: ${{ secrets.ARTCRAFT_LAUNCHER_BACKUP_VERIFIED }}
+    steps:
+      - name: Fail closed if persistent launcher signing key or verified backup is missing
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in KEYSTORE_BASE64 STORE_PASSWORD KEY_PASSWORD KEY_ALIAS CERT_SHA256; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing production signing prerequisite: $name. Do not publish debug test APK."
+              exit 1
+            fi
+          done
+          if [[ "$BACKUP_VERIFIED" != 'YES' ]]; then
+            echo "::error::Permanent keystore backup is not verified (ARTCRAFT_LAUNCHER_BACKUP_VERIFIED=YES required)."
+            exit 1
+          fi
+          if [[ ! "$CERT_SHA256" =~ ^[0-9a-fA-F]{64}$ ]]; then
+            echo "::error::Expected certificate SHA-256 must be exactly 64 hex characters."
+            exit 1
+          fi
+          if [[ "$(printf '%s' "$CERT_SHA256" | tr '[:upper:]' '[:lower:]')" != "$EXPECTED_CERT" ]]; then
+            echo "::error::CERT_SHA256 secret does not match the permanent Launcher certificate."
+            exit 1
+          fi
+          echo 'Persistent launcher signer and backup prerequisites present.'
+
+      - name: Checkout exact owner-approved implementation commit
+        uses: actions/checkout@v4
+        with:
+          ref: 59c18bffcc23e0ed94a3f989acc9379d04514cb1
+          persist-credentials: false
+
+      - name: Prepare Java 17 and Gradle 8.10.2
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Install exact Android build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK/cmdline-tools" -path "*/bin/sdkmanager" -type f | sort -V | tail -n 1)"
+          test -x "$SDKMANAGER"
+          "$SDKMANAGER" --install "platforms;android-35" "build-tools;35.0.0"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+
+      - name: Verify publisher baselines
+        run: |
+          set -euo pipefail
+          GITHUB_SHA="$SOURCE_SHA" python3 tools/launcher_verify_publisher_baselines.py
+
+      - name: Build production release APK, run unit tests and lint
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          grep -Fq "applicationId 'com.artcraft.launcher'" launcher-android/app/build.gradle
+          grep -Fq "versionCode 16" launcher-android/app/build.gradle
+          grep -Fq "versionName '0.1.0-android.16'" launcher-android/app/build.gradle
+          ARTCRAFT_OPTIMIZED_TEST=1 gradle -p launcher-android --no-daemon testDebugUnitTest testReleaseUnitTest assembleRelease lintRelease
+          test -s launcher-android/app/build/outputs/apk/release/app-release-unsigned.apk
+
+      - name: Verify package identity and prior Android.15 permanent certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          UNSIGNED=launcher-android/app/build/outputs/apk/release/app-release-unsigned.apk
+          "$TOOLS/aapt" dump badging "$UNSIGNED" | grep -F "package: name='com.artcraft.launcher' versionCode='16' versionName='0.1.0-android.16'"
+          mkdir -p prior15
+          gh release download artcraft-launcher-v0.1.0-android.15 -R "$GITHUB_REPOSITORY" -p ArtCraft-Launcher-v0.1.0-android.15-arm64-v8a.apk -D prior15
+          PREVIOUS=prior15/ArtCraft-Launcher-v0.1.0-android.15-arm64-v8a.apk
+          "$TOOLS/aapt" dump badging "$PREVIOUS" | grep -F "package: name='com.artcraft.launcher' versionCode='15' versionName='0.1.0-android.15'"
+          "$TOOLS/apksigner" verify --verbose --print-certs "$PREVIOUS" > "$RUNNER_TEMP/prior15-signer.txt"
+          prior_cert="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/prior15-signer.txt" | tr -d ':' | tr '[:upper:]' '[:lower:]' | head -n1)"
+          [[ "$prior_cert" == "$EXPECTED_CERT" ]] || { echo "::error::Prior Android.15 certificate mismatch: $prior_cert"; exit 1; }
+          echo "Verified prior Android.15 permanent certificate: $prior_cert"
+
+      - name: Permanently sign Android.16 release APK and verify evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          ORIGINAL=launcher-android/app/build/outputs/apk/release/app-release-unsigned.apk
+          mkdir -p release
+          KEYSTORE="$RUNNER_TEMP/artcraft-launcher-permanent.p12"
+          ALIGNED="$RUNNER_TEMP/artcraft-launcher-aligned.apk"
+          trap 'rm -f "$KEYSTORE" "$ALIGNED"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          chmod 600 "$KEYSTORE"
+          TARGET="release/ArtCraft-Launcher-v0.1.0-android.16-arm64-v8a.apk"
+          "$TOOLS/zipalign" -f 4 "$ORIGINAL" "$ALIGNED"
+          "$TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD \
+            --out "$TARGET" "$ALIGNED"
+          "$TOOLS/apksigner" verify --verbose --print-certs "$TARGET" > "$RUNNER_TEMP/verified-signer.txt"
+          test "$(grep -c '^Signer #[0-9]* certificate SHA-256 digest:' "$RUNNER_TEMP/verified-signer.txt")" = 1
+          signer="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/verified-signer.txt" | tr -d ':' | tr '[:upper:]' '[:lower:]' | head -n1)"
+          [[ -n "$signer" && "$signer" == "$EXPECTED_CERT" ]] || { echo "::error::Signed APK certificate does not match permanent certificate."; exit 1; }
+          grep -F 'Verified using v2 scheme (APK Signature Scheme v2): true' "$RUNNER_TEMP/verified-signer.txt"
+          grep -F 'Verified using v3 scheme (APK Signature Scheme v3): true' "$RUNNER_TEMP/verified-signer.txt"
+          "$TOOLS/zipalign" -c 4 "$TARGET"
+          "$TOOLS/aapt" dump badging "$TARGET" | grep -F "package: name='com.artcraft.launcher' versionCode='16' versionName='0.1.0-android.16'"
+          (cd release && sha256sum ArtCraft-Launcher-v0.1.0-android.16-arm64-v8a.apk > SHA256SUMS.txt)
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, xml.etree.ElementTree as ET
+          root = pathlib.Path("release")
+          apk = root / "ArtCraft-Launcher-v0.1.0-android.16-arm64-v8a.apk"
+          build = pathlib.Path("launcher-android/app/build")
+          counts = []
+          for suite in ("testDebugUnitTest", "testReleaseUnitTest"):
+              files = sorted((build / f"test-results/{suite}").glob("TEST-*.xml"))
+              nodes = [ET.parse(f).getroot() for f in files]
+              assert nodes, f"No test XML files for {suite}"
+              count = sum(int(n.attrib.get("tests", 0)) for n in nodes)
+              assert all(sum(int(n.attrib.get(k, 0)) for n in nodes) == 0 for k in ("errors", "failures", "skipped")), f"Test failures in {suite}"
+              counts.append(count)
+          assert counts[0] == counts[1], f"Test count mismatch: {counts}"
+          digest = hashlib.sha256(apk.read_bytes()).hexdigest()
+          evidence = {
+              "source_commit": os.environ["SOURCE_SHA"],
+              "package": os.environ["EXPECTED_PACKAGE"],
+              "version_name": os.environ["EXPECTED_VERSION"],
+              "version_code": int(os.environ["EXPECTED_VERSION_CODE"]),
+              "signed_apk_sha256": digest,
+              "signed_bytes": apk.stat().st_size,
+              "certificate_sha256": os.environ["EXPECTED_CERT"],
+              "debug_tests": counts[0],
+              "release_tests": counts[1],
+              "publication_authorized": True,
+              "owner_approval": "2026-12-29: Authorised production signing and publishing of ArtCraft Launcher v0.1.0-android.16",
+          }
+          (root / "release-evidence.json").write_text(json.dumps(evidence, indent=2) + "\n")
+          print(json.dumps(evidence, indent=2))
+          PY
+
+      - name: Retain verified production-signed APK before publication
+        uses: actions/upload-artifact@v4
+        with:
+          name: ArtCraft-Launcher-v0.1.0-android.16-VERIFIED-PRODUCTION-SIGNED
+          path: |
+            release/ArtCraft-Launcher-v0.1.0-android.16-arm64-v8a.apk
+            release/SHA256SUMS.txt
+            release/release-evidence.json
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: build-and-sign
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/release/artcraft-launcher-v0.1.0-android.16-production-20261229'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_SHA: '59c18bffcc23e0ed94a3f989acc9379d04514cb1'
+      TAG: artcraft-launcher-v0.1.0-android.16
+      APK: ArtCraft-Launcher-v0.1.0-android.16-arm64-v8a.apk
+      CERT: '4448e1999cb3a41c6ba3cae20bdaa09462a5d19dc8e43912d5081565329cbb0e'
+    steps:
+      - name: Download verified signed artifact from this run
+        uses: actions/download-artifact@v4
+        with:
+          name: ArtCraft-Launcher-v0.1.0-android.16-VERIFIED-PRODUCTION-SIGNED
+          path: release
+
+      - name: Verify signed artifact and monotonic production identity
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum --check SHA256SUMS.txt)
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" verify --verbose --print-certs "release/$APK" > signer.txt
+          test "$(grep -c '^Signer #[0-9]* certificate SHA-256 digest:' signer.txt)" = 1
+          test "$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' signer.txt | tr '[:upper:]' '[:lower:]')" = "$CERT"
+          grep -F 'Verified using v2 scheme (APK Signature Scheme v2): true' signer.txt
+          grep -F 'Verified using v3 scheme (APK Signature Scheme v3): true' signer.txt
+          "$tools/zipalign" -c 4 "release/$APK"
+          "$tools/aapt" dump badging "release/$APK" | grep -F "package: name='com.artcraft.launcher' versionCode='16' versionName='0.1.0-android.16'"
+          "$tools/aapt" dump permissions "release/$APK" > permissions.txt
+          python3 - <<'PY'
+          import json, pathlib, re, zipfile
+          p = pathlib.Path("release")
+          apk = p / "ArtCraft-Launcher-v0.1.0-android.16-arm64-v8a.apk"
+          perms = set(re.findall(r"uses-permission: name='([^']+)'", pathlib.Path("permissions.txt").read_text()))
+          assert perms == {"android.permission.INTERNET", "android.permission.REQUEST_INSTALL_PACKAGES"}, perms
+          with zipfile.ZipFile(apk) as z:
+              assert z.testzip() is None and len(z.namelist()) == len(set(z.namelist()))
+              assert "classes.dex" in z.namelist() and not any(n.startswith("lib/") for n in z.namelist())
+          evidence = json.loads((p / "release-evidence.json").read_text())
+          assert evidence["source_commit"] == "59c18bffcc23e0ed94a3f989acc9379d04514cb1"
+          assert evidence["publication_authorized"] is True
+          print("PASS final verification before release publication")
+          PY
+
+      - name: Publish verified stable release after asset round-trip
+        run: |
+          set -euo pipefail
+          cat > RELEASE_NOTES.md <<'NOTES'
+          - Introduced PhotoCraft-inspired Liquid Glass.
+          - Added Clear, Regular and Standard appearance options.
+          - Enhanced menu transparency and smooth backdrop blur.
+          - Added refractive edges and reflective highlights.
+          - Improved app details and dialog appearance.
+          - Enhanced light and dark theme consistency.
+          NOTES
+          gh release create "$TAG" "release/$APK" release/SHA256SUMS.txt release/release-evidence.json \
+            -R "$GITHUB_REPOSITORY" \
+            --target "$SOURCE_SHA" \
+            --title "ArtCraft Launcher v0.1.0 Android.16 – Liquid Glass" \
+            --notes-file RELEASE_NOTES.md \
+            --draft --latest=false
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName,assets | jq -e --arg tag "$TAG" '.isDraft==true and .isPrerelease==false and .tagName==$tag and (.assets|length)==3'
+          mkdir -p roundtrip
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "$APK" -p SHA256SUMS.txt -p release-evidence.json -D roundtrip
+          cmp "release/$APK" "roundtrip/$APK"
+          cmp release/SHA256SUMS.txt roundtrip/SHA256SUMS.txt
+          cmp release/release-evidence.json roundtrip/release-evidence.json
+          gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false --prerelease=false --latest=false
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName,url,assets | tee published.json
+          jq -e --arg tag "$TAG" '.isDraft==false and .isPrerelease==false and .tagName==$tag' published.json

@@ -148,7 +148,7 @@ fn glyph(p:&egui::Painter,at:Pos2,k:usize,s:f32,ink:Color32) {
     }
 }
 
-fn paint(p:&egui::Painter,c:Pos2,r:f32,w:&Wheel,active:Option<usize>){
+fn paint(p:&egui::Painter,c:Pos2,r:f32,w:&Wheel,active:Option<usize>,rotation:f32){
     let scale=r/128.;
     let dark=egui::glass::wc_dark(p.ctx());
     let alpha=w.opacity as f32/100.;
@@ -159,7 +159,7 @@ fn paint(p:&egui::Painter,c:Pos2,r:f32,w:&Wheel,active:Option<usize>){
     let ink=if dark{Color32::WHITE}else{Color32::from_gray(26)};
     let step=std::f32::consts::FRAC_PI_4;
     for slot in 0..8{
-        let angle=(slot as f32-2.)*step;
+        let angle=(slot as f32-2.)*step+rotation;
         let selected=active==Some(slot);
         let mut vs=vec![c];
         for j in 0..=22{vs.push(c+egui::Vec2::angled(angle+(j as f32/22.-0.5)*step*0.992)*r);}
@@ -208,7 +208,7 @@ fn editor(ctx:&Context,w:&mut Wheel) {
                 if !wide {
                     let r=w.radius().min(ui.available_width()*0.46);
                     let (rect,_)=ui.allocate_exact_size(vec2(ui.available_width(),2.*r+14.),egui::Sense::hover());
-                    paint(ui.painter(),rect.center(),r,w,None);
+                    paint(ui.painter(),rect.center(),r,w,None,0.0);
                 }
                 ui.heading("Wheel slots");
                 const POSITIONS:[&str;8]=[
@@ -269,7 +269,7 @@ fn editor(ctx:&Context,w:&mut Wheel) {
         let b=window.response.rect;
         let (left,right)=if b.left()-screen.left()>screen.right()-b.right(){(screen.left(),b.left())}else{(b.right(),screen.right())};
         let r=w.radius().min((right-left)*0.48).min(screen.height()*0.47);
-        if r>10. {paint(&ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground,Id::new("dk.preview"))),pos2((left+right)*0.5,screen.center().y),r,w,None);}
+        if r>10. {paint(&ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground,Id::new("dk.preview"))),pos2((left+right)*0.5,screen.center().y),r,w,None,0.0);}
     }
     if *w!=before{
         if !w.save(){eprintln!("Could not save wheel preferences");}
@@ -294,11 +294,21 @@ pub(crate) fn show(app:&mut SlideApp,ctx:&Context) {
         if erase {close(ctx);choose(app,ctx,3);return;}
         if open(ctx){close(ctx);return;}
         let point=screen.min+vec2(screen.width()*x,screen.height()*y);
-        ctx.data_mut(|d|d.insert_temp(id(),point));
+        let now=std::time::Instant::now();
+        ctx.data_mut(|d|{
+            d.insert_temp(id(),point);
+            d.insert_temp(Id::new("dk.wheel.started"),now);
+        });
         ctx.request_repaint();
     }
     let Some(point)=ctx.data(|d|d.get_temp::<Pos2>(id())) else{return};
     if ctx.input_mut(|i|i.consume_key(egui::Modifiers::NONE,egui::Key::Escape)){close(ctx);return;}
+    let opened=ctx.data(|d|d.get_temp::<std::time::Instant>(Id::new("dk.wheel.started")));
+    let t=opened.map_or(1.0,|at|(at.elapsed().as_secs_f32()/0.22).clamp(0.0,1.0));
+    if t<1.0 {ctx.request_repaint();}
+    let remaining=(1.0-t).powi(3);
+    let rotation=(-36.0_f32*remaining).to_radians();
+    let scale=1.0-0.14*remaining;
     let mut action=None;
 
     let result=egui::Modal::new(Id::new("dk.pen.modal")).backdrop_color(Color32::TRANSPARENT)
@@ -307,17 +317,32 @@ pub(crate) fn show(app:&mut SlideApp,ctx:&Context) {
         let r=(bounds.width().min(bounds.height())*0.46).min(w.radius());
         if r<1. {return;}
         let center=bounds.shrink(r).clamp(point);
+        let r=r*scale;
         let p=ui.painter();
         let step=std::f32::consts::FRAC_PI_4;
         let cursor=response.interact_pointer_pos().or_else(||response.hover_pos());
         let active=cursor.and_then(|pt|{
             let delta=pt-center;
             if delta.length()>r || delta.length()<r*0.36 {return None;}
-            Some(((delta.angle()/step+2.5).floor() as i32).rem_euclid(8) as usize)
+            Some((((delta.angle()-rotation)/step+2.5).floor() as i32).rem_euclid(8) as usize)
         });
-        paint(p,center,r,&w,active);
+        paint(p,center,r,&w,active,rotation);
         if response.clicked(){action=active.map(|i|w.slots[i]);close(ctx);}
     });
     if result.should_close(){close(ctx);}
     if let Some(tool)=action{choose(app,ctx,tool);}
+}
+
+/// Draw proximity in the same framebuffer as the editor, with no hit target.
+pub fn paint_proximity(ctx:&Context,sample:i64) {
+    if sample<=0{return;}
+    let px=ctx.pixels_per_point().max(0.1);
+    let at=pos2(((sample>>32)-1) as f32/px,((sample&0xffff_ffff)-1) as f32/px);
+    let p=ctx.layer_painter(egui::LayerId::new(egui::Order::Debug,Id::new("dk.pen.proximity")));
+    let edge=Color32::from_black_alpha(225);
+    p.circle_filled(at,7.0,Color32::from_white_alpha(42));
+    p.circle_stroke(at,7.0,Stroke::new(3.0,edge));
+    p.circle_stroke(at,7.0,Stroke::new(1.45,Color32::WHITE));
+    p.circle_filled(at,2.1,Color32::WHITE);
+    p.circle_filled(at,1.25,Color32::BLACK);
 }

@@ -61,7 +61,39 @@ patch(java,'public final class __CLASS__ extends NativeActivity {','''public fin
         return name.contains("magic-pencil") || name.contains("pencil") ||
             name.contains("stylus") || name.contains("honor pen");
     }
-    public long dkWheelTakeSignal(boolean enabled){
+    private android.graphics.drawable.BitmapDrawable dkHoverRing;
+    private boolean dkRingShown;
+    private long dkJavaMotion;
+    private void dkCursor(int x,int y) {
+        android.view.View root=getWindow().getDecorView();
+        if(x<0 || y<0 || !hasWindowFocus()){
+            if(dkRingShown)root.getOverlay().remove(dkHoverRing);
+            dkRingShown=false;
+            return;
+        }
+        float dp=getResources().getDisplayMetrics().density;
+        int half=Math.max(7,Math.round(8*dp));
+        if(dkHoverRing==null){
+            android.graphics.Bitmap b=android.graphics.Bitmap.createBitmap(2*half,2*half,android.graphics.Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas c=new android.graphics.Canvas(b);
+            android.graphics.Paint p=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            p.setStyle(android.graphics.Paint.Style.STROKE);
+            p.setStrokeWidth(2.6f*dp);p.setColor(0xd9111111);c.drawCircle(half,half,5*dp,p);
+            p.setStrokeWidth(1.25f*dp);p.setColor(0xffffffff);c.drawCircle(half,half,5*dp,p);
+            p.setStyle(android.graphics.Paint.Style.FILL);
+            c.drawCircle(half,half,1.6f*dp,p);
+            p.setColor(0xff161616);c.drawCircle(half,half,dp,p);
+            dkHoverRing=new android.graphics.drawable.BitmapDrawable(getResources(),b);
+        }
+        dkHoverRing.setBounds(x-half,y-half,x+half,y+half);
+        if(!dkRingShown){root.getOverlay().add(dkHoverRing);dkRingShown=true;}
+    }
+    public long dkWheelTakeSignal(boolean enabled,long hover){
+        if(hover!=0)runOnUiThread(()->{
+            if(hover>0 && android.os.SystemClock.uptimeMillis()-dkJavaMotion<90)return;
+            if(hover<0)dkCursor(-1,-1);
+            else dkCursor((int)(hover>>32)-1,(int)hover-1);
+        });
         dkEnabled=enabled;
         long now=android.os.SystemClock.uptimeMillis();
         if(enabled && now>=dkRefresh){
@@ -141,12 +173,19 @@ patch(java,'public final class __CLASS__ extends NativeActivity {','''public fin
         decor.post(()->dkInstallNativeHover());
     }
     private boolean dkPen(MotionEvent m) {
-        if(!dkEnabled || m==null || m.getPointerCount()==0)return false;
+        if(m==null || m.getPointerCount()==0)return false;
         int tool=m.getToolType(0);
         if(tool!=MotionEvent.TOOL_TYPE_STYLUS && tool!=MotionEvent.TOOL_TYPE_ERASER)return false;
         android.view.View root=getWindow().getDecorView();
         dkX=m.getX()/Math.max(1,root.getWidth());
         dkY=m.getY()/Math.max(1,root.getHeight());
+        dkJavaMotion=android.os.SystemClock.uptimeMillis();
+        int phase=m.getActionMasked();
+        if(phase==MotionEvent.ACTION_HOVER_ENTER || phase==MotionEvent.ACTION_HOVER_MOVE)
+            dkCursor(Math.round(m.getX()),Math.round(m.getY()));
+        else if(phase==MotionEvent.ACTION_HOVER_EXIT || phase==MotionEvent.ACTION_DOWN || phase==MotionEvent.ACTION_CANCEL)
+            dkCursor(-1,-1);
+        if(!dkEnabled)return false;
         int mask=MotionEvent.BUTTON_STYLUS_PRIMARY|MotionEvent.BUTTON_STYLUS_SECONDARY|MotionEvent.BUTTON_SECONDARY;
         int action=m.getActionMasked();
         boolean down=(m.getButtonState()&mask)!=0 || (action==MotionEvent.ACTION_BUTTON_PRESS && (m.getActionButton()&mask)!=0);
@@ -166,6 +205,8 @@ patch(java,key,key+'''
             return true;
         }''')
 patch(java,'        extractAssetsIfNeeded();','        new Thread(this::extractAssetsIfNeeded,"DeckAssets").start(); dkSetupNativeHover();')
+patch(java,"view.setOnHoverListener(null);","if(view!=dkHoverSurface)view.setOnHoverListener(null);")
+patch(java,"super.onWindowFocusChanged(hasFocus);","super.onWindowFocusChanged(hasFocus); if(!hasFocus)dkCursor(-1,-1);")
 fonts="templates/android/system_fonts.rs"
 patch(fonts,"        let state = user_font_state();\n        let linked = link_fonts(&root);","        ensure_real_dir(&root);")
 patch(fonts,"        report_user_fonts(linked, &state);\n        remember_font_state(state);","        // install_system_fonts schedules refresh_font_links_async on first UI pass.")
@@ -202,6 +243,8 @@ activity=Path("builder/vendor/android-activity/src/lib.rs")
 with activity.open("a") as f:
     f.write("""
 #[doc(hidden)]
+pub static DK_HOVER:std::sync::atomic::AtomicI64=std::sync::atomic::AtomicI64::new(0);
+#[doc(hidden)]
 pub static DK_DEVICE:std::sync::atomic::AtomicI32=std::sync::atomic::AtomicI32::new(-1);
 #[doc(hidden)]
 pub static DK_ENABLED:std::sync::atomic::AtomicBool=std::sync::atomic::AtomicBool::new(true);
@@ -213,6 +256,24 @@ patch("vendor/android-activity/src/native_activity/mod.rs",dispatch,'''
             {
                 use std::sync::atomic::{AtomicBool,Ordering::Relaxed};
                 static HELD:AtomicBool=AtomicBool::new(false);
+                if let ndk::event::InputEvent::MotionEvent(m)=&ndk_event {
+                    // Only relay proximity, never synthesize a pointer press.
+                    unsafe {
+                        let p=m.ptr().as_ptr();
+                        if ndk_sys::AMotionEvent_getPointerCount(p)>0 &&
+                           matches!(ndk_sys::AMotionEvent_getToolType(p,0),2|4) {
+                            match ndk_sys::AMotionEvent_getAction(p)&255 {
+                                7|9=>{
+                                    let x=ndk_sys::AMotionEvent_getX(p,0).max(0.).round() as i64;
+                                    let y=ndk_sys::AMotionEvent_getY(p,0).max(0.).round() as i64;
+                                    crate::DK_HOVER.store(((x+1)<<32)|(y+1),Relaxed);
+                                }
+                                0|3|10=>crate::DK_HOVER.store(-1,Relaxed),
+                                _=>{}
+                            }
+                        }
+                    }
+                }
                 if crate::DK_ENABLED.load(Relaxed) {
                     // The event belongs to the live queue until finish_event.
                     match &ndk_event {
@@ -245,7 +306,7 @@ patch("vendor/android-activity/src/native_activity/mod.rs",dispatch,'''
             }
 '''+dispatch)
 anchor='        pub fn intent_pending(&self) -> Result<usize, String> {'
-patch("templates/android/saf_bridge.rs",anchor,'''        pub fn dk_read(&self,enabled:bool) -> Result<i64, String> {
+patch("templates/android/saf_bridge.rs",anchor,'''        pub fn dk_read(&self,enabled:bool,hover:i64) -> Result<i64, String> {
             self.vm
                 .attach_current_thread(|env| -> jni::errors::Result<i64> {
                     let activity_raw = self.app.activity_as_ptr() as jni::sys::jobject;
@@ -255,8 +316,8 @@ patch("templates/android/saf_bridge.rs",anchor,'''        pub fn dk_read(&self,e
                     let value = match env.call_method(
                         &*activity,
                         jni_str!("dkWheelTakeSignal"),
-                        jni_sig!("(Z)J"),
-                        &[JValue::Bool(enabled)],
+                        jni_sig!("(ZJ)J"),
+                        &[JValue::Bool(enabled),JValue::Long(hover)],
                     ) {
                         Ok(value) => value.j()?,
                         Err(error) => {
@@ -283,7 +344,8 @@ watcher="""
                 while ALIVE.load(Relaxed) {
                     let on=deckcraft_ui_egui::android_wheel::enabled();
                     android_activity::DK_ENABLED.store(on,Relaxed);
-                    let packet=bridge.dk_read(on).unwrap_or(-1i64<<32);
+                    let hover=android_activity::DK_HOVER.swap(0,Relaxed);
+                    let packet=bridge.dk_read(on,hover).unwrap_or(-1i64<<32);
                     android_activity::DK_DEVICE.store((packet>>32) as i32,Relaxed);
                     let native=android_activity::DK_SIGNAL.swap(0,Relaxed);
                     let java=(packet as u32>>28) as i32;
@@ -294,7 +356,7 @@ watcher="""
                         let (x,y)=if java!=0 {(((packet>>14)&16383) as f32/16383.,(packet&16383) as f32/16383.)}else{(0.5,0.5)};
                         deckcraft_ui_egui::android_wheel::pen_request(x,y,cmd==2);
                     }
-                    std::thread::sleep(std::time::Duration::from_millis(if on {48}else{200}));
+                    std::thread::sleep(std::time::Duration::from_millis(if hover>0 {16}else{40}));
                 }
             });
         });

@@ -162,9 +162,9 @@ fn paint(p:&egui::Painter,c:Pos2,r:f32,w:&Wheel,active:Option<usize>){
         let angle=(slot as f32-2.)*step;
         let selected=active==Some(slot);
         let mut vs=vec![c];
-        for j in 0..=22{vs.push(c+egui::Vec2::angled(angle+(j as f32/22.-0.5)*step*0.958)*r);}
+        for j in 0..=22{vs.push(c+egui::Vec2::angled(angle+(j as f32/22.-0.5)*step*0.992)*r);}
         let fill=if selected{Color32::from_rgb(147,22,41)}else if glass{
-            if dark{Color32::from_black_alpha(60)}else{Color32::from_white_alpha(35)}
+            if dark{Color32::from_black_alpha(12)}else{Color32::from_white_alpha(14)}
         }else{normal};
         p.add(Shape::convex_polygon(vs,fill.gamma_multiply(alpha),Stroke::new(if selected{1.3}else{0.65},if selected{PINK}else{border})));
         let at=c+egui::Vec2::angled(angle)*(87.*scale);
@@ -173,7 +173,7 @@ fn paint(p:&egui::Painter,c:Pos2,r:f32,w:&Wheel,active:Option<usize>){
         glyph(p,at-vec2(0.,10.)*scale,k,scale,color);
         p.text(at+vec2(0.,13.)*scale,egui::Align2::CENTER_CENTER,LABELS[k],FontId::proportional(if k==8{9.4*scale}else{11.*scale}),color);
     }
-    p.circle_stroke(c,r,Stroke::new(0.8,border));
+    p.circle_stroke(c,r,Stroke::new(0.8,if glass && dark{Color32::from_white_alpha(112)}else{border}));
     p.circle_filled(c,46.*scale,Color32::from_rgb(161,0,10));
     p.circle_stroke(c,46.*scale,Stroke::new(1.3,PINK));
     if let Some(tex)=p.ctx().data(|d|d.get_temp::<egui::TextureHandle>(Id::new("deckcraft.android.logo"))){

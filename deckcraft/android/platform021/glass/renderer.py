@@ -173,6 +173,15 @@ fn clear_at(q:vec2f)->vec3f {
     let glow = glow_in*pow(clamp(1.0-(-d-3.0)/band_w,0.0,1.0),1.5)*cov;
     let hair = clamp(1.0-abs(d+1.0)/2.0,0.0,1.0)*cov;
     let spec = (hair*0.70*(front+back)+glow*0.10*front)*(1.0-0.35*press);
+    if p.lens.x>0.5 {
+        let edge=1.-smoothstep(0.,max(3.,5.*px),depth);
+        let height=clamp(0.5-local.y/short_side,0.,1.);
+        let shade=mix(vec3f(0.07,0.075,0.085),vivid,select(0.31,0.39,clear_material));
+        let pearl=mix(vec3f(0.98,0.984,0.99),vivid,select(0.23,0.34,clear_material));
+        let reflection=height*height*0.065+edge*(0.07+0.22*front+0.12*back);
+        let lens_color=select(shade,pearl,light)+vec3f(reflection+spec-0.12*hair);
+        return vec4f(mix(raw_at(base),clamp(lens_color,vec3f(0.),vec3f(1.)),cov*p.motion.z),1.);
+    }
     let result = clamp(select(ink,paper*(1.0-0.12*hair),light)+vec3<f32>(spec),vec3<f32>(0.0),vec3<f32>(1.0));
     return vec4f(mix(raw_at(base),result,cov*p.motion.z),1.);
 }
@@ -240,7 +249,7 @@ impl GlassState {
             d.get_temp::<u8>(egui::Id::new(if m.0=="dk.wheel.glass" {"dk.wheel.effective"} else {"dk.panel.mode"}))==Some(2)));
         // Marker bit 3 distinguishes standard lenses (true) from menu lenses (false).
         // PhotoCraft uses sigma 2 at mip 2 for Clear and mip 3 for dense Regular.
-        let blur=if !m.2 {if clear {17.0} else {21.0}} else if clear || (scale<=1.15 && !m.3) {11.0} else {16.0};
+        let blur=if m.0=="dk.wheel.glass" && m.3 {if clear {6.0}else{10.0}}else if !m.2 {if clear {17.0} else {21.0}} else if clear || (scale<=1.15 && !m.3) {11.0} else {16.0};
         let clip=rect.intersect(clip);
         let w=target.width(); let h=target.height();
         let x=(clip.min.x*scale).floor().clamp(0.,w as f32) as u32;
@@ -255,7 +264,7 @@ impl GlassState {
         encoder.copy_texture_to_texture(src,dst,wgpu::Extent3d{width:ex-sx,height:ey-sy,depth_or_array_layers:1});
         let data:[f32;24]=[rect.min.x*scale,rect.min.y*scale,rect.max.x*scale,rect.max.y*scale,
             sx as f32,sy as f32,ex as f32,ey as f32,m.1*scale,blur,
-            if m.2{1.}else{0.},if !m.3 {1.}else{0.},0.,0.,0.,scale,a.point[0]*scale,a.point[1]*scale,a.press,if clear{1.}else{0.},
+            if m.2{1.}else{0.},if !m.3 {1.}else{0.},if m.0=="dk.wheel.glass" && m.3 {1.}else{0.},0.,0.,scale,a.point[0]*scale,a.point[1]*scale,a.press,if clear{1.}else{0.},
             light[0],light[1],reveal,if fresh{1.}else{0.}];
         let params=device.create_buffer_init(&wgpu::util::BufferInitDescriptor{label:Some("glass_params"),contents:bytemuck::cast_slice(&data),usage:wgpu::BufferUsages::UNIFORM});
         let snapshot_view=self.snapshot.create_view(&Default::default());

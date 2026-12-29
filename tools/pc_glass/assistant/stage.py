@@ -90,6 +90,17 @@ patch('src/panels/panel_docking.rs',anchor,anchor+'''
             ui.ctx().data_mut(|d|d.insert_temp(key,area));
         }
 ''')
+# Include the tab bar and fixed chrome even on replayed panel bodies.
+dock_area = Path("source/pc-craft/crates/ui-patterns/src/patterns/dock/area.rs")
+anchor = '    let focused = report\n        .shown'
+replace_once(dock_area,anchor,'''    let pc_groups: Vec<(String, egui::Rect)> = report.shown.iter().filter_map(|g| {
+        let name = (&g.panel as &dyn std::any::Any).downcast_ref::<String>()?;
+        if scene.spec(&g.panel).canvas || name == "toolbar" { return None; }
+        Some((name.clone(),g.rect))
+    }).collect();
+    let pc_snapshot = (ctx.cumulative_frame_nr(),std::sync::Arc::new(pc_groups));
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new("pc-r2-dock-groups"),pc_snapshot));
+''' + anchor)
 shutil.copyfile(here/'layer_input.rs',adapter/'src/layer_input.rs')
 replace_once(rust,'mod trackpad_wheel;', 'mod layer_input;\nmod trackpad_wheel;')
 anchor='self.canvas_gesture.route(ctx, raw, self.shortcut_pad.finger_mode());'

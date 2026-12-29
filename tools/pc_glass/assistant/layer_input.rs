@@ -17,7 +17,18 @@ fn target(ctx:&egui::Context,p:Pos2)->Option<(&'static str,egui::Rect)> {
             return ctx.data(|d|d.get_temp::<(u64,egui::Rect,egui::LayerId)>(egui::Id::new(name))).map(|(_,r,_)|(name,r));
         }
     }
-    None
+    // Body registrations exclude the tab strip, footer and fixed controls.
+    // Resolve these against the complete group under the pointer. The
+    // active Properties viewport receives vertical input even on its tabs.
+    let frame = ctx.cumulative_frame_nr();
+    let group = ctx.data(|d| {
+        let (f,groups) = d.get_temp::<(u64,std::sync::Arc<Vec<(String,egui::Rect)>>)>(egui::Id::new("pc-r2-dock-groups"))?;
+        if frame.saturating_sub(f)>1 { return None; }
+        groups.iter().rev().find(|(_,r)|r.contains(p)).map(|(n,r)|(n=="properties",*r))
+    })?;
+    if ctx.layer_id_at(p).is_some_and(|top|top.order>=egui::Order::Foreground) {return None;}
+    let key = if group.0 {"pc-android-properties"} else {"pc-r2-dock-chrome"};
+    Some((key,group.1))
 }
 
 fn panel_hit(ctx:&egui::Context, p:Pos2, panel:&'static str) -> bool {

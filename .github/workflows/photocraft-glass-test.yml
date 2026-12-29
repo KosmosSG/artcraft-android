@@ -1635,7 +1635,7 @@ jobs:
           git -C "$UP" diff --cached --check > "$REPORT/v0246-code-review-diff-check.txt" 2>&1 || true
           git -C "$UP" diff --cached --stat > "$REPORT/v0246-overlay-stat.txt"
           printf 'baseline=%s\nupstream=%s\n' "$LATEST_UPSTREAM" "$RELEASE_UPSTREAM" > "$REPORT/v0246-pins.txt"
-      - name: Stage glass renderer
+      - name: Stage v0.25.0 glass renderer
         run: |
           set -euo pipefail
           UP=source/photocraft

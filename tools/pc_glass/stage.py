@@ -40,10 +40,10 @@ if __name__ == '__main__':
     assert 'craft-ui-contract' not in needed and 'craft-ui-contract = { path' in src
     manifest.write_text(src)
     p = shared/'crates/ui-contract/src/primitives/surface.rs'
-    hook = '        let mut shapes = Surface::shapes(&surface_style(tokens, kind), None, rect, Corners::All, direction, self.painter.pixels_per_point());'
+    hook = '        let mut shapes = Surface::shapes(&style, None, rect, Corners::All, direction, self.painter.pixels_per_point());'
     p.write_text(edit(p.read_text(),hook,'''        // Keep the same material while scrolling, at rest and during submenu transitions.
         if matches!(kind, SurfaceKind::Popup | SurfaceKind::Dialog) && egui::layers::pc_glass_enabled() {
-            let fill = surface_style(tokens,kind).fill;
+            let fill = style.fill;
             let shape = if matches!(kind, SurfaceKind::Dialog) {
                 egui::layers::pc_dialog(rect,fill.g() < 128,&self.painter)
             } else {

@@ -161,7 +161,7 @@ replace_once(canvas,anchor,'if area.contains(pos) && !crate::layer_input::scroll
 replace_once(rust,'layer_input::route(ctx, raw);','''layer_input::route(ctx, raw);
         layer_input::isolate(ctx, raw);''')
 runtime = Path('source/pc-craft/crates/ui-contract/src/runtime/wheel.rs')
-anchor = '    let wake = PerViewport::<State>::with(ctx, viewport, |state| {'
+anchor = '    let (wake, readers) = PerViewport::<State>::with(ctx, viewport, |state| {'
 replace_once(runtime,anchor,'''    // Consume once, including when the vertical delta is zero or the list
     // has reached its limit. An egui re-layout must not repeat the input.
     let pc_frame = ctx.cumulative_frame_nr();
@@ -172,7 +172,7 @@ replace_once(runtime,anchor,'''    // Consume once, including when the vertical 
         packet
     });
 ''' + anchor)
-anchor = '        state.wake(now)'
+anchor = '        (state.wake(now), readers)'
 replace_once(runtime,anchor,'''        if let Some((frame, at, dy, panel, panel_id)) = pc_layers
             && pc_frame.saturating_sub(frame) <= 1 && !blocked && modal_family.is_none() && dy.is_finite()
         {

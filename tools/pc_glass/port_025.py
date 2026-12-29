@@ -18,6 +18,8 @@ def resolve(m):
         return new + '    }\n' + android
     if path.endswith('menus/items.rs'):
         return new + android.split('    if let Some(mask)')[0]
+    if path.endswith('/shortcuts.rs'):
+        return new + android.replace('shortcut_dispatch::bridged_rows()', 'shortcut_dispatch::bridged_rows(app)')
     if path.endswith('brush_picker.rs'):
         return android.split('    if props.clone_stamp')[0] + new
     return new + android

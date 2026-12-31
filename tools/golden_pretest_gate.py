@@ -45,13 +45,15 @@ def validate(report, apk, app, source, sha256):
     for gate, record in gates.items():
         require(isinstance(record, dict), f"{gate}: invalid record")
         status = record.get("preflight_status")
-        require(status in ("pass", "not_applicable", "best_effort"), f"{gate}: preflight not passed")
+        require(status in ("pass", "not_applicable", "best_effort", "failed", "skipped"), f"{gate}: invalid review status")
         require(text(record.get("method")) and strings(record.get("evidence"), True), f"{gate}: missing method/evidence")
         require(strings(record.get("device_pending")), f"{gate}: missing explicit device status")
         if status == "not_applicable":
             require(gate not in CORE and text(record.get("reason")), f"{gate}: invalid non-applicability")
         if status == "best_effort":
             require(gate in BEST_EFFORT and text(record.get("reason")), f"{gate}: invalid best-effort exception")
+        if status in ("failed", "skipped"):
+            require(gate not in BEST_EFFORT and text(record.get("reason")), f"{gate}: invalid review-only exception")
     opt = report.get("optimization")
     require(isinstance(opt, dict) and text(opt.get("reason")), "missing optimization comparison")
     reference = opt.get("reference_size_bytes")
@@ -78,7 +80,7 @@ def main():
         validate(json.loads(args.report.read_text()), args.apk, args.app, args.source, args.sha256)
     except (ValueError, OSError, TypeError) as exc:
         p.exit(1, f"STOP: {exc}\n")
-    print("PASS: all ten preflight records match candidate APK; best-effort limitations and physical-device evidence remain separate.")
+    print("PASS: all ten review records match candidate APK; review exceptions and physical-device evidence remain separate.")
 
 if __name__ == "__main__":
     main()

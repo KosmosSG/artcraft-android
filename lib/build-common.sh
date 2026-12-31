@@ -242,8 +242,8 @@ if [[ -d "$ANDROID_DIR/java" ]]; then
 fi
 
 [[ -f "$ANDROID_DIR/Cargo.toml" && -f "$ANDROID_DIR/src/lib.rs" ]] || fail "Android wrapper is incomplete at $ANDROID_DIR. See the build log and adapters/README.md."
-bash "$ROOT/lib/ime.sh" "$SRC" "$APP" "$TITLE"
 bash "$ROOT/lib/fullscreen_toggle.sh" --wire-launcher "$ROOT/$SRC" "$APP" "$ANDROID_DIR"
+bash "$ROOT/lib/ime.sh" "$SRC" "$APP" "$TITLE"
 # Android font import: File > Add Font File… / Add Font Folder… (creative apps with a recipe).
 bash "$ROOT/lib/font_import.sh" "$ROOT/$SRC" "$APP" "$TITLE"
 # Default export locations: the shared Pictures/Movies/Documents folders.
@@ -251,6 +251,7 @@ bash "$ROOT/lib/export_paths.sh" "$ANDROID_DIR"
 
 # 6. Vendor dependencies and apply workspace patches
 vendor_dependencies
+python3 "$ROOT/lib/hybrid_layout.py" "$ANDROID_DIR" "$APP"
 
 # 7. Signing key preparation
 prepare_signing_key

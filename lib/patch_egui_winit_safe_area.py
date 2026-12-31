@@ -1,8 +1,24 @@
 #!/usr/bin/env python3
 """Patch a vendored upstream egui-winit crate for 4-side Android safe/non-immersive insets."""
 from pathlib import Path
+import re
 import shutil
 import sys
+
+def hybrid_viewport(source: str) -> str:
+    """RawInput.screen_rect covers the viewport. egui subtracts safe_area_insets."""
+    marker = "// ARTCRAFT_HYBRID_VIEWPORT_V1"
+    if marker in source:
+        return source
+    pattern = (r"        let max_x = screen_size_in_points.x - safe_insets_points.right;"
+               r".*?self.egui_input.screen_rect = .*?\n            \}\);")
+    updated, count = re.subn(pattern, """        // ARTCRAFT_HYBRID_VIEWPORT_V1
+        self.egui_input.screen_rect = (screen_size_in_points.x > 0.0 && screen_size_in_points.y > 0.0)
+            .then(|| Rect::from_min_size(Pos2::ZERO, screen_size_in_points));""", source, flags=re.S)
+    if count != 1 or "Some(egui::SafeAreaInsets(safe_insets_points))" not in updated:
+        raise ValueError("unrecognized egui-winit Android viewport")
+    return updated
+
 
 def main() -> None:
     if len(sys.argv) < 3:

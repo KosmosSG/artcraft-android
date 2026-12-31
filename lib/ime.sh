@@ -27,6 +27,9 @@ SRC="${1:?source dir}"
 APP="${2:?app}"
 TITLE="${3:?title}"
 
+# After fullscreen_toggle has installed the four-sided Activity listener.
+python3 "$(dirname "${BASH_SOURCE[0]}")/hybrid_layout.py" "$SRC/apps/$APP-android" "$APP" --ime
+
 if [[ "$APP" != "wordcraft" ]]; then
     exit 0
 fi

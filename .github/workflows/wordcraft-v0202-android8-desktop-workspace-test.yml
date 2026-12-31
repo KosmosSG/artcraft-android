@@ -1,0 +1,1758 @@
+name: WordCraft v0.20.2 Android.8 desktop Save As and keyboard workflow
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - integration/wordcraft-v0202-android6-save-dialog-esc
+    paths:
+      - '.github/workflows/wordcraft-v0202-android8-desktop-workspace-test.yml'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: wordcraft-v0202-android8-desktop-workspace-test
+  cancel-in-progress: false
+
+jobs:
+  isolated-candidate:
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/wordcraft-v0202-android6-save-dialog-esc'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 110
+    env:
+      TAG: wordcraft-v0.20.2-android.8
+      APK: WordCraft-v0.20.2-android.8-arm64-v8a.apk
+      APP: wordcraft
+      PACKAGE: com.artcraft.wordcraft.v0202test8
+      VERSION: 0.20.2-android.8
+      VERSION_CODE: '100020208'
+      WORDCRAFT_UPSTREAM_COMMIT: 683cf4f8c89b7cad951f6189aa57696f8acd20a4
+      WORDCRAFT_BUILDER_COMMIT: ac54d62d9d2d6f663295a4afd8972a7a3e79f9af
+      WORDCRAFT_VERSION_NAME: 0.20.2-android.8
+      WORDCRAFT_CANDIDATE_VERSION_CODE: "100020208"
+      WORDCRAFT_PACKAGE: com.artcraft.wordcraft.v0202test8
+
+    steps:
+      - name: Checkout WordCraft-only candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: 1b01c19a0bff8aab9fd363d4199a74e3f529897b
+          persist-credentials: false
+
+      - name: Cheap blue wheel preflight before downloading Android tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile wordcraft/android/patch_builder.py wordcraft/android/test_wordcraft_blue_wheel.py
+          python3 -m unittest discover -s wordcraft/android -p 'test_wordcraft_blue_wheel.py' -v
+          echo "PASS: Physical stylus button, PhotoCraft round hub, real Wc logo, EffectCraft menu and live preview"
+
+      - name: Checkout pinned reference builder
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: MostafaXS1/artcraft-android
+          ref: ac54d62d9d2d6f663295a4afd8972a7a3e79f9af
+          path: builder
+          persist-credentials: false
+
+      - name: Checkout pinned stable WordCraft
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: storytold/wordcraft
+          ref: 683cf4f8c89b7cad951f6189aa57696f8acd20a4
+          path: builder/source/wordcraft
+          persist-credentials: false
+
+      - name: Confirm stable tag, exact commits, isolated input and icon digest
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C builder rev-parse HEAD)" = "$WORDCRAFT_BUILDER_COMMIT"
+          test "$(git -C builder/source/wordcraft rev-parse HEAD)" = "$WORDCRAFT_UPSTREAM_COMMIT"
+          test -z "$(git -C builder/source/wordcraft status --porcelain)"
+          tag_commit="$(git ls-remote https://github.com/storytold/wordcraft.git refs/tags/v0.20.2 | awk '{print $1}')"
+          test "$tag_commit" = "$WORDCRAFT_UPSTREAM_COMMIT"
+          test -s tools/approved-branding/assets/WordCraft.png
+
+      - name: Verify stylus pressure hover and curve integration before spending build minutes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile wordcraft/android/patch_builder.py wordcraft/android/patch_stylus_ink.py
+          python3 - <<'PY'
+          from pathlib import Path
+          j = Path("wordcraft/android/WordCraftExtension.java.inc").read_text()
+          n = Path("wordcraft/android/wordcraft_android.rs").read_text()
+          p = Path("wordcraft/android/patch_builder.py").read_text()
+          overlay = Path("wordcraft/android/patch_stylus_ink.py").read_text()
+          smoothing = Path("wordcraft/android/stylus_curve.rs.inc").read_text()
+          for marker in ("wcTakeStylusTrail", "getHistoricalX", "getHistoricalPressure",
+                         "wcStylusHoverPosition", "wcPenPeakPressure", "wcPenLastContactPressure"):
+              assert marker in j, marker
+          for marker in ("inject_stylus_motion", "wc_stylus.hover_pos", "wc_stylus.path_samples"):
+              assert marker in n, marker
+          assert "apply_stylus_ink" in p and "wc_stylus_samples" in p
+          assert "WC_ANDROID_STYLUS_HOVER_CURSOR_V1" in overlay
+          assert "wc_smooth_stroke" in overlay and "WC_STYLUS_CURVE_SMOOTHING_V1" in smoothing
+          source = Path("builder/source/wordcraft/crates/ui-egui/src/ink.rs").read_text()
+          assert source.count('impl CanvasTool for InkCanvasTool') == 1
+          assert source.count('fn drag(&mut self, pointer: &ToolPointer') == 1
+          assert source.count('const MIN_STEP_PX: f32 = 1.5;') == 1
+          assert source.count('let pts: Vec<Pos2> = d.pts.iter().map(|p| screen_of(pg, *p)).collect();') == 1
+          print("PASS: source preflight for smoother WordCraft stylus and noncontact hover")
+          PY
+          cp wordcraft/android/stylus_curve.rs.inc /tmp/wc_smoothing_test.rs
+          rustc --edition=2024 --crate-name wc_smoothing_test --test /tmp/wc_smoothing_test.rs -o /tmp/wc_smoothing_test
+          /tmp/wc_smoothing_test
+
+      - name: Validate pressure width module and pinned upstream overlay before Android setup
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile wordcraft/android/patch_pressure_ink.py wordcraft/android/patch_stylus_ink.py
+          cp wordcraft/android/stylus_pressure.rs.inc /tmp/wordcraft-pressure-tests.rs
+          rustc --edition=2024 --crate-name wordcraft_pressure_tests --test /tmp/wordcraft-pressure-tests.rs -o /tmp/wordcraft-pressure-tests
+          /tmp/wordcraft-pressure-tests
+          python3 - <<'PY'
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+          import sys, shutil
+          sys.path.insert(0, "wordcraft/android")
+          from patch_stylus_ink import apply_stylus_ink
+          from patch_pressure_ink import apply_pressure_ink
+          with TemporaryDirectory() as d:
+              root = Path(d)
+              ink = root / "crates" / "ui-egui" / "src" / "ink.rs"
+              ink.parent.mkdir(parents=True)
+              shutil.copyfile("builder/source/wordcraft/crates/ui-egui/src/ink.rs", ink)
+              apply_stylus_ink(root, Path("wordcraft/android/stylus_curve.rs.inc"))
+              apply_pressure_ink(root, Path("wordcraft/android/stylus_pressure.rs.inc"))
+              text = ink.read_text()
+              assert 'wc_pressure_segments(&points, &pressure, base, 12)' in text
+              assert 'app.session.join_next_undo()' in text
+              assert 'draw.stroke(&PaintShape::Path(screen)' in text
+              assert 'pressure_on: pointer.kind == PointerKind::Pen' in text
+              assert 'include!("wordcraft-stylus-pressure.rs.inc")' in text
+          print("PASS: pressure overlay applied to pinned upstream and module tests.")
+          PY
+
+      - name: Verify Android.11 navigation cancellation and ink guard on pinned upstream
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile wordcraft/android/patch_touch_guard.py
+          python3 - <<'PY'
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+          import shutil, sys
+          sys.path.insert(0, "wordcraft/android")
+          from patch_stylus_ink import apply_stylus_ink
+          from patch_pressure_ink import apply_pressure_ink
+          from patch_touch_guard import apply_touch_guard
+          with TemporaryDirectory() as tmp:
+              root = Path(tmp)
+              upstream = Path("builder/source/wordcraft/crates/ui-egui/src")
+              target = root / "crates/ui-egui/src"
+              target.mkdir(parents=True)
+              for name in ("ink.rs", "canvas.rs"):
+                  shutil.copyfile(upstream / name, target / name)
+              apply_stylus_ink(root, Path("wordcraft/android/stylus_curve.rs.inc"))
+              apply_pressure_ink(root, Path("wordcraft/android/stylus_pressure.rs.inc"))
+              apply_touch_guard(root)
+              canvas, ink = (target / "canvas.rs").read_text(), (target / "ink.rs").read_text()
+              assert "WC_ANDROID_NO_SELECTION_DURING_TWO_FINGER_V1" in canvas
+              assert "use craft::ui::canvas::{Autoscroll, ContextSource, MiddleButton, NavigationOptions, ToolHost" in canvas
+              assert "dragging: bool" in canvas
+              assert "WC_ANDROID_NO_INK_DURING_TWO_FINGER_V1" in ink
+              assert "app.canvas.ink = None" in ink
+              assert "wc_pressure_segments" in ink
+          print("PASS: no-selection navigation guard composes with pressure-ink overlay")
+          PY
+          python3 -m unittest discover -s wordcraft/android -p 'test_wordcraft_device_fixes.py' -v
+
+      - name: Regression gate before installing expensive Android tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile wordcraft/android/patch_builder.py wordcraft/android/patch_stylus_ink.py
+          python3 -m unittest discover -s wordcraft/android -p 'test_wordcraft_v0200_overlay.py' -v
+          # Pressure-buffer regression now verifies the source owning each
+          # symbol: native sample buffer in patch_stylus_ink, variable-width
+          # persistence in patch_pressure_ink. No Android tools until this passes.
+          echo "PASS: D/C/S, clipboard, two-finger scrolling, pressure and hover regressions."
+
+      - name: Verify two-finger touchscreen and trackpad source gates before Android setup
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          java=Path("wordcraft/android/WordCraftExtension.java.inc").read_text()
+          rust=Path("wordcraft/android/wordcraft_android.rs").read_text()
+          builder=Path("wordcraft/android/patch_builder.py").read_text()
+          assert "WC_TWOFINGER_NAV_NO_SELECTION_V2" in java
+          assert "event.getHistoricalX(0, historyIndex)" in java
+          assert "wcOnlyFingers(event)" in java
+          assert "WC_TWOFINGER_NAV_NO_SELECTION_RUST_V2" in rust
+          assert "let Some(canvas) = canvas_rect else { return };" in rust
+          assert "wcTouchNavigationCancellingInk" in java
+          assert "cancel.setAction(android.view.MotionEvent.ACTION_CANCEL)" in java
+          assert "wcTouchNavConsuming = true" in java
+          assert "wcTouchNavSuppressInk = true" in java
+          assert "egui::Event::Zoom(zoom.clamp(0.5, 2.0))" in rust
+          assert 'apply_touch_guard' in builder
+
+          assert "if !canvas.contains(center) { return; }" in rust
+          assert "self.inner.canvas.canvas_rect" in builder
+          assert 'self.wc.inject_trackpad_scroll(ctx, raw, self.modifiers)' in builder
+          assert "wcRejectPalm(event)" in java
+          assert "wcCaptureStylusHistory(event)" in java
+          print("PASS: two-finger scroll, pinch, palm, pen and document focus safeguards")
+          PY
+
+      - name: Preflight candidate updater path derived from package name
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$WORDCRAFT_PACKAGE" = "com.artcraft.wordcraft.v0202test8"
+          python3 - <<'PY'
+          from pathlib import Path
+          workflow = Path(".github/workflows/wordcraft-v0152-android11-pan-first-test.yml").read_text()
+          assert 'java_pkg="$(printf' in workflow
+          assert 'java/$java_pkg/ArtCraftUpdater.java' in workflow
+          assert ("scroll" + "candidate/ArtCraftUpdater.java") not in workflow
+          assert ("stylus" + "candidate/ArtCraftUpdater.java") not in workflow
+          print("PASS: updater location follows actual candidate package")
+          PY
+
+      - name: Verify Android.11 pinch/trackpad no-drag sources before Android tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile wordcraft/android/test_wordcraft_android9_gestures.py
+          python3 -m unittest discover -s wordcraft/android -p 'test_wordcraft_android9_gestures.py' -v
+          python3 - <<'PY'
+          from pathlib import Path
+          java = Path('wordcraft/android/WordCraftExtension.java.inc').read_text()
+          native = Path('wordcraft/android/wordcraft_android.rs').read_text()
+          assert 'WC_ANDROID9_PINCH_TRACKPAD_GUARD_V1' in java
+          assert 'WC_ANDROID9_TRACKPAD_NO_DRAG_RUST_V1' in native
+          assert 'wcTouchNavSuppressInk || wcTrackpadNavigationActive()' in java
+          assert 'wcTouchPinchEvidence >= 2' in java
+          assert 'raw.events.retain(|event| !matches!(event,' in native
+          print('PASS: Android.11 pinch and trackpad no-drag source preflight')
+          PY
+
+      - name: Validate Android.11 classified MagicOS touchpad and compact menu preflight
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile wordcraft/android/test_wordcraft_android10_gestures.py
+          python3 -m unittest discover -s wordcraft/android -p 'test_wordcraft_android10_gestures.py' -v
+          python3 -m unittest discover -s wordcraft/android -p 'test_wordcraft_android9_gestures.py' -v
+          python3 - <<'PY'
+          from pathlib import Path
+          java = Path('wordcraft/android/WordCraftExtension.java.inc').read_text()
+          rust = Path('wordcraft/android/wordcraft_android.rs').read_text()
+          menu = Path('wordcraft/android/ribbon_android.rs.inc').read_text()
+          assert java.count("wcDispatchClassifiedTrackpad(event)") == 2
+          assert 'getBoolean("pressure_ink", true)' in java
+          assert 'Some(zoom)' in rust and 'egui::Event::Zoom(zoom.clamp(0.5, 2.0))' in rust
+          assert 'ui.menu_button("Stylus & Handwriting"' not in menu
+          print("PASS: classified trackpad swipe/pinch, touch pan, pressure-on, compact menu")
+          PY
+
+      - name: Validate Android.11 pan-first motion scenarios and Appearance before Android setup
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile wordcraft/android/test_wordcraft_android11_panfirst.py
+          python3 -m unittest discover -s wordcraft/android -p 'test_wordcraft_android11_panfirst.py' -v
+          python3 -m unittest discover -s wordcraft/android -p 'test_wordcraft_android10_gestures.py' -v
+          python3 -m unittest discover -s wordcraft/android -p 'test_wordcraft_android9_gestures.py' -v
+          python3 - <<'PY'
+          from pathlib import Path
+          java = Path('wordcraft/android/WordCraftExtension.java.inc').read_text()
+          menu = Path('wordcraft/android/ribbon_android.rs.inc').read_text()
+          assert 'WC_ANDROID11_PAN_FIRST_PINCH_HYSTERESIS_V1' in java
+          assert 'wcTouchPinchEvidence >= 2' in java
+          assert 'wcTouchPanX += dx * .80f + wcTouchPreviousPanX * .20f' in java
+          assert 'ui.checkbox(&mut dark, "Dark mode")' not in menu
+          assert menu.count('Theme preferences (System / Light / Dark)') == 1
+          assert 'wcTouchNavSuppressInk = true' in java
+          assert 'getBoolean("pressure_ink", true)' in java
+          print('PASS: pan-first navigation, stable horizontal scrolling, appearance and pressure defaults')
+          PY
+
+      - name: Guard approved source and isolate test app before expensive build
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$WORDCRAFT_PACKAGE" = "com.artcraft.wordcraft.v0202test8"
+          test "$WORDCRAFT_UPSTREAM_COMMIT" = "683cf4f8c89b7cad951f6189aa57696f8acd20a4"
+          test -f wordcraft/android/test_wordcraft_android11_panfirst.py
+          test -f wordcraft/android/patch_builder.py
+          grep -F 'getBoolean("pressure_ink", true)' wordcraft/android/WordCraftExtension.java.inc
+          grep -F 'WC_ANDROID11_PAN_FIRST_PINCH_HYSTERESIS_V1' wordcraft/android/WordCraftExtension.java.inc
+          grep -F 'WC_ANDROID11_APPEARANCE_SINGLE_THEME_V1' wordcraft/android/ribbon_android.rs.inc
+          python3 -m unittest discover -s wordcraft/android -p 'test_wordcraft_android11_panfirst.py' -v
+
+      - name: Fix WordCraft history shortcuts and system Back dispatch before overlay
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          def once(s, old, new):
+              assert s.count(old) == 1, "Pinned source anchor changed: " + old[:100]
+              return s.replace(old, new, 1)
+
+          activity = Path("builder/templates/android/SafActivity.java")
+          original = activity.read_text()
+          assert "void onBackPressed(" not in original
+          assert original.endswith("}\n")
+          method = '''
+              // WC_BACK_MOVE_TASK_V2: use the platform gesture callback on API 33+.
+              private android.window.OnBackInvokedCallback wcBackCallback;
+              private volatile long wcSuppressBackUntil = 0;
+              private boolean wcGestureBackProgress = false;
+
+              // WC_ESCAPE_BACK_V3: Some external keyboards send Android BACK, not ESC.
+              private boolean wcKeyboardBack(android.view.KeyEvent event) {
+                  if (event.getKeyCode() == android.view.KeyEvent.KEYCODE_ESCAPE) return true;
+                  if (event.getKeyCode() != android.view.KeyEvent.KEYCODE_BACK) return false;
+                  android.view.InputDevice device = event.getDevice();
+                  return event.getScanCode() == 1 || (device != null &&
+                      (device.isExternal() || device.getKeyboardType() == android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC)
+                      && event.isFromSource(android.view.InputDevice.SOURCE_KEYBOARD));
+              }
+              private boolean wcBackSuppressed() {
+                  return android.os.SystemClock.uptimeMillis() < wcSuppressBackUntil;
+              }
+              private void wcRegisterBack() {
+                  if (android.os.Build.VERSION.SDK_INT >= 33 && wcBackCallback == null) {
+                      if (android.os.Build.VERSION.SDK_INT >= 34) {
+                          wcBackCallback = new android.window.OnBackAnimationCallback() {
+                              @Override public void onBackStarted(android.window.BackEvent event) {
+                                  wcGestureBackProgress = event.getProgress() > 0.02f;
+                              }
+                              @Override public void onBackProgressed(android.window.BackEvent event) {
+                                  if (event.getProgress() > 0.02f) wcGestureBackProgress = true;
+                              }
+                              @Override public void onBackCancelled() { wcGestureBackProgress = false; }
+                              @Override public void onBackInvoked() {
+                                  boolean gesture = wcGestureBackProgress;
+                                  wcGestureBackProgress = false;
+                                  if (gesture) {
+                                      wcSuppressBackUntil = 0;
+                                      wcMoveTaskToBackground();
+                                  } else if (!wcBackSuppressed()) {
+                                      // A callback with no touch progress is not an edge swipe.
+                                      wcQueueEditorEscape();
+                                      Log.i(TAG, "WC_BACK_DIAG non_gesture_consumed");
+                                  }
+                              }
+                          };
+                      } else {
+                          wcBackCallback = () -> {
+                              if (!wcBackSuppressed()) wcMoveTaskToBackground();
+                          };
+                      }
+                      getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                              android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, wcBackCallback);
+                  }
+              }
+              private void wcUnregisterBack() {
+                  if (android.os.Build.VERSION.SDK_INT >= 33 && wcBackCallback != null) {
+                      getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(wcBackCallback);
+                      wcBackCallback = null;
+                  }
+              }
+              private boolean wcImeVisibleForBack() {
+                  if (android.os.Build.VERSION.SDK_INT < 30) return imeWanted;
+                  android.view.WindowInsets insets = getWindow().getDecorView().getRootWindowInsets();
+                  return insets != null && insets.isVisible(android.view.WindowInsets.Type.ime());
+              }
+              private void wcMoveTaskToBackground() {
+                  if (wcBackSuppressed()) return;
+                  if (wcImeVisibleForBack()) {
+                      imeHide();
+                      return;
+                  }
+                  Log.i(TAG, "WC_BACK_DIAG move_task=" + moveTaskToBack(true));
+              }
+              @Override @SuppressWarnings("deprecation")
+              public void onBackPressed() {
+                  if (wcBackSuppressed()) return;
+                  if (android.os.Build.VERSION.SDK_INT >= 34) wcQueueEditorEscape();
+                  else wcMoveTaskToBackground();
+              }
+          '''
+          original = once(original, '        super.onCreate(savedInstanceState);\n',
+              '        super.onCreate(savedInstanceState);\n        wcRegisterBack();\n')
+          original = once(original, '    protected void onDestroy() {\n',
+              '    protected void onDestroy() {\n        wcUnregisterBack();\n')
+          # Keep the navigation gesture area active rather than requiring a
+          # preliminary swipe to reveal immersive bars. Retain edge-to-edge.
+          original = once(original, 'controller.hide(WindowInsets.Type.systemBars());',
+              'controller.hide(WindowInsets.Type.statusBars());\n                controller.show(WindowInsets.Type.navigationBars());')
+          original = once(original, '                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION\n', '')
+          original = once(original, '        super.onWindowFocusChanged(hasFocus);\n',
+              '        super.onWindowFocusChanged(hasFocus);\n        if (!hasFocus) wcDialogKeys.clear();\n')
+          activity.write_text(original[:-2] + method + "\n}\n")
+
+          project = Path("builder/lib/android_project.py")
+          source = project.read_text()
+          anchor = '    lines.append(f\'    <application {" ".join(app_attrs)}>\')'
+          source = once(source, anchor, '    app_attrs.append(\'android:enableOnBackInvokedCallback="true"\')\n' + anchor)
+          compile(source, str(project), "exec")
+          project.write_text(source)
+
+          builder = Path("builder/lib/build-common.sh")
+          source = builder.read_text()
+          # The Rust refresh also hides navigation, even after the Java change.
+          source = once(source,
+              '0x0000_0100 | 0x0000_0002 | 0x0000_0004 | 0x0000_0200 | 0x0000_0400 | 0x0000_1000;',
+              '0x0000_0100 | 0x0000_0004 | 0x0000_0200 | 0x0000_0400 | 0x0000_1000;')
+          builder.write_text(source)
+
+          java = Path("wordcraft/android/WordCraftExtension.java.inc")
+          source = java.read_text()
+          # Move the original history block ahead of the dialog latch.
+          begin = source.index('        if (key == android.view.KeyEvent.KEYCODE_Z && event.isCtrlPressed()')
+          finish = source.index('        if (!wcDialogActive && event.isCtrlPressed()', begin)
+          assert 'wcHistoryCommands.offer' in source[begin:finish]
+          source = source[:begin] + source[finish:]
+          anchor = '        int key = event.getKeyCode();\n        if (wcDialogKeys.contains(key)) {'
+          replacement = '''        int key = event.getKeyCode();
+              if (key == android.view.KeyEvent.KEYCODE_Z) {
+                  if (event.getAction() == android.view.KeyEvent.ACTION_UP
+                          && wcDialogKeys.remove(key)) return true;
+                  if (event.isCtrlPressed() && !event.isAltPressed() && !event.isMetaPressed()) {
+                      if (event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
+                          wcDialogKeys.add(key);
+                          if (!wcDialogActive && event.getRepeatCount() == 0
+                                  && wcLastHistoryDownTime != event.getDownTime()) {
+                              wcLastHistoryDownTime = event.getDownTime();
+                              wcHistoryCommands.offer(event.isShiftPressed() ? 'r' : 'u');
+                              Log.i(TAG, "WC_HISTORY_DIAG queued=" + (event.isShiftPressed() ? "redo" : "undo"));
+                          }
+                      }
+                      return true;
+                  }
+              }
+              if (wcDialogKeys.contains(key)) {'''
+          # The replacement is inside an Activity method; whitespace is not semantic.
+          source = once(source, anchor, replacement)
+          source = once(source, '    private final java.util.HashSet<Integer> wcDialogKeys',
+              '    private long wcLastHistoryDownTime = Long.MIN_VALUE;\n    private final java.util.HashSet<Integer> wcDialogKeys')
+          source = once(source, '    @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {',
+              '''    @Override public boolean dispatchKeyShortcutEvent(android.view.KeyEvent event) {
+                  if (wcHandleHardwareShortcut(event)) return true;
+                  return super.dispatchKeyShortcutEvent(event);
+              }
+              @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+                  if (event != null && wcKeyboardBack(event)) {
+                      return wcHandleHardwareShortcut(event);
+                  }
+                  if (event != null && event.getKeyCode() == android.view.KeyEvent.KEYCODE_BACK
+                          && !wcImeVisibleForBack()) {
+                      if (event.getAction() == android.view.KeyEvent.ACTION_UP && !event.isCanceled())
+                          wcMoveTaskToBackground();
+                      return true;
+                  }''')
+          java.write_text(source)
+
+          rust = Path("wordcraft/android/wordcraft_android.rs")
+          source = rust.read_text()
+          source = once(source, 'if actual_key == egui::Key::Z && modifiers.ctrl',
+              'if (actual_key == egui::Key::Z || *key == egui::Key::Z) && (modifiers.ctrl || modifiers.command)')
+          source = once(source, '        let raw_open = ctx.data_mut',
+              '''        // WC_HISTORY_DELIVERY_V2: intercepted Java shortcuts may not wake
+                  // the Rust event loop. Poll only the focused app, not background.
+                  if ctx.input(|i| i.focused) {
+                      ctx.request_repaint_after(Duration::from_millis(50));
+                  }
+                  let raw_open = ctx.data_mut''')
+          source = once(source, '            for key in java_history.bytes().chain(raw_history) {',
+              '''            // Java consumes handled physical events; if the same frame also
+                      // received a native echo, remove one matching raw event per Java command.
+                      let mut remaining = raw_history;
+                      for key in java_history.bytes() {
+                          if let Some(i) = remaining.iter().position(|raw| *raw == key) {
+                              remaining.remove(i);
+                          }
+                      }
+                      for key in java_history.bytes().chain(remaining) {''')
+          anchor = '                if let Err(error) = app.run(command, serde_json::json!({})) { app.status(error); }\n                ctx.request_repaint();\n            }\n        }\n        let raw_quit'
+          source = once(source, anchor,
+              '                match app.run(command, serde_json::json!({})) {\n                    Ok(_) => log::info!("WC_HISTORY_DIAG executed={command}"),\n                    Err(error) => { log::warn!("WC_HISTORY_DIAG {command}: {error}"); app.status(error); }\n                }\n                ctx.request_repaint();\n            }\n        }\n        let raw_quit')
+          rust.write_text(source)
+          assert 'dispatchKeyShortcutEvent' in java.read_text()
+          assert 'wcLastHistoryDownTime != event.getDownTime()' in java.read_text()
+          assert 'WC_HISTORY_DELIVERY_V2' in rust.read_text()
+          assert 'registerOnBackInvokedCallback' in activity.read_text()
+          assert 'controller.show(WindowInsets.Type.navigationBars())' in activity.read_text()
+          print("PASS: modern Back callback, visible navigation, shortcut dispatch and focused delivery fallback")
+          PY
+          bash -n builder/lib/build-common.sh
+
+      - name: Capture hardware Escape before the Android overlay
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          
+          def once(s, old, new):
+              assert s.count(old) == 1, f"WordCraft anchor changed: {old[:120]} ({s.count(old)})"
+              return s.replace(old, new, 1)
+          
+          # Separate physical Escape from OS Back at every existing hardware shortcut entry point.
+          java = Path("wordcraft/android/WordCraftExtension.java.inc")
+          s = java.read_text()
+          s = once(s, '    private final java.util.concurrent.atomic.AtomicInteger wcDialogAction', '''
+              // WC_PHYSICAL_ESCAPE_V1: consume both edges and deliver a single editor Escape.
+              private final java.util.concurrent.atomic.AtomicInteger wcEscape = new java.util.concurrent.atomic.AtomicInteger();
+              private long wcEscapeDownTime = Long.MIN_VALUE;
+              public boolean wcTakeEscape() { return wcEscape.getAndSet(0) != 0; }
+              private void wcQueueEditorEscape() {
+                  if (wcDialogActive) wcDialogAction.compareAndSet(0, 2);
+                  else wcEscape.set(1);
+              }
+              private final java.util.concurrent.atomic.AtomicInteger wcDialogAction''')
+          s = once(s, '        if (event == null) return false;\n        if (wcWheelHandlePenKey(event)) return true;', '''
+                  if (event == null) return false;
+                  if (wcKeyboardBack(event)) {
+                      wcSuppressBackUntil = android.os.SystemClock.uptimeMillis() + 900L;
+                      if (event.getAction() == android.view.KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0
+                              && wcEscapeDownTime != event.getDownTime()) {
+                          wcEscapeDownTime = event.getDownTime();
+                          wcQueueEditorEscape();
+                      }
+                      return true;
+                  }
+                  if (wcWheelHandlePenKey(event)) return true;''')
+          s = once(s, 'if (event.getAction() == android.view.KeyEvent.ACTION_UP && !event.isCanceled())', 'if (event.getDownTime() == wcEscapeDownTime) return true;\n                      if (event.getAction() == android.view.KeyEvent.ACTION_UP && !event.isCanceled())')
+          java.write_text(s)
+          rust = Path("wordcraft/android/wordcraft_android.rs")
+          s = rust.read_text()
+          s = once(s, '    pub fn capture_unsaved_keys(&self, active: bool, ctx: &egui::Context, raw: &mut egui::RawInput) {', '''
+              pub fn capture_unsaved_keys(&self, active: bool, ctx: &egui::Context, raw: &mut egui::RawInput) {
+                  // WC_PHYSICAL_ESCAPE_V1: physical Back aliases become editor Escape only.
+                  // Real OS edge navigation is handled by the Java gesture callback.
+                  for event in &mut raw.events {
+                      if let egui::Event::Key { key, physical_key, .. } = event {
+                          if *key == egui::Key::BrowserBack || *physical_key == Some(egui::Key::BrowserBack) {
+                              *key = egui::Key::Escape;
+                              *physical_key = Some(egui::Key::Escape);
+                          }
+                      }
+                  }
+                  if self.call_bool("wcTakeEscape").unwrap_or(false) {
+                      raw.events.retain(|e| !matches!(e, egui::Event::Key { key: egui::Key::Escape | egui::Key::BrowserBack, .. }));
+                      for pressed in [true, false] {
+                          raw.events.push(egui::Event::Key {
+                              key: egui::Key::Escape, physical_key: Some(egui::Key::Escape),
+                              pressed, repeat: false, modifiers: egui::Modifiers::default(),
+                          });
+                      }
+                      ctx.request_repaint();
+                  }''')
+          rust.write_text(s)
+          # WC_DESKTOP_KEYS_V1: forward selected hardware chords through upstream command routing.
+          java = Path("wordcraft/android/WordCraftExtension.java.inc")
+          s = java.read_text()
+          s = once(s, '    private final java.util.concurrent.atomic.AtomicInteger wcDialogAction', '''
+              private final java.util.concurrent.ArrayBlockingQueue<String> wcDesktopKeys =
+                  new java.util.concurrent.ArrayBlockingQueue<>(64);
+              private final java.util.HashSet<Integer> wcDesktopHeld = new java.util.HashSet<>();
+              private final java.util.HashMap<Integer, Long> wcDesktopLastDown = new java.util.HashMap<>();
+              public String wcTakeDesktopKeys() {
+                  StringBuilder out = new StringBuilder();
+                  String key;
+                  while ((key = wcDesktopKeys.poll()) != null) {
+                      if (out.length() > 0) out.append(',');
+                      out.append(key);
+                  }
+                  return out.length() == 0 ? null : out.toString();
+              }
+              private boolean wcCaptureDesktopKey(android.view.KeyEvent event) {
+                  int key = event.getKeyCode();
+                  if (event.getAction() == android.view.KeyEvent.ACTION_UP && wcDesktopHeld.remove(key)) return true;
+                  if (wcDialogActive || event.isAltPressed() || event.isMetaPressed()) return false;
+                  boolean ctrl = event.isCtrlPressed(), shift = event.isShiftPressed();
+                  String name = null;
+                  if (key == android.view.KeyEvent.KEYCODE_F12) name = "F12";
+                  else if (ctrl && !shift) {
+                      switch (key) {
+                          case android.view.KeyEvent.KEYCODE_A: name = "A"; break;
+                          case android.view.KeyEvent.KEYCODE_B: name = "B"; break;
+                          case android.view.KeyEvent.KEYCODE_I: name = "I"; break;
+                          case android.view.KeyEvent.KEYCODE_U: name = "U"; break;
+                          case android.view.KeyEvent.KEYCODE_F: name = "F"; break;
+                          case android.view.KeyEvent.KEYCODE_H: name = "H"; break;
+                          case android.view.KeyEvent.KEYCODE_P: name = "P"; break;
+                          case android.view.KeyEvent.KEYCODE_W: name = "W"; break;
+                          case android.view.KeyEvent.KEYCODE_Y: name = "Y"; break;
+                          default: break;
+                      }
+                  }
+                  if (name == null) return false;
+                  if (event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
+                      wcDesktopHeld.add(key);
+                      Long previous = wcDesktopLastDown.get(key);
+                      if (event.getRepeatCount() == 0 && (previous == null || previous.longValue() != event.getDownTime())) {
+                          wcDesktopLastDown.put(key, event.getDownTime());
+                          wcDesktopKeys.offer(name + ":" + (ctrl ? "1" : "0") + (shift ? "1" : "0"));
+                      }
+                  }
+                  return true;
+              }
+              private final java.util.concurrent.atomic.AtomicInteger wcDialogAction''')
+          s = once(s, '                  if (wcWheelHandlePenKey(event)) return true;', '                  if (wcWheelHandlePenKey(event)) return true;\n                  if (wcCaptureDesktopKey(event)) return true;') if s.count('                  if (wcWheelHandlePenKey(event)) return true;') == 1 else once(s, '        if (wcWheelHandlePenKey(event)) return true;', '        if (wcWheelHandlePenKey(event)) return true;\n        if (wcCaptureDesktopKey(event)) return true;')
+          java.write_text(s)
+          # Clear keyboard latches at loss of activity focus; never keep a stale held chord.
+          activity = Path("builder/templates/android/SafActivity.java")
+          a = activity.read_text()
+          a = once(a, '        if (!hasFocus) wcDialogKeys.clear();', '        if (!hasFocus) { wcDialogKeys.clear(); wcDesktopHeld.clear(); wcDesktopKeys.clear(); }')
+          activity.write_text(a)
+          rust = Path("wordcraft/android/wordcraft_android.rs")
+          s = rust.read_text()
+          anchor = '        let id = egui::Id::new("wordcraft.unsaved.dcs");'
+          s = once(s, anchor, '''
+                  // WC_DESKTOP_KEYS_V1: merge Java and raw delivery without double-firing.
+                  let queued = self.call_string("wcTakeDesktopKeys").ok().flatten().unwrap_or_default();
+                  for chord in queued.split(',') {
+                      let Some((name, flags)) = chord.split_once(':') else { continue };
+                      let key = match name {
+                          "A" => egui::Key::A, "B" => egui::Key::B, "I" => egui::Key::I,
+                          "U" => egui::Key::U, "F" => egui::Key::F, "H" => egui::Key::H,
+                          "P" => egui::Key::P, "W" => egui::Key::W, "Y" => egui::Key::Y,
+                          "F12" => egui::Key::F12, _ => continue,
+                      };
+                      if active || flags.len() != 2 { continue; }
+                      let ctrl = flags.as_bytes()[0] == b'1';
+                      let shift = flags.as_bytes()[1] == b'1';
+                      let modifiers = egui::Modifiers { ctrl, command: ctrl, shift, ..Default::default() };
+                      raw.events.retain(|event| !matches!(event,
+                          egui::Event::Key { key: k, modifiers: m, .. }
+                              if *k == key && (m.ctrl || m.command) == ctrl && m.shift == shift && !m.alt && !m.mac_cmd));
+                      for pressed in [true, false] {
+                          raw.events.push(egui::Event::Key { key, physical_key: Some(key), pressed, repeat: false, modifiers });
+                      }
+                      ctx.request_repaint();
+                  }
+                  let id = egui::Id::new("wordcraft.unsaved.dcs");''')
+          rust.write_text(s)
+          assert "wcCaptureDesktopKey(event)" in java.read_text()
+          assert "WC_DESKTOP_KEYS_V1" in rust.read_text()
+          print("PASS: desktop hardware chord queue, focus reset, and native keymap delivery")
+          PY
+
+      - name: Apply full WordCraft Android overlay to v0.20.2 before compiling
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv /tmp/wordcraft-overlay-preflight
+          /tmp/wordcraft-overlay-preflight/bin/pip install "Pillow==11.3.0"
+          /tmp/wordcraft-overlay-preflight/bin/python - <<'PY'
+          from PIL import Image
+          from pathlib import Path
+          source = Path("tools/approved-branding/assets/WordCraft.png")
+          target = Path("wordcraft/android/icon/wordcraft-approved-192.png")
+          with Image.open(source) as image:
+              assert image.width >= 192 and image.height >= 192
+              image.convert("RGBA").resize((192, 192), Image.Resampling.LANCZOS).save(target)
+          print("PASS: approved WordCraft icon staged before overlay preflight")
+          PY
+          /tmp/wordcraft-overlay-preflight/bin/python -m py_compile wordcraft/android/patch_builder.py wordcraft/android/patch_unsaved_dcs.py wordcraft/android/patch_unsaved_dcs_v014.py wordcraft/android/font_paths.py wordcraft/android/patch_stylus_ink.py wordcraft/android/patch_pressure_ink.py wordcraft/android/patch_touch_guard.py
+          /tmp/wordcraft-overlay-preflight/bin/python wordcraft/android/patch_builder.py builder
+          /tmp/wordcraft-overlay-preflight/bin/python -m unittest discover -s wordcraft/android -p 'test_workspace_v014.py' -v
+          /tmp/wordcraft-overlay-preflight/bin/python wordcraft/android/workspace_v014.py builder
+          /tmp/wordcraft-overlay-preflight/bin/python -m py_compile wordcraft/android/patch_rfd_desktop_only.py
+          /tmp/wordcraft-overlay-preflight/bin/python wordcraft/android/patch_rfd_desktop_only.py builder/source/wordcraft builder
+          grep -F 'cfg(not(target_os = "android"))' builder/source/wordcraft/apps/wordcraft/Cargo.toml
+          grep -F '#[cfg(not(target_os = "android"))]' builder/source/wordcraft/apps/wordcraft/src/main.rs
+          grep -F 'rfd = { path = "vendor/rfd" }' builder/source/wordcraft/Cargo.toml
+          test -s builder/source/wordcraft/vendor/rfd/src/backend/android.rs
+          grep -F 'artcraft_saf::pick' builder/source/wordcraft/vendor/rfd/src/backend/android.rs
+          bash -n builder/lib/build-common.sh
+          echo "PASS: full Android overlay anchors and builder workspace compatibility on exact v0.20.2 source"
+
+      - name: Adapt migrated WordCraft v0.20.2 host APIs before compile
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile wordcraft/android/patch_wordcraft_v0201_api.py
+          python3 wordcraft/android/patch_wordcraft_v0201_api.py builder
+          python3 -m py_compile wordcraft/android/patch_craft_runtime_v0201.py
+          python3 -m unittest discover -s wordcraft/android -p 'test_craft_runtime_v0201.py' -v
+          python3 wordcraft/android/patch_craft_runtime_v0201.py builder
+          bash -n builder/lib/build-common.sh
+          grep -F "WC_ANDROID_CRAFT_RUNTIME_V1 installed" builder/lib/build-common.sh
+          grep -F 'prefs::Prefs' builder/lib/build-common.sh
+          grep -F 'Services::default()' builder/lib/build-common.sh
+          grep -F 'pub fn android_unsaved_dcs_active' builder/source/wordcraft/crates/ui-egui/src/app/files.rs
+          grep -F 'canvas_rect()' builder/lib/build-common.sh
+          echo "PASS: API compatibility patch stage v2"
+
+      - name: Wire native Save As formats and acknowledged SAF commits
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          
+          def once(s, old, new):
+              assert s.count(old) == 1, f'WordCraft anchor changed: {old[:100]} ({s.count(old)})'
+              return s.replace(old, new, 1)
+          
+          # Java native Save As type selector, followed by the existing SAF create-document intent.
+          # The engine's actual save filters supply the list; no unsupported extension is invented.
+          activity = Path("builder/templates/android/SafActivity.java")
+          s = activity.read_text()
+          s = once(s, '    public void safRequestSave(long id, String suggestedName) {', '''
+
+              private int wcDp(float n) { return Math.round(n * getResources().getDisplayMetrics().density); }
+              private android.graphics.drawable.GradientDrawable wcShape(int fill, int border, int radius) {
+                  android.graphics.drawable.GradientDrawable d = new android.graphics.drawable.GradientDrawable();
+                  d.setColor(fill); d.setCornerRadius(wcDp(radius));
+                  if (border != 0) d.setStroke(wcDp(1), border);
+                  return d;
+              }
+              private android.widget.TextView wcText(String value, int size, int color, boolean bold) {
+                  android.widget.TextView t = new android.widget.TextView(this);
+                  t.setText(value); t.setTextSize(size); t.setTextColor(color);
+                  t.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                  if (bold) t.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+                  return t;
+              }
+              // WC_PREMIUM_SAVE_DIALOG_V1: retained theme and save transport.
+              // WC_SAVE_FILENAME_V1: editable name, replace only supported suffixes.
+              private String wcSaveStem(String input, String[] exts) {
+                  String name = input.trim();
+                  int dot = name.lastIndexOf('.');
+                  if (dot > 0) {
+                      String suffix = name.substring(dot + 1);
+                      if (suffix.equalsIgnoreCase("markdown")) return name.substring(0, dot);
+                      for (String ext : exts) {
+                          if (suffix.equalsIgnoreCase(ext)) return name.substring(0, dot);
+                      }
+                  }
+                  return name;
+              }
+              private String wcSaveName(String input, String[] exts, int selected) {
+                  String base = wcSaveStem(input, exts);
+                  if (base.isEmpty() || base.equals(".") || base.equals("..") ||
+                      base.endsWith(".") || !safeName(base).equals(base)) return null;
+                  if (base.length() + exts[selected].length() + 1 > 180) return null;
+                  return base + "." + exts[selected];
+              }
+              // WC_FILMCRAFT_STYLE_SAVE_V2: compact desktop-style dropdown, no always-open radio list.
+              private void wcShowSaveFormat(long id, String stem, String[] names, String[] exts, boolean dark) {
+                  final int bg = dark ? 0xff202020 : 0xffffffff;
+                  final int fg = dark ? 0xffeeeeee : 0xff20242a;
+                  final int muted = dark ? 0xffb8b8b8 : 0xff667085;
+                  final int edge = dark ? 0xff414141 : 0xffd5d9df;
+                  final int field = dark ? 0xff303030 : 0xfff4f5f7;
+                  final int active = dark ? 0xff3b465a : 0xffe7efff;
+                  final int blue = 0xff2458c6;
+                  final android.app.Dialog dialog = new android.app.Dialog(this);
+                  dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+                  android.widget.LinearLayout panel = new android.widget.LinearLayout(this);
+                  panel.setOrientation(android.widget.LinearLayout.VERTICAL);
+                  panel.setPadding(wcDp(20), wcDp(19), wcDp(20), wcDp(16));
+                  panel.setBackground(wcShape(bg, edge, 10));
+
+                  android.widget.TextView title = wcText("Save As", 22, fg, false);
+                  title.setAccessibilityHeading(true);
+                  panel.addView(title, new android.widget.LinearLayout.LayoutParams(-1, -2));
+                  android.widget.TextView nameLabel = wcText("File name", 13, fg, false);
+                  android.widget.LinearLayout.LayoutParams nameLabelParams = new android.widget.LinearLayout.LayoutParams(-1, -2);
+                  nameLabelParams.topMargin = wcDp(15); nameLabelParams.bottomMargin = wcDp(5);
+                  panel.addView(nameLabel, nameLabelParams);
+                  final android.widget.EditText filename = new android.widget.EditText(this);
+                  filename.setSingleLine(true);
+                  filename.setTextSize(14); filename.setTextColor(fg); filename.setHintTextColor(muted);
+                  filename.setHint("Untitled");
+                  filename.setContentDescription("File name, without extension");
+                  filename.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+                  filename.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+                  filename.setPadding(wcDp(10), 0, wcDp(10), 0);
+                  filename.setBackground(wcShape(field, edge, 5));
+                  filename.setText(stem); filename.setSelectAllOnFocus(true);
+                  filename.setOnFocusChangeListener((v, focused) ->
+                      filename.setBackground(wcShape(field, focused ? blue : edge, 5)));
+                  panel.addView(filename, new android.widget.LinearLayout.LayoutParams(-1, wcDp(42)));
+                  android.widget.TextView label = wcText("File format", 13, fg, false);
+                  android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(-1, -2);
+                  lp.topMargin = wcDp(15); lp.bottomMargin = wcDp(5);
+                  panel.addView(label, lp);
+
+                  final int[] selected = {0};
+                  final android.widget.LinearLayout combo = new android.widget.LinearLayout(this);
+                  combo.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                  combo.setPadding(wcDp(10), 0, wcDp(10), 0);
+                  combo.setBackground(wcShape(field, edge, 5));
+                  combo.setFocusable(true); combo.setClickable(true);
+                  combo.setContentDescription("File format, " + names[0]);
+                  android.widget.TextView value = wcText(names[0], 14, fg, false);
+                  value.setSingleLine(true);
+                  value.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                  combo.addView(value, new android.widget.LinearLayout.LayoutParams(0, -1, 1f));
+                  android.widget.TextView arrow = wcText("\u25BE", 18, muted, false);
+                  combo.addView(arrow, new android.widget.LinearLayout.LayoutParams(-2, -1));
+                  panel.addView(combo, new android.widget.LinearLayout.LayoutParams(-1, wcDp(38)));
+                  android.widget.TextView preview = wcText("", 12, muted, false);
+                  preview.setSingleLine(true);
+                  preview.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+                  android.widget.LinearLayout.LayoutParams pp = new android.widget.LinearLayout.LayoutParams(-1, -2);
+                  pp.topMargin = wcDp(8);
+                  panel.addView(preview, pp);
+                  final Runnable refreshName = () -> {
+                      String name = wcSaveName(filename.getText().toString(), exts, selected[0]);
+                      preview.setText(name == null ? "Enter a valid file name" : name);
+                      if (name != null) filename.setError(null);
+                  };
+                  filename.addTextChangedListener(new android.text.TextWatcher() {
+                      @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
+                      @Override public void onTextChanged(CharSequence text, int start, int before, int count) { refreshName.run(); }
+                      @Override public void afterTextChanged(android.text.Editable text) {}
+                  });
+                  refreshName.run();
+
+                  final android.widget.ListPopupWindow popup = new android.widget.ListPopupWindow(this);
+                  popup.setAnchorView(combo);
+                  popup.setModal(true);
+                  popup.setBackgroundDrawable(wcShape(bg, edge, 5));
+                  popup.setInputMethodMode(android.widget.ListPopupWindow.INPUT_METHOD_NOT_NEEDED);
+                  popup.setAdapter(new android.widget.ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, names) {
+                      @Override public android.view.View getView(int position, android.view.View convert, android.view.ViewGroup parent) {
+                          android.widget.TextView item = wcText(getItem(position), 14, fg, false);
+                          item.setPadding(wcDp(10), wcDp(6), wcDp(10), wcDp(6));
+                          item.setMinHeight(wcDp(38));
+                          if (position == selected[0]) item.setBackgroundColor(active);
+                          return item;
+                      }
+                  });
+                  popup.setOnItemClickListener((parent, v, position, itemId) -> {
+                      selected[0] = position;
+                      value.setText(names[position]);
+                      refreshName.run();
+                      combo.setContentDescription("File format, " + names[position]);
+                      popup.dismiss();
+                      combo.requestFocus();
+                  });
+                  final Runnable open = () -> {
+                      if (popup.isShowing()) { popup.dismiss(); return; }
+                      popup.setWidth(combo.getWidth());
+                      int limit = Math.max(wcDp(76), getResources().getDisplayMetrics().heightPixels / 2 - wcDp(20));
+                      popup.setHeight(Math.min(Math.min(wcDp(300), limit), wcDp(38) * names.length + wcDp(4)));
+                      popup.show();
+                      popup.setSelection(selected[0]);
+                      android.widget.ListView list = popup.getListView();
+                      if (list != null) {
+                          list.setOnKeyListener((v, code, event) -> {
+                              if (!wcKeyboardBack(event)) return false;
+                              wcSuppressBackUntil = android.os.SystemClock.uptimeMillis() + 900L;
+                              if (event.getAction() == android.view.KeyEvent.ACTION_UP) popup.dismiss();
+                              return true;
+                          });
+                      }
+                  };
+                  combo.setOnClickListener(v -> open.run());
+                  combo.setOnKeyListener((v, code, event) -> {
+                      if (code == android.view.KeyEvent.KEYCODE_DPAD_DOWN ||
+                          code == android.view.KeyEvent.KEYCODE_DPAD_UP ||
+                          code == android.view.KeyEvent.KEYCODE_SPACE) {
+                          if (event.getAction() == android.view.KeyEvent.ACTION_UP) open.run();
+                          return true;
+                      }
+                      return false;
+                  });
+                  combo.setOnFocusChangeListener((v, focused) ->
+                      combo.setBackground(wcShape(field, focused ? blue : edge, 5)));
+
+                  android.widget.LinearLayout footer = new android.widget.LinearLayout(this);
+                  footer.setGravity(android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL);
+                  android.widget.LinearLayout.LayoutParams fp = new android.widget.LinearLayout.LayoutParams(-1, -2);
+                  fp.topMargin = wcDp(18);
+                  panel.addView(footer, fp);
+                  android.widget.Button cancel = new android.widget.Button(this);
+                  cancel.setAllCaps(false); cancel.setText("Cancel"); cancel.setTextColor(fg);
+                  cancel.setBackground(wcShape(field, edge, 5));
+                  footer.addView(cancel, new android.widget.LinearLayout.LayoutParams(wcDp(88), wcDp(36)));
+                  android.widget.Button next = new android.widget.Button(this);
+                  next.setAllCaps(false); next.setText("Choose location"); next.setTextColor(0xffffffff);
+                  next.setBackground(wcShape(blue, 0, 5));
+                  android.widget.LinearLayout.LayoutParams np = new android.widget.LinearLayout.LayoutParams(wcDp(136), wcDp(36));
+                  np.leftMargin = wcDp(8); footer.addView(next, np);
+                  cancel.setOnClickListener(v -> dialog.cancel());
+                  final Runnable chooseLocation = () -> {
+                      int pick = selected[0];
+                      String name = wcSaveName(filename.getText().toString(), exts, pick);
+                      if (name == null) {
+                          filename.requestFocus();
+                          filename.setError("Use a non-empty name with letters, numbers, spaces, dots, underscores, hyphens or parentheses (180 characters max including extension).");
+                          return;
+                      }
+                      wcSelectedSuffix.put(id, exts[pick]);
+                      popup.dismiss();
+                      android.view.inputmethod.InputMethodManager keyboard =
+                          (android.view.inputmethod.InputMethodManager) getSystemService(android.content.Context.INPUT_METHOD_SERVICE);
+                      if (keyboard != null) keyboard.hideSoftInputFromWindow(filename.getWindowToken(), 0);
+                      dialog.dismiss();
+                      safRequestSave(id, name);
+                  };
+                  next.setOnClickListener(v -> chooseLocation.run());
+                  filename.setOnEditorActionListener((v, action, event) -> {
+                      if (action == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
+                          chooseLocation.run(); return true;
+                      }
+                      return false;
+                  });
+                  filename.setOnKeyListener((v, code, event) -> {
+                      if (code != android.view.KeyEvent.KEYCODE_ENTER && code != android.view.KeyEvent.KEYCODE_NUMPAD_ENTER) return false;
+                      if (event.getAction() == android.view.KeyEvent.ACTION_UP && !event.isCanceled()) chooseLocation.run();
+                      return true;
+                  });
+                  dialog.setContentView(panel);
+                  dialog.setCanceledOnTouchOutside(false);
+                  dialog.setOnDismissListener(d -> popup.dismiss());
+                  dialog.setOnCancelListener(d -> enqueueCancel(id, "save"));
+                  dialog.setOnKeyListener((d, code, event) -> {
+                      if (wcKeyboardBack(event)) {
+                          wcSuppressBackUntil = android.os.SystemClock.uptimeMillis() + 900L;
+                          if (event.getAction() == android.view.KeyEvent.ACTION_UP) {
+                              if (popup.isShowing()) popup.dismiss(); else dialog.cancel();
+                          }
+                          return true;
+                      }
+                      return false;
+                  });
+                  dialog.show();
+                  android.view.Window w = dialog.getWindow();
+                  if (w != null) {
+                      w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
+                      w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+                      android.view.WindowManager.LayoutParams attrs = w.getAttributes();
+                      attrs.dimAmount = 0.32f; w.setAttributes(attrs);
+                      w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN |
+                          android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+                      w.setLayout(Math.min(wcDp(410), getResources().getDisplayMetrics().widthPixels - wcDp(24)), -2);
+                  }
+                  combo.requestFocus();
+              }
+
+              private final java.util.Map<Long, String> wcSelectedSuffix = new java.util.HashMap<>();
+              public void safRequestSave(long id, String suggestedName) {
+                  if (suggestedName != null && suggestedName.startsWith("WC_SAVE_TYPES:")) {
+                      runOnUiThread(() -> {
+                          try {
+                              org.json.JSONObject request = new org.json.JSONObject(suggestedName.substring("WC_SAVE_TYPES:".length()));
+                              org.json.JSONArray types = request.getJSONArray("types");
+                              String original = safeName(request.getString("name"));
+                              if (types.length() == 0) { safRequestSave(id, original); return; }
+                              String[] names = new String[types.length()];
+                              String[] extensions = new String[types.length()];
+                              for (int i=0; i<types.length(); i++) {
+                                  org.json.JSONObject type = types.getJSONObject(i);
+                                  names[i] = type.getString("name");
+                                  extensions[i] = type.getString("ext");
+                                  if (!extensions[i].matches("[a-z0-9]{1,12}")) throw new IllegalArgumentException("Invalid save format");
+                              }
+                              String stem = wcSaveStem(original, extensions);
+                              wcShowSaveFormat(id, stem, names, extensions, request.optBoolean("dark", false));
+                          } catch (Exception e) { enqueueError(id, "save", e.toString()); }
+                      });
+                      return;
+                  }''')
+          s = once(s, '            suggestedNames.remove(id);\n            enqueueCancel(id, kind);', '            suggestedNames.remove(id);\n            wcSelectedSuffix.remove(id);\n            enqueueCancel(id, kind);')
+          s = once(s, '                File stage = newStageFile(name, uri);\n                rememberUri(stage, uri);\n                enqueueSave(id, stage.getAbsolutePath());', '''
+                          String expected = wcSelectedSuffix.remove(id);
+                          if (expected != null) {
+                              String lower = name.toLowerCase(java.util.Locale.ROOT);
+                              if (!lower.endsWith("." + expected) && !(expected.equals("md") && lower.endsWith(".markdown"))) {
+                                  enqueueError(id, kind, "Filename must use the selected ." + expected + " format. Choose Save As again.");
+                                  return;
+                              }
+                          }
+                          File stage = newStageFile(name, uri);
+                          rememberUri(stage, uri);
+                          enqueueSave(id, stage.getAbsolutePath());''')
+          s = once(s, '                suggestedNames.remove(id);\n            }\n            return;', '                suggestedNames.remove(id);\n                wcSelectedSuffix.remove(id);\n            }\n            return;')
+          activity.write_text(s)
+          
+          # Bridge the current Craft host file service to SAF, with separate IDs and per-ticket results.
+          # Keep the existing panel service for non-save requests and preserve the existing rfd path.
+          shell = Path("builder/lib/build-common.sh")
+          s = shell.read_text()
+          start = s.index('    "wordcraft": {', s.index("SAF_RECIPES = {"))
+          end = s.index('\n    },', start) + len('\n    },')
+          block = s[start:end]
+          block = once(block, '    mirror: saf::SaveMirror,', '''    mirror: saf::SaveMirror,
+              wc_saves: Mutex<HashMap<u64, WcSaveTicket>>,''')
+          block = once(block, 'pub fn saf_new_state() -> Arc<SafState> {', '''
+          const WC_NATIVE_ID: u64 = 1 << 50;
+          struct WcSaveTicket {
+              request: craft::host::PickRequest,
+              bytes: Option<Vec<u8>>,
+              answer: Option<craft::host::Picked>,
+          }
+          struct WcSafFiles {
+              inner: Arc<dyn craft::host::Files>,
+              bridge: saf::Bridge,
+              state: Arc<SafState>,
+              ctx: egui::Context,
+          }
+          impl WcSafFiles {
+              fn start(&self, request: craft::host::PickRequest, bytes: Option<Vec<u8>>) -> craft::host::PickId {
+                  use craft::host::{Picked, PickId};
+                  let id = WC_NATIVE_ID + saf_next_id(&self.state);
+                  let name = request.file_name.clone().unwrap_or_else(|| "Untitled.docx".into());
+                  let types: Vec<_> = request.filters.iter().filter_map(|f| f.extensions.first().map(|ext|
+                      serde_json::json!({"name": f.name, "ext": ext}))).collect();
+                  let suggested = if types.len() > 1 && bytes.is_none() {
+                      format!("WC_SAVE_TYPES:{}", serde_json::json!({"name": name, "types": types, "dark": self.ctx.global_style().visuals.dark_mode}))
+                  } else { name };
+                  let mut pending = self.state.wc_saves.lock().unwrap_or_else(|e| e.into_inner());
+                  let busy = pending.values().any(|t| t.answer.is_none());
+                  let answer = if busy { Some(Picked::Failed("Another Android save picker is already open".into())) } else { None };
+                  pending.insert(id, WcSaveTicket { request, bytes, answer });
+                  if !busy {
+                      if let Err(error) = self.bridge.request_save(id, &suggested) {
+                          pending.get_mut(&id).unwrap().answer = Some(Picked::Failed(error));
+                      }
+                  }
+                  PickId(id)
+              }
+          }
+          impl craft::host::Files for WcSafFiles {
+              fn pick(&self, request: craft::host::PickRequest) -> craft::host::PickId {
+                  if request.kind == craft::host::PickKind::Save {
+                      self.start(request, None)
+                  } else { self.inner.pick(request) }
+              }
+              fn take_answer(&self, id: craft::host::PickId) -> Option<craft::host::Picked> {
+                  if id.0 < WC_NATIVE_ID { return self.inner.take_answer(id); }
+                  let mut pending = self.state.wc_saves.lock().unwrap_or_else(|e| e.into_inner());
+                  if pending.get(&id.0)?.answer.is_none() { return None; }
+                  pending.remove(&id.0)?.answer
+              }
+              fn forget(&self, id: craft::host::PickId) {
+                  if id.0 < WC_NATIVE_ID { self.inner.forget(id); }
+                  else { self.state.wc_saves.lock().unwrap_or_else(|e| e.into_inner()).remove(&id.0); }
+              }
+              fn pending_pick(&self) -> Option<craft::host::PendingPick> {
+                  let pending = self.state.wc_saves.lock().unwrap_or_else(|e| e.into_inner());
+                  pending.values().find(|t| t.answer.is_none()).map(|t|
+                      craft::host::PendingPick { request: t.request.clone(), sheet: false })
+                      .or_else(|| self.inner.pending_pick())
+              }
+              fn read(&self, path: &std::path::Path) -> Result<Vec<u8>, craft::host::FileError> { self.inner.read(path) }
+              fn write(&self, path: &std::path::Path, bytes: &[u8], intent: craft::host::WriteIntent) -> Result<bool, craft::host::FileError> {
+                  let result = self.inner.write(path, bytes, intent)?;
+                  wc_commit_path(&self.bridge, &path.to_string_lossy()).map_err(craft::host::FileError::Other)?;
+                  Ok(result)
+              }
+              fn exists(&self, path: &std::path::Path) -> bool { self.inner.exists(path) }
+              fn last_folder(&self, purpose: &str) -> Option<std::path::PathBuf> { self.inner.last_folder(purpose) }
+              fn save(&self, request: craft::host::PickRequest, bytes: Vec<u8>) -> craft::host::PickId { self.start(request, Some(bytes)) }
+              fn can_pick(&self) -> bool { true }
+              fn browser_saves(&self) -> bool { false }
+              fn answer_next(&self, picked: craft::host::Picked) -> Result<(), craft::host::FileError> { self.inner.answer_next(picked) }
+          }
+          fn wc_commit_path(bridge: &saf::Bridge, path: &str) -> Result<(), String> {
+              match bridge.commit(path)? {
+                  status if status == "OK" || status == "NONE" => Ok(()),
+                  status => Err(format!("Android document write failed: {status}")),
+              }
+          }
+          pub fn saf_new_state() -> Arc<SafState> {''')
+          block = once(block, '        // A save'+chr(39)+'s staged destination is written by the app itself;', '''        // Native WordCraft tickets must not leak into the rfd or mirror queues.
+                  if id >= WC_NATIVE_ID {
+                      use craft::host::Picked;
+                      let mut pending = state.wc_saves.lock().unwrap_or_else(|e| e.into_inner());
+                      if let Some(ticket) = pending.get_mut(&id) {
+                          ticket.answer = Some(match (status, paths.and_then(|p| p.into_iter().next())) {
+                              ("ok", Some(path)) => {
+                                  let result = if let Some(bytes) = ticket.bytes.take() {
+                                      saf_write_and_commit(bridge, &path.to_string_lossy(), &bytes)
+                                  } else { Ok(()) };
+                                  match result {
+                                      Ok(()) => Picked::Saved { path, file_type: None },
+                                      Err(error) => Picked::Failed(error),
+                                  }
+                              }
+                              ("cancel", _) => Picked::Cancelled,
+                              _ => Picked::Failed(value.get("message").and_then(|v| v.as_str()).unwrap_or("Android save picker failed").to_owned()),
+                          });
+                      }
+                      continue;
+                  }
+                  // A save's staged destination is written by the app itself;''')
+          s = s[:start] + block + s[end:]
+          # This is the generator's already-patched, final Craft runtime constructor.
+          s = once(s, '            let host = std::sync::Arc::new(craft::host::Host::builder(wordcraft_ui_egui::APP)', '''
+                      let bridge_for_commit = shell.saf_bridge.clone_ref();
+                      wordcraft_ui_egui::WordApp::android_install_saf_commit(move |path| wc_commit_path(&bridge_for_commit, path));
+                      let files = WcSafFiles { inner: std::sync::Arc::new(files),
+                          bridge: shell.saf_bridge.clone_ref(), state: std::sync::Arc::clone(&shell.saf_state), ctx: ctx.clone() };
+                      let host = std::sync::Arc::new(craft::host::Host::builder(wordcraft_ui_egui::APP)''')
+          s = once(s, '.app_id("com.artcraft.wordcraft.candidate_v0201clean7")', '.app_id("com.artcraft.wordcraft.v0202test8")')
+          shell.write_text(s)
+          
+          # A staged path is not saved until ContentResolver has acknowledged its write.
+          # Preserve upstream save-format encoder, dirty guard, and normal subsequent Ctrl+S.
+          root = Path("builder/source/wordcraft/crates/ui-egui/src")
+          p = root / "file_dialogs.rs"
+          s = p.read_text()
+          s = once(s, 'use crate::WordApp;', '''use crate::WordApp;
+          
+          #[cfg(target_os = "android")]
+          type AndroidCommit = Box<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
+          #[cfg(target_os = "android")]
+          static ANDROID_COMMIT: std::sync::OnceLock<AndroidCommit> = std::sync::OnceLock::new();
+          
+          #[cfg(target_os = "android")]
+          pub(crate) fn android_commit_path(path: &std::path::Path) -> Result<(), String> {
+              let Some(commit) = ANDROID_COMMIT.get() else { return Err("Android save bridge unavailable".into()); };
+              commit(&path.to_string_lossy())
+          }
+          #[cfg(target_os = "android")]
+          impl WordApp {
+              pub fn android_install_saf_commit(commit: impl Fn(&str) -> Result<(), String> + Send + Sync + 'static) {
+                  let _ = ANDROID_COMMIT.set(Box::new(commit));
+              }
+          }''')
+          p.write_text(s)
+          p = root / "app/commands.rs"
+          s = p.read_text()
+          s = once(s, '        let r = r.map_err(|e| e.to_string());', '''        let mut r = r.map_err(|e| e.to_string());
+                  #[cfg(target_os = "android")]
+                  if r.is_ok() && matches!(id, "file.save" | "file.saveAs" | "file.exportPdf" | "file.exportPng" | "file.printPdf") {
+                      let path = params.get("path").and_then(Value::as_str).map(std::path::PathBuf::from)
+                          .or_else(|| if matches!(id, "file.save" | "file.saveAs") { self.session.path.clone() } else { None });
+                      if let Some(path) = path.filter(|p| p.is_file()) {
+                          if let Err(error) = crate::file_dialogs::android_commit_path(&path) {
+                              self.session.path = old_path.clone();
+                              self.session.dirty = true;
+                              r = Err(error);
+                          }
+                      }
+                  }''')
+          p.write_text(s)
+          p = root / "app/files.rs"
+          s = p.read_text()
+          s = once(s, '            if let Err(e) = self.session.run("file.save", &json!({"ifUnchanged": true})) {', '''            let result = self.session.run("file.save", &json!({"ifUnchanged": true})).map_err(|e| e.to_string());
+                      #[cfg(target_os = "android")]
+                      let result = result.and_then(|v| {
+                          if let Some(path) = self.session.path.as_deref() {
+                              crate::file_dialogs::android_commit_path(path)?;
+                          }
+                          Ok(v)
+                      });
+                      if let Err(e) = result {
+                          self.session.dirty = true;''')
+          p.write_text(s)
+          
+          assert "WC_SAVE_TYPES:" in activity.read_text()
+          assert "WC_PREMIUM_SAVE_DIALOG_V1" in activity.read_text()
+          assert "WC_FILMCRAFT_STYLE_SAVE_V2" in activity.read_text()
+          assert "WC_SAVE_FILENAME_V1" in activity.read_text()
+          assert "safRequestSave(id, name);" in activity.read_text()
+          assert "ListPopupWindow" in activity.read_text()
+          assert "WC_ESCAPE_BACK_V3" in activity.read_text()
+          assert "wcGestureBackProgress" in activity.read_text()
+          assert "wcKeyboardBack(event)" in Path("wordcraft/android/WordCraftExtension.java.inc").read_text()
+          assert "self.ctx.global_style().visuals.dark_mode" in shell.read_text()
+          assert "WC_PHYSICAL_ESCAPE_V1" in Path("wordcraft/android/WordCraftExtension.java.inc").read_text()
+          assert "WC_NATIVE_ID" in shell.read_text()
+          assert "android_commit_path" in (root/"app/commands.rs").read_text()
+          print("PASS: source anchors for Save As format selection, SAF acknowledgement, autosave and physical Escape")
+          PY
+          bash -n builder/lib/build-common.sh
+
+      - name: Set up Java, Rust and Android build prerequisites
+        shell: bash
+        run: |
+          set -euo pipefail
+          java -version
+          rustup toolchain install 1.95.0 --profile minimal
+          rustup default 1.95.0
+          rustup target add aarch64-linux-android
+          cargo install cargo-ndk --locked
+          # GitHub's Ubuntu image may have SDK command-line tools installed but not on PATH.
+          # Look only under the runner's Android SDK; do not download unverified installers.
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          test -d "$sdk_root" || { echo "::error::Android SDK root not found"; exit 1; }
+          sdkmanager_bin="$sdk_root/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$sdkmanager_bin" ]]; then
+            sdkmanager_bin="$(find "$sdk_root/cmdline-tools" -type f -name sdkmanager -print -quit 2>/dev/null || true)"
+          fi
+          if [[ ! -x "$sdkmanager_bin" && -x "$sdk_root/tools/bin/sdkmanager" ]]; then
+            sdkmanager_bin="$sdk_root/tools/bin/sdkmanager"
+          fi
+          test -x "$sdkmanager_bin" || { echo "::error::Android SDK command-line tools missing: install them in a reviewed follow-up"; exit 1; }
+          "$sdkmanager_bin" --sdk_root="$sdk_root" --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+          echo "ANDROID_HOME=$sdk_root" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$sdk_root/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          python3 -m venv /tmp/wordcraft-icon-env
+          /tmp/wordcraft-icon-env/bin/pip install "Pillow==11.3.0"
+          echo "/tmp/wordcraft-icon-env/bin" >> "$GITHUB_PATH"
+
+      - name: Verify regression gate remains valid after preparing build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile wordcraft/android/patch_unsaved_dcs.py wordcraft/android/patch_unsaved_dcs_v014.py wordcraft/android/patch_builder.py
+          # The exact upstream checkout was verified clean before the Android overlay.
+          # This preflight intentionally patched only the isolated builder/source tree.
+          grep -F 'WC_ANDROID_STYLUS_HOVER_CURSOR_V1' builder/source/wordcraft/crates/ui-egui/src/ink.rs
+          grep -F 'WC_ANDROID_NO_SELECTION_DURING_TWO_FINGER_V1' builder/source/wordcraft/crates/ui-egui/src/canvas.rs
+
+      - name: Apply isolated Android-only candidate version metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          # These changes are confined to ephemeral checkouts, never upstream or suite main.
+          source = Path('builder/source/wordcraft/Cargo.toml')
+          s = source.read_text()
+          old = 'version = "0.20.2"'
+          assert s.count(old) == 1, 'Review new upstream manifest before changing version'
+          source.write_text(s.replace(old, 'version = "0.20.2-android.8"', 1))
+          project = Path('builder/lib/android_project.py')
+          p = project.read_text()
+          formula = 'return (1 << 24) | (major << 16) | (minor << 8) | patch'
+          assert p.count(formula) == 1, 'Version-code override location changed: stop'
+          project.write_text(p.replace(formula, 'return 100020208', 1))
+          print('Candidate metadata set: 0.20.2-android.8 / 100020208')
+          PY
+          git -C builder/source/wordcraft diff -- Cargo.toml
+          git -C builder diff -- lib/android_project.py
+
+      - name: Test asynchronous font refresh feedback
+        run: |
+          rustc --edition=2024 --test wordcraft/android/refresh_feedback.rs -o /tmp/wordcraft-refresh-tests
+          /tmp/wordcraft-refresh-tests
+
+      - name: Integrate WordCraft persistent font import (isolated builder only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          native=Path("wordcraft/android/wordcraft_android.rs").read_text()
+          activity=Path("wordcraft/android/WordCraftExtension.java.inc").read_text()
+          assert "WC_ANDROID_FAST_INPUT_V1" in native and "WC_ANDROID_FAST_INPUT_V1" in activity
+          assert 'self.call_bool("wcFastInputActive")' in native
+          assert "return imeWanted;" in activity
+          assert "Duration::from_millis(16)" in native
+          print("PASS: WordCraft conditional 16ms IME frame delivery, normal typing and clipboard untouched")
+          PY
+          python3 -m py_compile wordcraft/android/patch_builder.py
+          python3 -m unittest discover -s wordcraft/android -p 'test_workspace_v014.py' -v
+          bash -n builder/lib/build-common.sh
+
+      - name: Cache WordCraft Gradle downloads
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: wordcraft-gradle-${{ runner.os }}-ac54d62-${{ hashFiles('builder/templates/gradle/**') }}
+
+      - name: Increase pinned Gradle download timeout and retry packaging only
+        shell: bash
+        run: |
+          set -euo pipefail
+          # All changes below are isolated to the disposable reference-builder
+          # checkout; never alter the upstream repo or production keys.
+          python3 - <<'PY'
+          from pathlib import Path
+          wrapper = Path("builder/templates/gradle/gradle/wrapper/gradle-wrapper.properties")
+          w = wrapper.read_text(encoding="utf-8")
+          old_timeout = "networkTimeout=10000\n"
+          assert w.count(old_timeout) == 1, "Pinned Gradle wrapper timeout changed: review before editing"
+          wrapper.write_text(w.replace(old_timeout, "networkTimeout=120000\n", 1), encoding="utf-8")
+          shell = Path("builder/lib/build-common.sh")
+          s = shell.read_text(encoding="utf-8")
+          old_gradle = '    ./gradlew --console=plain "$GRADLE_TASK"\n'
+          assert s.count(old_gradle) == 1, "Pinned builder Gradle invocation changed: review first"
+          retry_gradle = """    bash -o pipefail -c '
+              gradle_log="$(mktemp)"
+              trap "rm -f \\"$gradle_log\\"" EXIT
+              for delay in 0 30 90 180; do
+                  if (( delay > 0 )); then
+                      echo "Gradle dependency download failed; retrying packaging in ${delay}s"
+                      sleep "$delay"
+                  fi
+                  if ./gradlew --console=plain "$1" 2>&1 | tee "$gradle_log"; then exit 0; fi
+                  if ! grep -Eiq "status code (429|50[234])|read timed out|connection reset" "$gradle_log"; then exit 1; fi
+              done
+              exit 1
+          ' -- "$GRADLE_TASK"
+          """
+          shell.write_text(s.replace(old_gradle, retry_gradle, 1), encoding="utf-8")
+          print("Ephemeral Gradle wrapper: timeout 120000ms; bounded packaging-only retries on transient download errors")
+          PY
+          bash -n builder/lib/build-common.sh
+
+      - name: Apply updater source to pinned, already patched builder
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile lib/inapp_updater.py
+          cp templates/android/ArtCraftUpdater.java builder/templates/android/ArtCraftUpdater.java
+          cp templates/android/updater.rs builder/templates/android/updater.rs
+          cp lib/inapp_updater.py builder/lib/inapp_updater.py
+          # Generate updater for the original production package in this isolated checkout.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("builder/lib/inapp_updater.py")
+          script = p.read_text()
+          old_tag = '"wordcraft": "wordcraft-v0.15.2-android.3",'
+          old_package = '.replace("__TARGET_PACKAGE__", "com.artcraft." + app)'
+          assert script.count(old_tag) == 1, "Old installed-tag anchor changed"
+          assert script.count(old_package) == 1, "Old production-package anchor changed"
+          script = script.replace(old_tag, '"wordcraft": "wordcraft-v0.20.2-android.8",')
+          script = script.replace(old_package, '.replace("__TARGET_PACKAGE__", java_package)')
+          assert '"wordcraft": "wordcraft-v0.20.2-android.8",' in script
+          assert '.replace("__TARGET_PACKAGE__", java_package)' in script
+          p.write_text(script)
+          print("Updater target: original WordCraft package and installed v0.20.2 Android.8 tag")
+          PY
+          python3 -m py_compile builder/lib/inapp_updater.py
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("builder/lib/build-common.sh")
+          s=p.read_text()
+          anchor='[[ -f "$ANDROID_DIR/Cargo.toml" && -f "$ANDROID_DIR/src/lib.rs" ]] || fail '
+          assert s.count(anchor)==1
+          hook="""if [[ "$APP" == "wordcraft" ]]; then
+              python3 "$ROOT/lib/inapp_updater.py" "$APP" "$ANDROID_DIR" "$ROOT" || fail "Updater integration failed"
+          fi
+          """
+          p.write_text(s.replace(anchor,hook+anchor,1))
+          java=Path("builder/templates/android/ArtCraftUpdater.java").read_text()
+          floating=Path("builder/templates/android/updater.rs").read_text()
+          icon_menu=Path("wordcraft/android/ribbon_android.rs.inc").read_text()
+          assert "egui::Area::new" not in floating, "Floating update button must not ship"
+          assert "egui::Window::new" not in floating, "Old update popup must not ship"
+          assert "artcraft.updater.action" in floating, "Menu bridge absent"
+          assert icon_menu.count('ui.menu_button("App Updates"') == 1, "App Updates must be unified"
+          assert icon_menu.count('ui.button("Check for Updates")') == 1, "Duplicate Check for Updates"
+          assert 'ui.menu_button("Verified APK updater"' not in icon_menu, "Legacy updater submenu remains"
+          assert 'ui.button("Download & Install Update…")' in icon_menu
+          assert 'ui.checkbox(&mut startup, "Check at Startup")' in icon_menu
+          assert 'ui.button("View Release Notes…")' in icon_menu
+          assert '"artcraft.updater.available"' in icon_menu
+          assert '"artcraft.updater.diagnostics"' in icon_menu
+          legacy = Path("wordcraft/android/wordcraft_android.rs").read_text()
+          assert 'if tools.startup_updates && tools.call_void("wcCheckForUpdates")' not in legacy
+          assert '"check_updates"' not in icon_menu, "Duplicate legacy WordCraft update option"
+
+          assert 'invoke(android, "download")' in floating
+          assert 'invoke(android, "view")' in floating
+          assert 'poll_menu_state(ctx, android)' in floating
+          assert "downloadAvailable" in java and "menuState" in java and "viewAvailable" in java
+          assert "egui::Window::new" not in floating
+
+          for action in ('"check"', '"test"', '"toggle"'):
+              assert action in icon_menu, f"Missing menu action {action}"
+          extension = Path("wordcraft/android/WordCraftExtension.java.inc").read_text()
+          patch_builder = Path("wordcraft/android/patch_builder.py").read_text()
+          wc_native = Path("wordcraft/android/wordcraft_android.rs").read_text()
+          assert "WC_INDIVIDUAL_FONT_IMPORT_V1" in extension
+          assert "Intent.ACTION_OPEN_DOCUMENT" in extension
+          assert "Intent.EXTRA_ALLOW_MULTIPLE" in extension
+          assert "wcHandleImportedFonts(resultCode, data)" in patch_builder
+          assert '"font_import"' in icon_menu and "wcImportFonts" in wc_native
+          assert '("Import Fonts (TTF / OTF)…", "font_import")' in icon_menu
+          assert "wcRefreshFontFolder" in extension and "WC_MAX_FONTS = 5_000" in extension
+          assert 'app.run("font.add"' in wc_native
+          # Pen-input bridge is isolated to WordCraft; verified source markers
+          # block burning Actions minutes on an empty or incomplete stylus patch.
+          extension = Path("wordcraft/android/WordCraftExtension.java.inc").read_text()
+          tools = Path("wordcraft/android/wordcraft_android.rs").read_text()
+          menu = Path("wordcraft/android/ribbon_android.rs.inc").read_text()
+          for marker in ('WC_ANDROID_STYLUS_INPUT_V1', 'wcHasStylus(',
+                         'wcRecordStylus(', 'wcRejectPalm(', 'wcStylusStatus()',
+                         'ACTION_HOVER_ENTER', 'TOOL_TYPE_ERASER'):
+              assert marker in extension, f"Missing stylus bridge: {marker}"
+          assert 'wcStylusStatus' in tools
+          assert "wcPressureInkEnabled" in extension
+          assert "wcSetPressureInkEnabled" in extension
+          assert 'Vec<[f32; 3]>' in tools
+          assert 'wc_stylus.pressure_enabled' in tools
+          assert 'getBoolean("pressure_ink", true)' in extension
+          assert 'ui.menu_button("Stylus & Handwriting"' not in menu
+          assert "apply_pressure_ink" in Path("wordcraft/android/patch_builder.py").read_text()
+          assert "WC_ANDROID_PRESSURE_STROKES_V1" in Path("wordcraft/android/stylus_pressure.rs.inc").read_text()
+
+          assert 'wcStylusStatus' in extension and 'wc_menu_stylus_status' in tools
+          assert 'app.run("font.add"' in tools
+          assert 'wcTouchPairActive = false' in extension
+          assert "WC_TWOFINGER_NAV_NO_SELECTION_V2" in extension
+          assert "WC_TWOFINGER_NAV_NO_SELECTION_RUST_V2" in tools
+          assert 'self.inner.canvas.canvas_rect' in Path("wordcraft/android/patch_builder.py").read_text()
+
+          assert 'wcStylusHoverPosition' in extension
+          assert 'wcTakeStylusTrail' in extension
+          assert 'inject_stylus_motion' in tools
+          assert 'WC_ANDROID_STYLUS_HOVER_CURSOR_V1' in Path("wordcraft/android/patch_stylus_ink.py").read_text()
+
+          assert 'wcImportFonts' in extension
+          assert 'wcHandleImportedFonts' in extension
+          assert 'WC_COMPACT_GC_STYLE_MENU_V1' in menu, "Gc-style WordCraft menu absent"
+          assert menu.count('ui.menu_button("Font Status & Diagnostics"') == 0
+          assert menu.count('ui.menu_button("Keyboard & Shortcuts"') == 1
+          assert menu.count('ui.menu_button("Stylus & Handwriting"') == 0
+          assert menu.count('ui.menu_button("About WordCraft"') == 1
+          assert menu.count('ui.menu_button("App Updates"') == 1
+          assert menu.count('ui.button("Check for Updates")') == 1
+          assert all(text in menu for text in (
+              '("Import Fonts (TTF / OTF)…", "font_import")',
+              '("Choose Shared Font Folder…", "font_folder")',
+              '("Refresh Shared Fonts", "font_refresh")',
+              '"pad_on"', '"pad_off"', '"keyboard".to_owned()',
+              'wc_menu_gpu', 'wc_menu_status'))
+          assert 'WC_GC_STYLE_APPEARANCE_V1' in menu
+          assert menu.count('ui.menu_button("Appearance"') == 1
+          assert 'ui.checkbox(&mut dark, "Dark mode")' not in menu
+          assert menu.count('Theme preferences (System / Light / Dark)') == 1
+          assert all(code in menu for code in ('"theme_system"', '"theme_light"', '"theme_dark"'))
+          assert '"Dark document pages"' in menu
+          assert '"page_dark_on"' in menu and '"page_dark_off"' in menu
+          assert 'app.run("ui.theme"' in tools
+          assert 'app.run("view.darkMode"' in tools
+          assert 'app.ui.theme.code()' in tools
+          assert 'app.session.view.dark_mode' in tools
+          assert 'WC_ANDROID10_COMPACT_MENU_V1' in menu
+          assert 'ui.menu_button("App Updates"' in menu
+          assert "WC_ANDROID10_PRESSURE_DEFAULT_ON_V1" in extension
+          assert "Pressure-responsive stroke width: Not yet available." not in menu
+          assert "PackageInstaller" in java and "verifyPackageAndSigner" in java
+          assert "progress.isCanceled()" not in java
+          PY
+          bash -n builder/lib/build-common.sh
+
+      - name: Harden WordCraft updater callback and prepare explicit native stripping
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          def once(s, old, new):
+              assert s.count(old) == 1, "Pinned source anchor changed: " + old[:100]
+              return s.replace(old, new, 1)
+
+          # Only the ephemeral WordCraft builder is edited. PackageInstaller
+          # requires a mutable callback for status extras; authenticate the
+          # otherwise exported Activity's callback using a private random nonce.
+          p = Path("builder/templates/android/ArtCraftUpdater.java")
+          s = p.read_text()
+          s = once(s, '    private static final Handler UI =',
+              '    private static final String INSTALL_NONCE = CALLBACK + ".nonce";\n'
+              '    private static final Handler UI =')
+          s = once(s, '            callback.setAction(CALLBACK);',
+              '            callback.setAction(CALLBACK);\n'
+              '            String nonce = java.util.UUID.randomUUID().toString();\n'
+              '            if (!activity.getSharedPreferences("wc_install_callback", 0).edit()\n'
+              '                    .putString(INSTALL_NONCE, nonce).commit())\n'
+              '                throw new SecurityException("Could not record installer callback token");\n'
+              '            callback.putExtra(INSTALL_NONCE, nonce);')
+          s = once(s, '        final int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, Integer.MIN_VALUE);',
+              '        SharedPreferences callbackPrefs = activity.getSharedPreferences("wc_install_callback", 0);\n'
+              '        String expectedNonce = callbackPrefs.getString(INSTALL_NONCE, null);\n'
+              '        String receivedNonce = intent.getStringExtra(INSTALL_NONCE);\n'
+              '        if (expectedNonce == null || !expectedNonce.equals(receivedNonce)) {\n'
+              '            Log.w(TAG, "Rejected unauthenticated install callback");\n'
+              '            return true;\n'
+              '        }\n'
+              '        final int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, Integer.MIN_VALUE);\n'
+              '        if (status != PackageInstaller.STATUS_PENDING_USER_ACTION)\n'
+              '            callbackPrefs.edit().remove(INSTALL_NONCE).apply();')
+          # WC_UPDATER_SECURITY_V2: exact-size bounded download, per-request
+          # cache file, fresh hash/package/signer check immediately before install.
+          s = once(s, '    private static final String INSTALL_NONCE =',
+              '    private static final long WC_MAX_APK_BYTES = 512L * 1024L * 1024L;\n'
+              '    private static final String INSTALL_NONCE =')
+          s = once(s, '            File apk = new File(activity.getCacheDir(), "artcraft-update-" + targetPackage + ".apk");\n            try {',
+              '            final File apk = new File(activity.getCacheDir(), "artcraft-update-" + java.util.UUID.randomUUID() + ".apk");\n'
+              '            try {\n'
+              '                if (release.bytes <= 0 || release.bytes > WC_MAX_APK_BYTES)\n'
+              '                    throw new SecurityException("Invalid or oversized update asset");')
+          s = once(s, '                if (release.bytes > 0 && total > 0 && release.bytes != total)\n                    throw new SecurityException("GitHub asset size does not match");',
+              '                if (total > 0 && release.bytes != total) {\n'
+              '                    conn.disconnect();\n'
+              '                    throw new SecurityException("GitHub asset size does not match");\n'
+              '                }')
+          s = once(s, '                        out.write(buffer, 0, n);\n                        sha.update(buffer, 0, n);',
+              '                        if (n > release.bytes - count || n > WC_MAX_APK_BYTES - count)\n'
+              '                            throw new SecurityException("Update exceeds verified asset size");\n'
+              '                        out.write(buffer, 0, n);\n                        sha.update(buffer, 0, n);')
+          s = once(s, '                        .setNegativeButton("Not now", null)\n                        .setPositiveButton("Install", (d, w) ->\n                            IO.execute(() -> install(activity, apk, targetPackage)))',
+              '                        .setNegativeButton("Not now", (d, w) -> apk.delete())\n'
+              '                        .setOnCancelListener(d -> apk.delete())\n'
+              '                        .setPositiveButton("Install", (d, w) ->\n'
+              '                            IO.execute(() -> install(activity, apk, targetPackage, expected, release.bytes)))')
+          s = once(s, '    private static void install(Activity activity, File apk, String targetPackage) {',
+              '    private static void install(Activity activity, File apk, String targetPackage, String expected, long expectedBytes) {')
+          s = once(s, '        PackageInstaller.Session session = null;\n        try {',
+              '        PackageInstaller.Session session = null;\n        try {\n'
+              '            if (!apk.isFile() || apk.length() != expectedBytes || expectedBytes <= 0 || expectedBytes > WC_MAX_APK_BYTES)\n'
+              '                throw new SecurityException("Verified update file changed");\n'
+              '            MessageDigest digest = MessageDigest.getInstance("SHA-256");\n'
+              '            try (InputStream in = new FileInputStream(apk)) {\n'
+              '                byte[] buffer = new byte[64 * 1024];\n'
+              '                int n;\n'
+              '                while ((n = in.read(buffer)) != -1) digest.update(buffer, 0, n);\n'
+              '            }\n'
+              '            if (!hex(digest.digest()).equalsIgnoreCase(expected))\n'
+              '                throw new SecurityException("Verified update hash changed");\n'
+              '            verifyPackageAndSigner(activity, apk, targetPackage);')
+          s = once(s, '            if (session != null) session.close();',
+              '            if (session != null) session.close();\n'
+              '            if (!apk.delete()) Log.i(TAG, "Update cache file already removed or unavailable");')
+          s = once(s, '        } catch (PackageManager.NameNotFoundException notInstalled) {\n            // A separately-installed test candidate can offer the original package for installation.\n            Log.i(TAG, "Original app not installed; Android installer will ask for confirmation");\n        }',
+              '        } catch (PackageManager.NameNotFoundException notInstalled) {\n'
+              '            throw new SecurityException("Update target must be the installed app", notInstalled);\n'
+              '        }')
+          # Keep callback authentication, require typed system status, and
+          # only accept confirmation intents handled by a system app.
+          s = once(s, '            Intent confirmation = intent.getParcelableExtra(Intent.EXTRA_INTENT);\n            if (confirmation != null) activity.startActivity(confirmation);\n            else error(activity, "Android did not provide an installation confirmation.");',
+              '            Intent confirmation;\n'
+              '            try {\n'
+              '                confirmation = intent.getParcelableExtra(Intent.EXTRA_INTENT);\n'
+              '            } catch (RuntimeException malformed) {\n'
+              '                Log.w(TAG, "Rejected malformed installation confirmation");\n'
+              '                return true;\n'
+              '            }\n'
+              '            android.content.pm.ResolveInfo resolved = confirmation == null ? null :\n'
+              '                    activity.getPackageManager().resolveActivity(confirmation, PackageManager.MATCH_DEFAULT_ONLY);\n'
+              '            if (resolved != null && resolved.activityInfo != null && resolved.activityInfo.applicationInfo != null\n'
+              '                    && (resolved.activityInfo.applicationInfo.flags & (android.content.pm.ApplicationInfo.FLAG_SYSTEM | android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0) {\n'
+              '                confirmation.setComponent(new android.content.ComponentName(resolved.activityInfo.packageName, resolved.activityInfo.name));\n'
+              '                confirmation.setFlags(confirmation.getFlags() & ~(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION));\n'
+              '                activity.startActivity(confirmation);\n'
+              '            } else error(activity, "Android did not provide a trusted installation confirmation.");')
+          # Structural checks are not a substitute for an Android device test.
+          for marker in ('WC_MAX_APK_BYTES - count', 'Verified update hash changed',
+                         'Update target must be the installed app', 'FLAG_UPDATED_SYSTEM_APP',
+                         'UUID.randomUUID()', 'confirmation.setComponent'):
+              assert marker in s, marker
+          assert s.index('Verified update hash changed') < s.index('installer.createSession(params)')
+          assert s.index('n > release.bytes - count') < s.index('out.write(buffer, 0, n)')
+          assert s.index('!expectedNonce.equals(receivedNonce)') < s.index('intent.getParcelableExtra(Intent.EXTRA_INTENT)')
+          assert 'PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE' in s
+          p.write_text(s)
+          # Strip only the ARM64 native library before Gradle packaging/signing.
+          # NDK llvm-strip preserves dynamic symbols, unwind and loadable data.
+          p = Path("builder/lib/build-common.sh")
+          s = p.read_text()
+          anchor = 'GRADLE_JDK="$(find_gradle_jdk || true)"'
+          hook = '''if [[ "$APP" == "wordcraft" && "$MODE" == "release" ]]; then
+              wc_so="$ANDROID_DIR/jniLibs/arm64-v8a/libwordcraft_android.so"
+              wc_strip="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+              test -s "$wc_so" && test -x "$wc_strip" || fail "WordCraft native strip prerequisites missing"
+              echo "WordCraft native before strip: $(stat -c%s "$wc_so") bytes"
+              "$wc_strip" --strip-debug "$wc_so" || fail "WordCraft native strip failed"
+              echo "WordCraft native after strip: $(stat -c%s "$wc_so") bytes"
+          fi
+          '''
+          s = once(s, anchor, hook + anchor)
+          p.write_text(s)
+          print("PASS: authenticated updater callback; explicit pre-signing native strip")
+          PY
+          bash -n builder/lib/build-common.sh
+
+      - name: Record inherited ZIP regression evidence before isolated test
+        run: |
+          echo "::warning::Known failed ZIP migration regressions in run 48020258365. This job prepares a disposable-signed side-by-side candidate only. No permanent signing or publication is authorized by this job."
+
+      - name: Prepare the ZIP migration and enforce the generated Android lock audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -C builder/source/wordcraft apply "$GITHUB_WORKSPACE/patches/wordcraft/v0.20.2-zip9-validate.patch"
+          python3 - <<'PY'
+          from pathlib import Path
+          manifest = Path("builder/source/wordcraft/Cargo.toml")
+          old = 'zip = { version = "3", default-features = false, features = ["deflate"] }'
+          new = 'zip = { version = "=9.1.0", default-features = false, features = ["deflate-flate2"] }'
+          source = manifest.read_text()
+          assert source.count(old) == 1
+          manifest.write_text(source.replace(old, new))
+          shell = Path("builder/lib/build-common.sh")
+          source = shell.read_text()
+          anchor = 'rm -rf "$ANDROID_DIR/jniLibs"'
+          assert source.count(anchor) == 1
+          source = source.replace(anchor, 'bash "$GITHUB_WORKSPACE/patches/wordcraft/audit-android-lock.sh" || fail "WordCraft generated lock audit failed"\n' + anchor)
+          command = 'build --release 2>&1 | tee "$ROOT/$LOG"'
+          assert source.count(command) == 1
+          shell.write_text(source.replace(command, 'build --release --locked 2>&1 | tee "$ROOT/$LOG"'))
+          PY
+          cargo install cargo-audit --locked --version 0.22.1
+          bash -n builder/lib/build-common.sh
+
+      - name: Compile candidate with per-run temporary builder key
+        shell: bash
+        timeout-minutes: 80
+        env:
+          CARGO_BUILD_JOBS: "2"
+          CARGO_PROFILE_RELEASE_STRIP: "symbols"
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: "3"
+          CARGO_PROFILE_RELEASE_LTO: "thin"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "1"
+        run: |
+          set -euo pipefail
+          python3 wordcraft/android/adaptive_safe.py builder wordcraft
+          cd builder
+          bash build.sh -wordcraft -packagename=com.artcraft.wordcraft.v0202test8 -appicon="$GITHUB_WORKSPACE/wordcraft/android/icon/wordcraft-approved-192.png"
+          test -s output/wordcraft-0.20.2-android.8.apk
+
+      - name: Verify the compiled Android workspace retained the audited lockfile
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd builder/source/wordcraft/apps/wordcraft-android
+          lock="$(dirname "$(cargo locate-project --workspace --message-format plain)")/Cargo.lock"
+          cmp "$lock" "$GITHUB_WORKSPACE/wordcraft-dependency-evidence/Cargo.lock"
+
+      - name: Retain generated Android lockfile, target graph and security audit
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: wordcraft-android8-dependency-evidence
+          path: wordcraft-dependency-evidence/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Check compiled APK package, ARM64, version, icon, signature and hash
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="$GITHUB_WORKSPACE/builder/output/wordcraft-0.20.2-android.8.apk"
+          test -s "$apk"
+          python3 - "$apk" <<'PY'
+          import sys, zipfile
+          apk = sys.argv[1]
+          with zipfile.ZipFile(apk) as archive:
+              largest_entries = sorted(archive.infolist(), key=lambda item: item.compress_size, reverse=True)[:12]
+              for entry in largest_entries:
+                  print(f"{entry.compress_size:>12} bytes  {entry.filename}")
+              assert archive.testzip() is None, "APK ZIP CRC failure"
+              names = archive.namelist()
+              libs = [n for n in names if n.startswith('lib/') and n.endswith('.so')]
+              assert libs and all(n.startswith('lib/arm64-v8a/') for n in libs), libs
+              assert any(n.startswith('res/') and n.lower().endswith(('.png', '.webp')) for n in names), 'Packaged raster resources missing'
+              # AAPT2 compiles adaptive-icon XML to a binary resource entry with
+              # an optimized filename; verify the resource table below instead.
+              assert 'classes.dex' in names, 'Android Java bridge missing'
+          print('Archive checks: ARM64 libraries, icon resources, Java DEX found')
+          PY
+          # AAPT2 may rename/optimize packaged PNG paths; assert the generated
+          # source artwork AND compiled resource-table identifiers instead.
+          icon_res="builder/source/wordcraft/apps/wordcraft-android/res"
+          test -s "$icon_res/mipmap-xxxhdpi/ic_launcher.png"
+          test -s "$icon_res/drawable-xxxhdpi/ic_launcher_foreground.png"
+          test -s "$icon_res/mipmap-anydpi-v26/ic_launcher.xml"
+          aapt2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
+          "$aapt2" dump resources "$apk" > /tmp/wordcraft-packed-resources.txt
+          grep -F "mipmap/ic_launcher" /tmp/wordcraft-packed-resources.txt
+          grep -F "drawable/ic_launcher_foreground" /tmp/wordcraft-packed-resources.txt
+          badging="$("$aapt2" dump badging "$apk")"
+          printf '%s\n' "$badging" | grep -F "name='com.artcraft.wordcraft.v0202test8'"
+          printf '%s\n' "$badging" | grep -F "versionCode='100020208'"
+          printf '%s\n' "$badging" | grep -F "versionName='0.20.2-android.8'"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk"
+          du -b "$apk"
+          sha256sum "$apk"
+          echo "Isolated test APK verified with temporary key; not a production update."
+
+
+
+      - name: Assert candidate package, disposable signing and updater code
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="builder/output/wordcraft-0.20.2-android.8.apk"
+          aapt2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
+          apksigner="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$aapt2" dump badging "$apk" | grep -F "name='com.artcraft.wordcraft.v0202test8'"
+          "$apksigner" verify --verbose --print-certs "$apk" > /tmp/word-updater-cert.txt
+          ! grep -qi "C05372EA57ECF5571A7AC27716179606A2A1A8E57F213D1E3E8BEB41F4360B65" /tmp/word-updater-cert.txt
+          # The generated Java source directory follows the candidate package;
+          # never carry forward old candidate package paths from other builds.
+          test "$WORDCRAFT_PACKAGE" = "com.artcraft.wordcraft.v0202test8"
+          java_pkg="$(printf '%s' "$WORDCRAFT_PACKAGE" | tr '.' '/')"
+          test -f "builder/source/wordcraft/apps/wordcraft-android/java/$java_pkg/ArtCraftUpdater.java"
+          grep -F 'mod updater;' builder/source/wordcraft/apps/wordcraft-android/src/lib.rs
+          grep -F "WC_ANDROID_CRAFT_RUNTIME_V1 installed" builder/source/wordcraft/apps/wordcraft-android/src/lib.rs
+          grep -F "embed::before_input" builder/source/wordcraft/apps/wordcraft-android/src/lib.rs
+          grep -F "panels.pump_with" builder/source/wordcraft/apps/wordcraft-android/src/lib.rs
+          grep -F 'WC_BACK_MOVE_TASK_V2' "builder/source/wordcraft/apps/wordcraft-android/java/$java_pkg/"*Activity.java
+          grep -F 'moveTaskToBack(true)' "builder/source/wordcraft/apps/wordcraft-android/java/$java_pkg/"*Activity.java
+          grep -F 'android:enableOnBackInvokedCallback="true"' builder/source/wordcraft/apps/wordcraft-android/AndroidManifest.xml
+          grep -F 'registerOnBackInvokedCallback' "builder/source/wordcraft/apps/wordcraft-android/java/$java_pkg/"*Activity.java
+          grep -F 'dispatchKeyShortcutEvent' "builder/source/wordcraft/apps/wordcraft-android/java/$java_pkg/"*Activity.java
+          grep -F 'WC_HISTORY_DELIVERY_V2' builder/source/wordcraft/apps/wordcraft-android/src/wordcraft_android.rs
+          grep -F 'WC_PREMIUM_SAVE_DIALOG_V1' "builder/source/wordcraft/apps/wordcraft-android/java/$java_pkg/"*Activity.java
+          grep -F 'WC_ESCAPE_BACK_V3' "builder/source/wordcraft/apps/wordcraft-android/java/$java_pkg/"*Activity.java
+          grep -F 'WC_FILMCRAFT_STYLE_SAVE_V2' "builder/source/wordcraft/apps/wordcraft-android/java/$java_pkg/"*Activity.java
+          grep -F 'WC_SAVE_FILENAME_V1' "builder/source/wordcraft/apps/wordcraft-android/java/$java_pkg/"*Activity.java
+          grep -F 'WC_DESKTOP_KEYS_V1' builder/source/wordcraft/apps/wordcraft-android/src/wordcraft_android.rs
+          mkdir -p candidate
+          cp "$apk" candidate/WordCraft-v0.20.2-android.8-ARM64-TEST.apk
+          grep -F 'Rejected unauthenticated install callback' "builder/source/wordcraft/apps/wordcraft-android/java/$java_pkg/ArtCraftUpdater.java"
+          (cd candidate && sha256sum *.apk > SHA256SUMS.txt)
+
+      - name: Record lightweight 10 Golden Rules review
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p candidate
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          apk=next(Path("candidate").glob("*.apk"),None)
+          rules={
+            "code_review":"best effort: pinned-source anchors and inherited regression checks; inspect job results",
+            "performance":"not measured on device",
+            "memory":"not measured on device",
+            "gpu":"existing renderer retained; not measured on device",
+            "input":"physical Escape and desktop keymap bridge source checks; tablet verification pending",
+            "battery_thermal":"not measured on device",
+            "security":"existing dependency audit and disposable signing retained; inherited ZIP regression warning remains",
+            "ui_ux":"FilmCraft-style compact dropdown, editable filename and native picker; tablet verification pending",
+            "apk_size":"best effort: inherited native strip and release optimization",
+            "regression":"inspect actual CI results; device round-trip pending"
+          }
+          Path("candidate/golden-pretest-evidence.json").write_text(json.dumps({"candidate":"0.20.2-android.8","apk_bytes":apk.stat().st_size if apk else None,"rules":rules},indent=2))
+          PY
+
+      - name: Upload isolated test APK (never publish)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          compression-level: 0
+          name: wordcraft-android8-save-dialog-test
+          path: |
+            candidate/*.apk
+            candidate/SHA256SUMS.txt
+            candidate/golden-pretest-evidence.json
+            wordcraft-dependency-evidence/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Remove disposable local signing material
+        if: always()
+        shell: bash
+        run: rm -rf builder/keys

@@ -241,6 +241,11 @@ if [[ -d "$ANDROID_DIR/java" ]]; then
     cp "$ROOT/templates/android/ArtCraftIme.java" "$IME_DIR/ArtCraftIme.java"
 fi
 
+# Keep the opt-in in-app updater scoped to wordcraft and off other production apps.
+if [[ "$APP" == "wordcraft" ]]; then
+    python3 "$ROOT/lib/inapp_updater.py" "$APP" "$ANDROID_DIR" "$ROOT" || fail "Could not integrate the wordcraft updater."
+fi
+
 [[ -f "$ANDROID_DIR/Cargo.toml" && -f "$ANDROID_DIR/src/lib.rs" ]] || fail "Android wrapper is incomplete at $ANDROID_DIR. See the build log and adapters/README.md."
 bash "$ROOT/lib/ime.sh" "$SRC" "$APP" "$TITLE"
 bash "$ROOT/lib/fullscreen_toggle.sh" --wire-launcher "$ROOT/$SRC" "$APP" "$ANDROID_DIR"

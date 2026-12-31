@@ -1,0 +1,165 @@
+name: WordCraft exact APK size audit (read only)
+on:
+  push:
+    branches: [integration/wordcraft-v0201-clean-port-20261207]
+    paths: ['.github/workflows/wordcraft-v0202-size-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/wordcraft-v0201-clean-port-20261207'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Retrieve exact approved diagnostic APK and published baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p audit/current audit/baseline
+          gh run download 47970366275 --repo "$GITHUB_REPOSITORY" --name WordCraft-v0.20.2-android.3-ARM64-INTERNAL-VALIDATION --dir audit/current
+          candidate="audit/current/WordCraft-v0.20.2-android.3-ARM64-SEPARATE-TEMP-TEST.apk"
+          echo "6caf5b40d0cd1d3844c3bf82f0368835242ccc784267faa6dd33d08ab067d98b  $candidate" | sha256sum -c
+          gh release view wordcraft-v0.19.1-android.1 --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease,assets > audit/baseline-release.json
+          python3 - <<'PY'
+          import hashlib, json, os, re, shutil, subprocess, zipfile
+          from pathlib import Path
+          root = Path("audit")
+          d = json.loads((root/"baseline-release.json").read_text())
+          assert d["tagName"] == "wordcraft-v0.19.1-android.1" and not d["isDraft"] and not d["isPrerelease"]
+          assets = [a for a in d["assets"] if a["name"].lower().endswith(".apk")]
+          assert assets, "No published APK"
+          sdk = Path(os.environ.get("ANDROID_HOME") or os.environ["ANDROID_SDK_ROOT"])
+          tools = [p for p in (sdk/"build-tools").iterdir() if (p/"aapt2").is_file() and (p/"apksigner").is_file()]
+          assert tools, "Android build tools unavailable"
+          bt = sdk/"build-tools"/"35.0.0"
+          assert bt in tools, "Pinned Android build tools 35.0.0 unavailable"
+          print(f"Using {bt}", flush=True)
+          cert = "c05372ea57ecf5571a7ac27716179606a2a1a8e57f213d1e3e8beb41f4360b65"
+          downloads = root/"baseline-options"
+          downloads.mkdir()
+          report = []
+          valid = []
+          for index, asset in enumerate(assets):
+              name = asset["name"]
+              item = {"name": name, "release_size": asset["size"]}
+              report.append(item)
+              print(f"Checking release asset: {name} ({asset['size']} bytes)", flush=True)
+              try:
+                  assert re.fullmatch(r"[A-Za-z0-9_.+-]+\.apk", name, re.I), "Unsafe or nonliteral asset name"
+                  folder = downloads/str(index)
+                  folder.mkdir()
+                  subprocess.run(["gh","release","download",d["tagName"],"--repo",os.environ["GITHUB_REPOSITORY"],"--pattern",name,"--dir",str(folder)],check=True)
+                  apk = folder/name
+                  assert apk.stat().st_size == asset["size"], "Release metadata size mismatch"
+                  with apk.open("rb") as stream:
+                      digest = hashlib.file_digest(stream,"sha256").hexdigest()
+                  if asset.get("digest"):
+                      assert asset["digest"] == "sha256:"+digest, "Release digest mismatch"
+                  item["sha256"] = digest
+                  badging = subprocess.check_output([str(bt/"aapt2"),"dump","badging",str(apk)],text=True)
+                  package = next(line for line in badging.splitlines() if line.startswith("package:"))
+                  item["package_badging"] = package
+                  assert "name='com.artcraft.wordcraft'" in package, "Not production package"
+                  assert "versionName='0.19.1-android.1'" in package, "Unexpected version"
+                  signed = subprocess.check_output([str(bt/"apksigner"),"verify","--verbose","--print-certs",str(apk)],text=True,stderr=subprocess.STDOUT)
+                  # Preserve the complete verifier output for diagnostics. A
+                  # missing parsed fingerprint is NOT a certificate mismatch.
+                  (root/f"baseline-signer-{index}.txt").write_text(signed)
+                  print(signed, flush=True)
+                  fingerprints = []
+                  for line in signed.splitlines():
+                      match = re.fullmatch(r"\s*(?:Signer\s+#?\d+\s+)?certificate\s+SHA[- ]?256(?:\s+digest|\s+fingerprint)?\s*:\s*([0-9a-fA-F: ]+)\s*", line, re.I)
+                      if match:
+                          value = re.sub(r"[:\s]", "", match.group(1)).lower()
+                          if re.fullmatch(r"[0-9a-f]{64}", value):
+                              fingerprints.append(value)
+                  item["certificate_sha256"] = fingerprints
+                  assert fingerprints, "Signer fingerprint could not be parsed; inspect verifier output"
+                  assert fingerprints == [cert], "Verified signing certificate differs from enrolled WordCraft identity"
+                  with zipfile.ZipFile(apk) as z:
+                      assert z.testzip() is None, "ZIP CRC failure"
+                      libs = [e for e in z.namelist() if e.startswith("lib/") and e.endswith(".so")]
+                      assert libs and all(e.startswith("lib/arm64-v8a/") for e in libs), "Not ARM64-only"
+                  item["verified"] = True
+                  valid.append((name,digest,apk))
+              except (AssertionError, OSError, subprocess.CalledProcessError, StopIteration, zipfile.BadZipFile) as exc:
+                  item["verified"] = False
+                  item["reason"] = str(exc)
+                  print(f"Rejected {name}: {exc}", flush=True)
+          (root/"baseline-selection.json").write_text(json.dumps(report,indent=2)+"\n")
+          assert valid, "No verified production APK matched package, version, ARM64 and enrolled signing identity"
+          assert len({x[1] for x in valid}) == 1, "Multiple distinct verified production APKs; explicit baseline decision required"
+          # Multiple filenames may be byte-identical aliases. Select one only
+          # after exact SHA-256 equality, never by name alone.
+          name,digest,apk = sorted(valid,key=lambda x:x[0].lower())[0]
+          shutil.copyfile(apk,root/"baseline"/name)
+          (root/"baseline-asset.txt").write_text(name)
+          print(f"Selected verified baseline: {name}; sha256={digest}; matching aliases={len(valid)}")
+          PY
+      - name: Compare exact APK bytes, native ELF sections and ZIP packaging
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, re, subprocess, zipfile
+          from pathlib import Path
+          root = Path("audit")
+          release = json.loads((root/"baseline-release.json").read_text())
+          baseline_name = (root/"baseline-asset.txt").read_text()
+          asset = next(a for a in release["assets"] if a["name"] == baseline_name)
+          results = {}
+          for label in ("baseline", "current"):
+              apk, = (root/label).glob("*.apk")
+              with apk.open("rb") as f:
+                  digest = hashlib.file_digest(f, "sha256").hexdigest()
+              if label == "baseline":
+                  assert apk.stat().st_size == asset["size"], "Baseline release metadata size mismatch"
+                  if asset.get("digest"):
+                      assert asset["digest"] == "sha256:" + digest
+              with zipfile.ZipFile(apk) as z:
+                  assert z.testzip() is None
+                  libs = [e for e in z.infolist() if e.filename.startswith("lib/") and e.filename.endswith(".so")]
+                  assert libs and all(e.filename.startswith("lib/arm64-v8a/") for e in libs)
+                  entries = [{"name": e.filename, "bytes": e.file_size, "compressed_bytes": e.compress_size, "method": e.compress_type} for e in sorted(z.infolist(), key=lambda e:e.compress_size, reverse=True)[:20]]
+                  native = [e for e in libs if e.filename.endswith("/libwordcraft_android.so")]
+                  assert len(native) == 1, "Native library name changed"
+                  n = native[0]
+                  so = root / (label + ".so")
+                  with so.open("wb") as out, z.open(n) as inp:
+                      import shutil
+                      shutil.copyfileobj(inp, out)
+                  elf = subprocess.check_output(["readelf", "-SW", str(so)], text=True)
+                  (root / (label + "-elf-sections.txt")).write_text(elf)
+                  program = subprocess.check_output(["readelf", "-lW", str(so)], text=True)
+                  (root / (label + "-elf-segments.txt")).write_text(program)
+                  sections = {}
+                  for line in elf.splitlines():
+                      m = re.match(r"\s*\[\s*\d+\]\s+(\S+)\s+(\S+)\s+[0-9a-fA-F]+\s+[0-9a-fA-F]+\s+([0-9a-fA-F]+)\s", line)
+                      if m and m.group(2) != "NOBITS":
+                          sections[m.group(1)] = sections.get(m.group(1), 0) + int(m.group(3),16)
+                  assert ".text" in sections, "ELF section parse failed"
+                  results[label] = dict(apk=apk.name, apk_bytes=apk.stat().st_size, sha256=digest, native_bytes=n.file_size, native_compressed_bytes=n.compress_size, native_zip_method=n.compress_type, largest_zip_entries=entries, elf_sections=sections)
+                  so.unlink()
+          a,b = results["baseline"],results["current"]
+          report = dict(results=results, apk_delta_bytes=b["apk_bytes"]-a["apk_bytes"], apk_delta_percent=100*(b["apk_bytes"]/a["apk_bytes"]-1), section_delta_bytes={k:b["elf_sections"].get(k,0)-a["elf_sections"].get(k,0) for k in sorted(set(a["elf_sections"])|set(b["elf_sections"]))})
+          (root/"size-audit.json").write_text(json.dumps(report,indent=2)+"\n")
+          print(json.dumps(report,indent=2))
+          PY
+      - name: Upload measurement evidence only (no APK or keys)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: wordcraft-exact-apk-size-audit
+          path: |
+            audit/size-audit.json
+            audit/baseline-release.json
+            audit/baseline-selection.json
+            audit/baseline-signer-*.txt
+            audit/*-elf-sections.txt
+            audit/*-elf-segments.txt
+          if-no-files-found: error
+          retention-days: 14

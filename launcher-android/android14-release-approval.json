@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "app": "artcraft-launcher",
+  "version": "0.1.0-android.14",
+  "package": "com.artcraft.launcher",
+  "version_code": 14,
+  "source_commit": "5c710934bb62224a9d6d109eda05d570d843cfc5",
+  "signed_review_workflow_commit": "100a9b24d7ea7e300859bec358c16b92001366da",
+  "signed_review_run": 48036877358,
+  "signed_review_artifact": 16156257772,
+  "apk_sha256": "5a689ed836bf2e12a6381c41f9e7e1aeeb83149e2a8eb52f9e9870de26b197dc",
+  "apk_size_bytes": 62392,
+  "certificate_sha256": "4448e1999cb3a41c6ba3cae20bdaa09462a5d19dc8e43912d5081565329cbb0e",
+  "owner_test_statement": "2026-12-08: Tested. Pls publish",
+  "owner_test_status": "Owner reported testing and approved publication of the exact permanently signed review APK supplied from this artifact.",
+  "owner_size_approval": "2026-12-08: APK size no issue",
+  "limitations": "General owner test approval; no itemized Play Protect result, benchmark, memory, latency, battery or thermal metrics. No individual unreported device checks claimed verified.",
+  "authorization": "Publish exact artifact only; no rebuilding, re-signing, replacement of older releases, or unrelated app changes."
+}

@@ -1,0 +1,37 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.artcraft.launcher'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.artcraft.launcher'
+        minSdk 26
+        targetSdk 34
+        versionCode 14
+        versionName '0.1.0-android.14'
+    }
+    buildTypes {
+        debug {
+            minifyEnabled System.getenv('ARTCRAFT_OPTIMIZED_TEST') == '1'
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            // Install alongside the official permanent-signed production launcher.
+            applicationIdSuffix '.test'
+            manifestPlaceholders = [launcherLabel: 'ArtCraft Launcher TEST']
+        }
+        release {
+            minifyEnabled true
+            manifestPlaceholders = [launcherLabel: 'ArtCraft Launcher']
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    testOptions { unitTests.returnDefaultValues = true }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+}

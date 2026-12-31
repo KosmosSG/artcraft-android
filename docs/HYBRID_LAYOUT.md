@@ -68,3 +68,7 @@ The isolated checks cover shell types, JNI compilation, key handling, filter ind
 - Cancel a predictive gesture midway, then complete one from each edge. Try hardware Back and Escape separately. Each completed action should dismiss one shell modal without leaving the Activity. Verify zoom, textures, undo and redo on return.
 - Focus the staged-file filter in landscape, show and hide the keyboard, rotate, then repeat in split screen. Check the last row and Close remain reachable. Verify no doubled bottom gap and restoration of the original bounds.
 - Toggle a layer, undo it, and verify the selected document. Export a small test file, inspect its real format and dimensions, and confirm cancellation leaves the document unchanged.
+
+## PhotoCraft Android.4 compatibility
+
+The published Android.4 build reconstructs its own adapter from Panel R3. Its isolated candidate lives on [integration/photocraft-hybrid-r1](https://github.com/KosmosSG/artcraft-android/tree/integration/photocraft-hybrid-r1/tools/pc_glass/hybrid). Use the PhotoCraft menu and select **Mobile tools**. The floating shortcut is optional there. The dedicated build keeps the original edge gesture classifier and uses the existing Liquid Glass toggle. The generic suite build does not assemble this release overlay.

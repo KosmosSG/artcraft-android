@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MARK = "// ARTCRAFT_HYBRID_V1"
+MARK = "// ARTCRAFT_HYBRID_R2"
 # Native dialogs own the format when formats is empty.
 EXPORT = {
     "photocraft": (
@@ -181,6 +181,15 @@ def launcher(s, app):
             let _ = hardware_keys::inject(&self.bridge,raw,&mut self.modifiers);
 
             return;
+        }
+        #[cfg(target_os="android")]
+        if self.hybrid_shell.host_active && hybrid_shell::android::take_back() && self.inner.pc_hybrid_dialog() {
+            for pressed in [true,false] {
+                raw.events.push(egui::Event::Key {
+                    key:egui::Key::Escape, physical_key:None,pressed,repeat:false,
+                    modifiers:egui::Modifiers::NONE
+                });
+            }
         }"""
     if "self.ime.poll(raw);" not in s:
         raw_guard = raw_guard.replace("self.ime.poll(raw);","")
@@ -196,6 +205,10 @@ def launcher(s, app):
             rf"^    fn {fn}\([^{{]+\)\s*\{{",
             lambda m: m[0] + "\n        " + guard,
         )
+    # The host remains live for native dialogs. Translate a committed Android
+    # gesture into the same press/release pair the native dialog gets on Escape.
+    body = once(body, r"self.inner.ui\(ui, _frame\);",
+                lambda m: m[0] + "\n        self.sync_hybrid_back(ui.ctx());")
     view, actions = bindings(app)
     formats, export = EXPORT[app]
     open_file = {
@@ -220,7 +233,7 @@ impl {host} {{
     fn hybrid_frame(&mut self,ui:&mut egui::Ui)->bool {{
         #[allow(unused_imports)]
         use hybrid_shell::{{Capabilities,Frame,Format::*}};
-        let before=self.hybrid_shell.active_modal.occludes_workspace();
+
         {view}
         let caps=Capabilities{{formats:&[{formats}],layers:{str(app in LAYERS).lower()},raster_options:{str(app=='vectorcraft').lower()}}};
         let frame=self.hybrid_shell.run_frame(ui,caps,||{bridge}.files_dir().ok().map(std::path::PathBuf::from),count,row);
@@ -230,14 +243,21 @@ impl {host} {{
                 self.hybrid_shell.error=Some(error);
             }}
         }}
-        let after=self.hybrid_shell.active_modal.occludes_workspace();
-        #[cfg(target_os="android")]
-        if before!=after {{
-            let app=&{activity};
-            // SAFETY: both pointers are borrowed from this launcher's live NativeActivity.
-            unsafe {{hybrid_shell::android::sync(ui.ctx(),app.vm_as_ptr().cast(),app.activity_as_ptr().cast(),after);}}
-        }}
+        self.sync_hybrid_back(ui.ctx());
         true
+    }}
+    fn sync_hybrid_back(&mut self,ctx:&egui::Context) {{
+        let active=self.hybrid_shell.active_modal.occludes_workspace() || self.inner.pc_hybrid_dialog();
+        if active!=self.hybrid_shell.host_active {{
+            self.hybrid_shell.host_active=active;
+            #[cfg(target_os="android")]
+            {{
+                let app=&{activity};
+                // Both handles belong to this live NativeActivity.
+                unsafe {{hybrid_shell::android::sync(ctx,app.vm_as_ptr().cast(),app.activity_as_ptr().cast(),active);}}
+            }}
+            ctx.request_repaint();
+        }}
     }}
     fn hybrid_action(&mut self,ctx:&egui::Context,action:hybrid_shell::ModalAction)->Result<(),String>{{
         #[allow(unused_imports)]
@@ -267,7 +287,7 @@ impl {host} {{
 
 
 JAVA = """
-    // ARTCRAFT_HYBRID_V1
+    // ARTCRAFT_HYBRID_R2
     private native void hybridWake(boolean back, int top, int bottom, int left, int right);
     private boolean hybridActive;
     private final android.graphics.Rect hybridLast = new android.graphics.Rect();
@@ -318,24 +338,67 @@ def stage():
     base=Path('adapters/photocraft')
     rust=base/'src/lib.rs'
     java=base/'java/com/artcraft/photocraft/PhotoCraftActivity.java'
-    brand=Path('source/photocraft/crates/ui-egui/src/panels/brand.rs')
-    host=launcher(rust.read_text(),'photocraft')
+    ui=Path('source/photocraft/crates/ui-egui/src')
+    outputs={rust:launcher(rust.read_text(),'photocraft'),
+             base/'src/hybrid_shell.rs':(here/'hybrid_shell.rs').read_text()}
     j=java.read_text()
     if MARK not in j:
         for name in ['pcMoveTaskToBackground','pcRouteUnconfirmedBack']:
             j=once(j,rf'private void {name}\(\)\s*\{{',lambda m:m[0]+'''
         if (hybridActive) { hybridWake(true,0,0,0,0); return; }''')
         j=j[:j.rindex('}')]+JAVA+'}\n'
-    b=brand.read_text()
-    if MARK not in b:
-        b=once(b,r'ui.menu_button\("Appearance", \|ui\| \{',lambda m:'''// ARTCRAFT_HYBRID_V1
-            if ui.add_sized([168.0,48.0],egui::Button::new("Mobile tools…")).clicked() {
-                ui.ctx().data_mut(|d|d.insert_temp(egui::Id::unique("pc-hybrid-menu"),true));
-                ui.close();
-                ui.ctx().request_repaint();
-            }
-            '''+m[0])
-    for path,data in [(rust,host),(java,j),(brand,b),(base/'src/hybrid_shell.rs',(here/'hybrid_shell.rs').read_text())]:
+    outputs[java]=j
+
+    def edit(rel, changes, extra=""):
+        path=ui/rel
+        src=path.read_text()
+        if MARK not in src:
+            for old,new in changes:
+                src=once(src,re.escape(old),lambda m:new)
+            src+="\n"+MARK+"\n"+extra
+        outputs[path]=src
+
+    # Keep the original shell on the ordinary editing path. The host and all
+    # file/preview polling below it run exactly once even on the covered path.
+    start='        AppShell::new(WindowKey::main())'
+    end='        self.ui.view.screen_mode = mode;'
+    edit('app/frame.rs',[
+        (start,'        if !self.pc_cover_workspace(ui) {\n'+start),
+        (end,end+'\n        }'),
+    ],(here/'native.rs').read_text())
+    edit('prefs/prefs_ui/dialogs.rs',[],'''
+pub(crate) fn pc_needs_canvas(app: &PhotocraftApp) -> bool {
+    app.framework.dialogs.get::<PrefsDialog>().is_some_and(|dialog|
+        dialog.pick.is_some() || dialog.state.selected.starts_with("guides"))
+}
+''')
+    edit('prefs/prefs_ui.rs',[],'pub(crate) use dialogs::pc_needs_canvas;\n')
+    # The model borrows the current filter. No event has modified app.ui
+    # before this comparison, so a second copy is unnecessary.
+    edit('panels/layers.rs',[
+        ('    let before = filter.clone();',''),
+        ('if filter != before','if filter != app.ui.layer_filter')
+    ])
+    shell='("window.artcraft.showAiTools", "Show AI Tools", &["Window"], None),'
+    edit('../../engine-core/src/shell_commands.rs',[(shell,shell+'''
+    #[cfg(target_os = "android")]
+    ("file.artcraft.staged", "Browse staged files…", &["File"], None),
+    #[cfg(target_os = "android")]
+    ("window.artcraft.layers", "Expand layers…", &["Window"], None),''')])
+    key='if id == "window.artcraft.showAiTools" {'
+    edit('menus/invoke.rs',[(key,'''if matches!(id,"file.artcraft.staged" | "window.artcraft.layers") {
+        let mode=if id=="file.artcraft.staged" {1u8} else {2u8};
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("pc-hybrid-r2"),mode));
+        ctx.request_repaint();
+        return Some(Ok(json!({"hybrid":mode})));
+    }
+    #[cfg(target_os="android")]
+    '''+key)])
+    key='if id == "layer.selectUnderCursor" {'
+    edit('menus/state.rs',[(key,'''if id == "file.artcraft.staged" {return true;}
+    if id == "window.artcraft.layers" {return app.session.active().is_some();}
+    '''+key)])
+    for path,data in outputs.items():
         if not path.exists() or path.read_text()!=data:
             path.write_text(data)
 

@@ -98,7 +98,7 @@ pub struct HybridShellState {
     filtered: Vec<usize>,
     listing: Option<mpsc::Receiver<Listing>>,
     pub error: Option<String>,
-    show_shortcut: bool,
+    pub host_active: bool,
 }
 pub struct Capabilities {
     pub formats: &'static [Format],
@@ -174,7 +174,7 @@ impl HybridShellState {
             self.folder.pop();
             self.scan(ctx);
         } else {
-            self.set_modal(ctx, ActiveModal::Preferences);
+            self.set_modal(ctx, ActiveModal::None);
         }
     }
     pub fn select_file(&mut self, ctx: &Context, index: usize) -> Option<&Path> {
@@ -260,29 +260,23 @@ impl HybridShellState {
         let m = ctx.input(|i| i.safe_area_insets().0);
         self.safe_insets = [m.top, m.bottom, m.left, m.right];
         if !self.active_modal.occludes_workspace() {
-            if ctx
-                .data_mut(|d| d.remove_temp::<bool>(egui::Id::unique("pc-hybrid-menu")))
-                .unwrap_or(false)
-            {
-                self.set_modal(&ctx, M::Preferences);
-                return Frame::Modal(None);
-            }
-            if !self.show_shortcut {
-                return Frame::Workspace;
-            }
-            let (corner, x) = (egui::Align2::RIGHT_BOTTOM, -8.);
-            egui::Area::new(egui::Id::unique("android-tools"))
-                .anchor(corner, [x, -8.])
-                .movable(false)
-                .show(&ctx, |ui| {
-                    if button(ui, 56., "Tools") {
-                        self.set_modal(&ctx, M::Preferences);
+            let requested = ctx.data_mut(|d| d.remove_temp::<u8>(egui::Id::unique("pc-hybrid-r2")));
+            match requested {
+                Some(1) => {
+                    self.set_modal(&ctx, M::FileBrowser);
+                    if let Some(dir) = root() {
+                        self.root = dir.join("media");
+                        self.folder.clone_from(&self.root);
+                        self.scan(&ctx);
+                    } else {
+                        self.entries.clear();
+                        self.filtered.clear();
+                        self.error = Some("Staged storage unavailable".into());
                     }
-                });
-            if self.active_modal == M::None {
-                return Frame::Workspace;
+                }
+                Some(2) if caps.layers => self.set_modal(&ctx, M::LayerManager),
+                _ => return Frame::Workspace,
             }
-            return Frame::Modal(None);
         }
         let back = ctx.input_mut(|i| {
             let mut pressed = false;
@@ -361,42 +355,17 @@ impl HybridShellState {
                 action = Some(Dismiss);
             }
             ui.heading(match self.active_modal {
-                M::FileBrowser => "Staged files",
+                M::FileBrowser => "Browse staged files",
                 M::LayerManager => "Layers",
                 M::ExportSheet => "Export",
-                _ => "Tools & preferences",
+                _ => "Preferences",
             });
         });
         if let Some(e) = &self.error {
             ui.colored_label(ui.visuals().error_fg_color, e);
         }
         match self.active_modal {
-            M::Preferences => {
-                ScrollArea::vertical().show(ui, |ui| {
-                    if button(ui, ui.available_width(), "Browse staged files") {
-                        if let Some(dir) = root() {
-                            self.root = dir.join("media");
-                            self.folder.clone_from(&self.root);
-                            self.set_modal(&ctx, M::FileBrowser);
-                            self.scan(&ctx);
-                        } else {
-                            self.error = Some("Storage unavailable".into());
-                        }
-                    }
-                    if caps.layers && button(ui, ui.available_width(), "Manage layers") {
-                        self.set_modal(&ctx, M::LayerManager);
-                    }
-                    if button(ui, ui.available_width(), "Export…") {
-                        if let Some(first) = caps.formats.first()
-                            && !caps.formats.contains(&self.export_config.format)
-                        {
-                            self.export_config.format = *first;
-                        }
-                        self.set_modal(&ctx, M::ExportSheet);
-                    }
-                    ui.checkbox(&mut self.show_shortcut, "Show Tools shortcut on canvas");
-                });
-            }
+            M::Preferences => { /* Hosted by PhotoCraft. */ }
             M::FileBrowser => action = action.or_else(|| self.files(ui)),
             M::LayerManager => {
                 if button(ui, ui.available_width(), "Add layer") {
@@ -587,6 +556,31 @@ mod tests {
             .clear();
         }
     }
+    #[test]
+    fn native_menu_opens_layers_and_blocks_workspace() {
+        let ctx = Context::default();
+        let mut shell = HybridShellState::default();
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("pc-hybrid-r2"), 2u8));
+        ctx.run_ui(Default::default(), |ui| {
+            assert!(matches!(
+                shell.run_frame(ui, caps(), || None, 0, |_| None),
+                Frame::Modal(None)
+            ));
+        })
+        .textures_delta
+        .clear();
+        assert_eq!(shell.active_modal, ActiveModal::LayerManager);
+        shell.set_modal(&ctx, ActiveModal::None);
+        ctx.run_ui(Default::default(), |ui| {
+            assert!(matches!(
+                shell.run_frame(ui, caps(), || None, 0, |_| None),
+                Frame::Workspace
+            ));
+        })
+        .textures_delta
+        .clear();
+    }
+
     #[test]
     fn filter_keeps_original_indices_and_buffers() {
         let mut s = HybridShellState::default();

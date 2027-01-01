@@ -294,7 +294,7 @@ if __name__ == '__main__':
     pen = wheel.parent/'pen_input.rs'
     # The Android bridge supplies pressure and tilt but no barrel twist axis.
     pen.write_text(edit(pen.read_text(), 'PenSample {pressure:sample.pressure,',
-                        'PenSample {rotation_available:false, pressure:sample.pressure,'))
+                        'PenSample {rotation_available:Some(false), pressure:sample.pressure,'))
     anchor = '        // PhotoCraft supplies a custom bitmap'
     pen.write_text(edit(pen.read_text(),anchor,'''        // Only a genuine hover sample gets the lens. Preserve bitmap hotspot and tool size.
         if self.hover == Some(pos) && !self.down && egui::layers::pc_glass_enabled() {

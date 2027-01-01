@@ -1,0 +1,429 @@
+name: DeckCraft v0.21.0-android.1 R10 production sign and publish
+on:
+  push:
+    branches: ['release/deckcraft-v0210-android1-production-20270101']
+    paths:
+      - '.github/workflows/deckcraft-v0210-android1-production.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: deckcraft-golden-rules-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compile-unsigned:
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/release/deckcraft-v0210-android1-production-20270101'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      ARTCRAFT_ABIS: arm64-v8a
+      ARTCRAFT_TARGET_SDK: '35'
+      ARTCRAFT_BUILD_TOOLS_VERSION: '35.0.0'
+      ARTCRAFT_NDK_VERSION: 27.2.12479018
+      CARGO_BUILD_JOBS: '3'
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: deckcraft-v0.18.1-android.8
+          sparse-checkout: tools/approved-branding/assets
+          path: baseline
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: MostafaXS1/artcraft-android
+          ref: 8587e90f428d9eadd729ce602dcef44233624393
+          path: builder
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: storytold/deckcraft
+          ref: fc21937dcc043c6bff4f3e393521539db1ef3edc
+          path: builder/source/deckcraft
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - name: Install cargo-ndk
+        run: |
+          curl -fsSL https://github.com/bbqsrc/cargo-ndk/releases/download/v4.1.2/cargo-ndk-x86_64-unknown-linux-musl-v4.1.2.tgz | tar -xz --strip-components=1 -C "$HOME/.cargo/bin"
+          chmod +x "$HOME/.cargo/bin/cargo-ndk"*
+          cargo ndk -V
+      - name: Prepare isolated Platform API build
+        run: |
+          test -s baseline/tools/approved-branding/assets/DeckCraft.png
+          rm -rf builder/keys
+          test ! -e builder/keys/artcraft-builder.jks
+          python3 -m pip install pillow toml
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018' </dev/null
+          sed -i '152s/"lightcraft"/"lightcraft" || "$APP" == "deckcraft"/;174s/"lightcraft"/"lightcraft" \&\& "$APP" != "deckcraft"/' builder/lib/vendoring.sh
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/central.gradle" <<'EOF'
+          def addMirror = { repos ->
+              repos.google()
+              repos.maven { url = uri('https://maven-central.storage-download.googleapis.com/maven2/') }
+          }
+          beforeSettings { s ->
+              addMirror(s.pluginManagement.repositories)
+              s.pluginManagement.repositories.gradlePluginPortal()
+              addMirror(s.dependencyResolutionManagement.repositories)
+              s.dependencyResolutionManagement.repositories.mavenCentral()
+          }
+          beforeProject { p -> addMirror(p.buildscript.repositories) }
+          EOF
+      - uses: actions/checkout@v4
+        with:
+          ref: db63ebf4940f2f553df09893302dc938eed52a11
+          path: suite
+          sparse-checkout: deckcraft/android/platform021
+          persist-credentials: false
+      - name: Verify approved R10 and set Android production metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git -C suite rev-parse HEAD)" = db63ebf4940f2f553df09893302dc938eed52a11
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/52474655628" | jq -e '.head_sha=="db63ebf4940f2f553df09893302dc938eed52a11" and .conclusion=="success"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18126732144" | jq -e '.workflow_run.id==52474655628 and .digest=="sha256:a73ff443c8439b185907a9f2b1c8c39e84cffc16e36ab07daebf22a622999fbc"'
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('builder/lib/android_project.py')
+          s=p.read_text()
+          old="    code = version_code(version, builder_version=builder_version)"
+          assert s.count(old)==1
+          p.write_text(s.replace(old,'    code = 100000043\n    version = "0.21.0-android.1"'))
+          PY
+      - name: Restore Dk and native Save As
+        run: |
+          python3 suite/deckcraft/android/platform021/stage.py
+          cd builder/source/deckcraft/crates/ui-egui/src
+          rustfmt --edition 2024 --emit stdout android_save_as.rs >/dev/null
+          rustfmt --edition 2024 --emit stdout android_wheel.rs >/dev/null
+          grep -Fq 'android_menu(app,ui)' ribbon/title_bar.rs
+          grep -Fq 'app.saveAsDialog" => self.open_backstage' app/commands.rs
+      - name: Compile DeckCraft for ARM64
+        working-directory: builder
+        run: |
+          bash build.sh -deckcraft -tag=v0.21.0 --noupdate -packagename=com.artcraft.deckcraft "-appname=DeckCraft" "-appicon=$GITHUB_WORKSPACE/baseline/tools/approved-branding/assets/DeckCraft.png"
+          test "$(git -C source/deckcraft rev-parse HEAD)" = fc21937dcc043c6bff4f3e393521539db1ef3edc
+          mkdir ../test-apk
+          cp output/deckcraft-*-arm64-v8a.apk ../test-apk/production.apk
+          cd ../test-apk
+          export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          aapt dump badging *.apk > badging.txt
+          grep "^package: name='com.artcraft.deckcraft'" badging.txt
+          unzip -p *.apk lib/arm64-v8a/libdeckcraft_android.so > /tmp/dk.so
+          unzip -p *.apk classes.dex > /tmp/dk.dex
+          grep -aq 'dkHoverSample' /tmp/dk.dex
+          grep -aq 'Dk wheel letters' /tmp/dk.so
+          grep -aq 'lens_color' /tmp/dk.so
+          grep -aq 'dkPencilKey' /tmp/dk.dex
+          grep -aq 'magic-pencil' /tmp/dk.dex
+          grep -aq 'dkWheel' /tmp/dk.dex
+          grep -aq 'dkWheelTakeSignal' /tmp/dk.dex
+          grep -aq 'Wheel slots' /tmp/dk.so
+          grep -aq 'Customize Wheel' /tmp/dk.so
+          grep -aq 'DeckAssets' /tmp/dk.dex
+          grep -aq 'Enable Stylus Wheel' /tmp/dk.so
+          grep -aq 'dkWheelTakeSignal' /tmp/dk.so
+          grep "^native-code: 'arm64-v8a'" badging.txt
+          apksigner verify --verbose --print-certs *.apk > signature.txt
+          sha256sum *.apk > SHA256SUMS.txt
+      - name: Strip temporary signature and optimize native ARM64 payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=test-apk/production.apk
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          "$BUILD_TOOLS/aapt" dump badging "$APK" > /tmp/deckcraft-android1-badging.txt
+          grep -F "name='com.artcraft.deckcraft'" /tmp/deckcraft-android1-badging.txt
+          grep -F "versionName='0.21.0-android.1'" /tmp/deckcraft-android1-badging.txt
+          grep -F "versionCode='100000043'" /tmp/deckcraft-android1-badging.txt
+          mkdir -p unsigned
+          # The builder generates a new disposable key on this ephemeral checkout.
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$ARTCRAFT_NDK_VERSION"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK" > unsigned/TEMP-SIGNATURE-VERIFICATION.txt
+          python3 - "$APK" <<'PY'
+          from zipfile import ZipFile
+          from pathlib import Path
+          import os, subprocess, sys, shutil
+          src=Path(sys.argv[1])
+          native='lib/arm64-v8a/libdeckcraft_android.so'
+          strip=Path(os.environ['ANDROID_NDK_HOME'])/'toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip'
+          assert strip.is_file(),f'Android NDK LLVM strip unavailable: {strip}'
+          saw_native=False
+          with ZipFile(src) as original, ZipFile('unsigned/unsigned-before-align.apk','w') as unsigned:
+              for entry in original.infolist():
+                  upper=entry.filename.upper()
+                  if upper.startswith('META-INF/') and (upper.endswith(('.RSA','.DSA','.EC','.SF','.MF')) or upper.startswith('META-INF/SIG-')):
+                      continue
+                  if entry.filename==native:
+                      contents=original.read(entry.filename)
+                      saw_native=True
+                      assert contents[:4]==b'\x7fELF'
+                      temp=Path('/tmp/deckcraft-v0200a1-arm64-native.so')
+                      temp.write_bytes(contents)
+                      before=len(contents)
+                      subprocess.run([str(strip),'--strip-unneeded',str(temp)],check=True)
+                      contents=temp.read_bytes()
+                      assert contents[:4]==b'\x7fELF' and len(contents)<=before, 'Native strip grew ELF'
+                      print(f'Native ARM64 ELF stripped safely: {before:,} -> {len(contents):,} bytes ({(before-len(contents))/before:.1%} smaller)')
+                      unsigned.writestr(entry,contents)
+                  else:
+                      with original.open(entry) as src_entry, unsigned.open(entry, 'w', force_zip64=entry.file_size >= 2**31) as dst_entry:
+                          shutil.copyfileobj(src_entry, dst_entry, length=1024*1024)
+          assert saw_native,'Refusing APK without DeckCraft ARM64 native library'
+          PY
+          "$BUILD_TOOLS/zipalign" -P 16 -f 4 unsigned/unsigned-before-align.apk unsigned/DeckCraft-v0.21.0-android.1-arm64-v8a-UNSIGNED.apk
+          rm unsigned/unsigned-before-align.apk
+          FINAL=unsigned/DeckCraft-v0.21.0-android.1-arm64-v8a-UNSIGNED.apk
+          "$BUILD_TOOLS/zipalign" -c -P 16 4 "$FINAL"
+          if "$BUILD_TOOLS/apksigner" verify "$FINAL" >/dev/null 2>&1; then
+              echo "::error::Temporary signing certificate still valid; refusing unsigned artifact"
+              exit 1
+          fi
+          "$BUILD_TOOLS/aapt" dump badging "$FINAL" > /tmp/deckcraft-unsigned-badging.txt
+          grep -F "name='com.artcraft.deckcraft'" /tmp/deckcraft-unsigned-badging.txt
+          grep -F "versionName='0.21.0-android.1'" /tmp/deckcraft-unsigned-badging.txt
+          grep -F "versionCode='100000043'" /tmp/deckcraft-unsigned-badging.txt
+          python3 - "$FINAL" <<'PY'
+          import sys,zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              names=z.namelist()
+              assert z.testzip() is None
+              assert len(names)==len(set(names))
+              libs=[n for n in names if n.startswith('lib/') and n.endswith('.so')]
+              assert libs and all(n.startswith('lib/arm64-v8a/') for n in libs),libs
+              assert 'classes.dex' in names
+              assert not any(n.lower().endswith(('.jks','.p12','.keystore')) for n in names)
+          print('PASS: production candidate package, ARM64, DEX, valid unsigned payload')
+          PY
+      - name: Record production package, optimization and Golden Rules evidence
+        shell: bash
+        env:
+          SOURCE_OUTCOME: approved R10 and packaged feature markers checked
+          REGRESSION_OUTCOME: APK checks passed
+          REGRESSION_SETUP_OUTCOME: host suite not run
+          CLIPPY_OUTCOME: not run
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os,json,zipfile,hashlib
+          from pathlib import Path
+          raw=Path('test-apk/production.apk')
+          final=Path('unsigned/DeckCraft-v0.21.0-android.1-arm64-v8a-UNSIGNED.apk')
+          native='lib/arm64-v8a/libdeckcraft_android.so'
+          def payload(z):
+              result={}
+              for n in z.namelist():
+                  if n.upper().startswith('META-INF/') or n.endswith('/') or n==native: continue
+                  with z.open(n) as f: result[n]=hashlib.file_digest(f,'sha256').hexdigest()
+              return result
+          with zipfile.ZipFile(raw) as a,zipfile.ZipFile(final) as b:
+              assert b.testzip() is None and payload(a)==payload(b)
+              before,after=a.getinfo(native).file_size,b.getinfo(native).file_size
+          report={'package':'com.artcraft.deckcraft','version':'0.21.0-android.1','versionCode':100000043,'approved_candidate_commit':'db63ebf4940f2f553df09893302dc938eed52a11','approved_candidate_run':52474655628,'raw_apk_bytes':raw.stat().st_size,'optimized_unsigned_apk_bytes':final.stat().st_size,'native_before_bytes':before,'native_after_bytes':after,'native_reduction_percent':round(100*(before-after)/before,2)}
+          Path('unsigned/APK-SIZE-REPORT.json').write_text(json.dumps(report,indent=2))
+          rules={'code_review':{'clippy':os.environ['CLIPPY_OUTCOME'],'independent_claude_review':'not evaluated'},'performance_optimization':'not measured','memory_optimization':'not measured','gpu_optimization':'source integration only','input_optimization':'source integration; owner tested candidate','battery_thermal_optimization':'not measured','security_hardening':'production certificate verification required','ui_ux_optimization':'source integrated; candidate approved','apk_size_optimization':report,'regression_feature_verification':{'host':os.environ['REGRESSION_OUTCOME'],'setup':os.environ['REGRESSION_SETUP_OUTCOME'],'candidate':'R10 device test approved, production device test pending'}}
+          report['release_commit']=os.environ['GITHUB_SHA']
+          report['unsigned_sha256']=hashlib.sha256(final.read_bytes()).hexdigest()
+          report['approved_test_sha256']='7661ec7159661be14e54cbe9bcc3b58400a6ccfbc90b3d28f62ecad576e8791e'
+          Path('unsigned/APK-SIZE-REPORT.json').write_text(json.dumps(report,indent=2))
+          Path('unsigned/golden-pretest-evidence.json').write_text(json.dumps({'policy':'lightweight review','source':os.environ['SOURCE_OUTCOME'],'rules':rules},indent=2))
+          PY
+          (cd unsigned && sha256sum DeckCraft-v0.21.0-android.1-arm64-v8a-UNSIGNED.apk > SHA256SUMS.txt)
+          cat unsigned/golden-pretest-evidence.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload verified unsigned production artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DeckCraft-v0210a1-verified-unsigned
+          path: unsigned/
+          if-no-files-found: error
+          retention-days: 14
+  sign-and-publish:
+    needs: compile-unsigned
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/release/deckcraft-v0210-android1-production-20270101'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    env:
+      TAG: deckcraft-v0.21.0-android.1
+      EXPECTED_CERT: 7911c60bdcae5bea6a252e33164855cad150194b8ca567a4f752acd010c80dc9
+    steps:
+      - name: Download exact unsigned production artifact from this run
+        uses: actions/download-artifact@v4
+        with:
+          name: DeckCraft-v0210a1-verified-unsigned
+          path: unsigned
+      - name: Verify unsigned package provenance and checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd unsigned && sha256sum -c SHA256SUMS.txt)
+          jq -e '.package=="com.artcraft.deckcraft" and .version=="0.21.0-android.1" and .versionCode==100000043 and .approved_candidate_commit=="db63ebf4940f2f553df09893302dc938eed52a11" and .approved_candidate_run==52474655628' unsigned/APK-SIZE-REPORT.json
+      - name: Set up signing tools
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify release absence and protected baseline before signing
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/deckcraft-v0.20.0-android.5" --jq '.tag_name' | grep -Fx deckcraft-v0.20.0-android.5
+          for endpoint in "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG"; do
+            if gh api "$endpoint" > /tmp/deckcraft-release-check.json 2>/tmp/deckcraft-release-check.err; then
+              echo "::error::Release or tag already exists; refusing overwrite"
+              exit 1
+            fi
+            grep -F 'HTTP 404' /tmp/deckcraft-release-check.err
+          done
+          # Never publish a version older than another published DeckCraft tag.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft==false) | .tag_name' > /tmp/deckcraft-public-tags.txt
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          for tag in Path('/tmp/deckcraft-public-tags.txt').read_text().splitlines():
+              m=re.fullmatch(r'deckcraft-v(\d+)\.(\d+)\.(\d+)-android\.(\d+)',tag)
+              if m and tuple(map(int,m.groups())) >= (0,21,0,1):
+                  raise SystemExit(f'Refusing non-increasing release: {tag}')
+          PY
+          (cd unsigned && sha256sum -c SHA256SUMS.txt)
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          test -x "$SDKMANAGER"
+          "$SDKMANAGER" --install 'build-tools;35.0.0'
+          for tool in apksigner zipalign aapt; do
+            test -x "$ANDROID_HOME/build-tools/35.0.0/$tool"
+          done
+          gh release download deckcraft-v0.20.0-android.5 -R "$GITHUB_REPOSITORY" --pattern '*.apk' --dir prior
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs prior/*.apk > prior/cert.txt
+          grep -Fi "Signer #1 certificate SHA-256 digest: $EXPECTED_CERT" prior/cert.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging prior/*.apk > prior/info.txt
+          grep -F "name='com.artcraft.deckcraft' versionCode='100000042'" prior/info.txt
+          # Verify identity and alignment before accessing permanent signing material.
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          SRC=unsigned/DeckCraft-v0.21.0-android.1-arm64-v8a-UNSIGNED.apk
+          "$BT/zipalign" -c -P 16 4 "$SRC"
+          "$BT/aapt" dump badging "$SRC" > "$RUNNER_TEMP/deckcraft-unsigned-badging.txt"
+          grep -F "name='com.artcraft.deckcraft'" "$RUNNER_TEMP/deckcraft-unsigned-badging.txt"
+          grep -F "versionName='0.21.0-android.1'" "$RUNNER_TEMP/deckcraft-unsigned-badging.txt"
+          grep -F "versionCode='100000043'" "$RUNNER_TEMP/deckcraft-unsigned-badging.txt"
+      - name: Permanently sign APK with original DeckCraft certificate
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.DECKCRAFT_KEYSTORE_BASE64 }}
+          DECKCRAFT_KEYSTORE_PASSWORD: ${{ secrets.DECKCRAFT_KEYSTORE_PASSWORD }}
+          DECKCRAFT_KEY_ALIAS: ${{ secrets.DECKCRAFT_KEY_ALIAS }}
+          DECKCRAFT_KEY_PASSWORD: ${{ secrets.DECKCRAFT_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          for required in KEYSTORE_B64 DECKCRAFT_KEYSTORE_PASSWORD DECKCRAFT_KEY_ALIAS DECKCRAFT_KEY_PASSWORD; do
+            test -n "${!required:-}" || { echo "::error::Missing required signing secret: $required"; exit 1; }
+          done
+          keyfile="$(mktemp "$RUNNER_TEMP/deckcraft-release.XXXXXX.p12")"
+          certfile="$(mktemp "$RUNNER_TEMP/deckcraft-cert.XXXXXX.der")"
+          trap 'rm -f "$keyfile" "$certfile"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$keyfile"
+          keytool -exportcert -storetype PKCS12 -keystore "$keyfile" -alias "$DECKCRAFT_KEY_ALIAS" -storepass:env DECKCRAFT_KEYSTORE_PASSWORD -file "$certfile"
+          actual_cert="$(sha256sum "$certfile" | cut -d' ' -f1)"
+          test "$actual_cert" = "$EXPECTED_CERT" || { echo "::error::Original DeckCraft certificate mismatch"; exit 1; }
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          SRC=unsigned/DeckCraft-v0.21.0-android.1-arm64-v8a-UNSIGNED.apk
+          FINAL=release/DeckCraft-v0.21.0-android.1-arm64-v8a.apk
+          mkdir -p release
+          "$BT/apksigner" sign --min-sdk-version 24 --ks "$keyfile" --ks-type PKCS12 --ks-key-alias "$DECKCRAFT_KEY_ALIAS" --ks-pass env:DECKCRAFT_KEYSTORE_PASSWORD --key-pass env:DECKCRAFT_KEY_PASSWORD --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false --out "$FINAL" "$SRC"
+          "$BT/apksigner" verify --verbose --print-certs "$FINAL" 2>&1 | tee release/signature.txt
+          "$BT/apksigner" verify --min-sdk-version 24 --max-sdk-version 27 --verbose --print-certs "$FINAL" 2>&1 | tee release/signature-v2.txt
+          "$BT/apksigner" verify --min-sdk-version 28 --verbose --print-certs "$FINAL" 2>&1 | tee release/signature-v3.txt
+          grep -F 'Verified using v2 scheme (APK Signature Scheme v2): true' release/signature-v2.txt
+          grep -F 'Verified using v3 scheme (APK Signature Scheme v3): true' release/signature-v3.txt
+          for report in release/signature.txt release/signature-v2.txt release/signature-v3.txt; do
+            test "$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$report" | tr '[:upper:]' '[:lower:]' | tr -d ':')" = "$EXPECTED_CERT"
+          done
+          printf '%s\n' "$actual_cert" > release/signing-certificate-sha256.txt
+      - name: Verify signed payload, production identity, architecture and size
+        shell: bash
+        run: |
+          set -euo pipefail
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          SRC=unsigned/DeckCraft-v0.21.0-android.1-arm64-v8a-UNSIGNED.apk
+          FINAL=release/DeckCraft-v0.21.0-android.1-arm64-v8a.apk
+          "$BT/zipalign" -c -P 16 4 "$FINAL"
+          "$BT/aapt" dump badging "$FINAL" > release/badging.txt
+          grep -F "name='com.artcraft.deckcraft'" release/badging.txt
+          grep -F "versionName='0.21.0-android.1'" release/badging.txt
+          grep -F "versionCode='100000043'" release/badging.txt
+          "$BT/aapt" dump xmltree "$FINAL" AndroidManifest.xml > release/manifest.txt
+          python3 - "$SRC" "$FINAL" <<'PY'
+          import hashlib,json,os,sys,zipfile
+          def payload(path):
+              with zipfile.ZipFile(path) as z:
+                  names=z.namelist()
+                  assert z.testzip() is None and len(names)==len(set(names))
+                  libs=[n for n in names if n.startswith('lib/') and n.endswith('.so')]
+                  assert libs and all(n.startswith('lib/arm64-v8a/') for n in libs)
+                  assert 'classes.dex' in names
+                  result={}
+                  for n in names:
+                      if n.upper().startswith('META-INF/') or n.endswith('/'): continue
+                      h=hashlib.sha256()
+                      with z.open(n) as f:
+                          for block in iter(lambda:f.read(1024*1024),b''): h.update(block)
+                      result[n]=h.hexdigest()
+                  return result
+          assert payload(sys.argv[1])==payload(sys.argv[2]),'Signing changed payload'
+          with open('unsigned/APK-SIZE-REPORT.json') as f: report=json.load(f)
+          report['optimized_signed_apk_bytes']=os.path.getsize(sys.argv[2])
+          with open('release/APK-SIZE-REPORT.json','w') as f: json.dump(report,f,indent=2)
+          print(json.dumps(report,indent=2))
+          PY
+          cp unsigned/golden-pretest-evidence.json release/golden-pretest-evidence.json
+          (cd release && sha256sum *.apk > SHA256SUMS.txt)
+          cat > release/RELEASE-NOTES.md <<'NOTES'
+          # DeckCraft v0.21.0-android.1 — Stable ARM64
+          - Updated DeckCraft to v0.21.0 with a refined Dk menu and Save As dialog.
+          - Added an animated eight-slot stylus wheel with customizable tools, Liquid Glass and a circular Dk centre.
+          - Updated pen hover, stylus button handling and keyboard hints for unsaved changes.
+          NOTES
+      - name: Upload verified signed release evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: DeckCraft-v0210a1-production-signed
+          path: release/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Publish new stable release only after verifying uploaded assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.DECKCRAFT_RELEASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          APK=DeckCraft-v0.21.0-android.1-arm64-v8a.apk
+          DIGEST="sha256:$(cut -d' ' -f1 release/SHA256SUMS.txt)"
+          gh release create "$TAG" "release/$APK" release/SHA256SUMS.txt release/APK-SIZE-REPORT.json release/signing-certificate-sha256.txt release/RELEASE-NOTES.md release/golden-pretest-evidence.json \
+            -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --latest=false \
+            --title "DeckCraft v0.21.0-android.1 — Stable ARM64" --notes-file release/RELEASE-NOTES.md
+          draft_id="$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json databaseId --jq .databaseId)"
+          [[ "$draft_id" =~ ^[0-9]+$ ]]
+          draft="$(gh api "repos/$GITHUB_REPOSITORY/releases/$draft_id")"
+          jq -e --arg tag "$TAG" --arg file "$APK" --arg digest "$DIGEST" \
+            '(.tag_name==$tag and .draft==true and .prerelease==false) and ([.assets[] | select(.name==$file and .state=="uploaded" and .digest==$digest)] | length==1)' <<<"$draft"
+          gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false --prerelease=false --latest=false
+          published="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG")"
+          jq -e --arg tag "$TAG" --arg file "$APK" --arg digest "$DIGEST" \
+            '(.tag_name==$tag and .draft==false and .prerelease==false) and ([.assets[] | select(.name==$file and .state=="uploaded" and .digest==$digest)] | length==1)' <<<"$published"
+          curl -fsSL --retry 5 --retry-all-errors "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$APK" -o public.apk
+          cmp public.apk "release/$APK"
+          sha256sum public.apk
+          echo "SUCCESS: stable original-certificate DeckCraft release $TAG published" >> "$GITHUB_STEP_SUMMARY"

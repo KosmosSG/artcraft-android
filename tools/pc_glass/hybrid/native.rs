@@ -2,6 +2,13 @@
 // Only the workspace is gated during blocking dialogs. The normal dialog host,
 // job pump, file replies, preview workers and frame accounting continue to run.
 impl PhotocraftApp {
+    // Flame and other schema-based filters own their controls, including
+    // continuous thumb drags and the scroll bar, while the form is open.
+    pub fn pc_parameter_dialog_open(&self) -> bool {
+        use craft::ui::patterns::form_dialogs::HostedParamDialog;
+        self.framework.dialogs.get::<HostedParamDialog>().is_some()
+    }
+
     pub fn pc_hybrid_dialog(&self) -> bool {
         (self.export_open.is_some() || prefs_ui::window_open(self))
             && self.framework.dialogs.shows_modal()

@@ -207,6 +207,24 @@ def launcher(s, app):
             rf"^    fn {fn}\([^{{]+\)\s*\{{",
             lambda m: m[0] + "\n        " + guard,
         )
+    if app == "photocraft":
+        # Android already emulates a primary pointer for the first finger.
+        # Keep down, movement and release intact across raw input batches.
+        # Otherwise popup scrolling defers the press until up, then eats
+        # the drag. Drop stale recognizer state inherited from the menu.
+        routes = (
+            "layer_input::route(ctx, raw);",
+            "layer_input::isolate(ctx, raw);",
+            "self.canvas_gesture.route(ctx, raw, self.shortcut_pad.finger_mode());",
+            "self.touch_scroll.route(ctx, raw);",
+        )
+        pattern = r"\s+".join(map(re.escape, routes))
+        body = once(body, pattern, lambda _: """if self.inner.pc_parameter_dialog_open() {
+            self.touch_scroll = Default::default();
+            self.canvas_gesture = Default::default();
+        } else {
+            """ + "\n            ".join(routes) + """
+        }""")
     # The host remains live for native dialogs. Translate a committed Android
     # gesture into the same press/release pair the native dialog gets on Escape.
     body = once(body, r"self.inner.ui\(ui, _frame\);",

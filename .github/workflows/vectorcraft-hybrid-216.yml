@@ -1,0 +1,110 @@
+name: VectorCraft hybrid shell ARM64 pilot
+on:
+  push:
+    branches: [feature/vectorcraft-hybrid-shell-216]
+permissions:
+  contents: read
+concurrency:
+  group: vectorcraft-hybrid-216
+  cancel-in-progress: true
+jobs:
+  shell:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Test PR 216 on the pinned VectorCraft egui fork
+        run: |
+          set -euo pipefail
+          python3 tools/suite_feature_parity.py
+          cargo new --lib --edition 2021 /tmp/hybrid
+          cp src/hybrid_shell.rs /tmp/hybrid/src/lib.rs
+          cd /tmp/hybrid
+          echo 'egui = { git = "https://github.com/storytold/egui.git", rev = "327a96f97134fe6b677b902a02534d4583043c4c" }' >> Cargo.toml
+          cargo test
+          cargo clippy --all-targets -- -D warnings
+  candidate:
+    if: github.ref == 'refs/heads/feature/vectorcraft-hybrid-shell-216'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      UPSTREAM_SHA: afcec8a0331eda50a9f2fd5063b6bf8b846bb099
+      BUILDER_SHA: 52308fbcb26d8d8625f35fc1f048813f8e1e12a8
+      VERSION_NAME: 0.27.0-android.1
+      VERSION_CODE: '16784927'
+      LAST_PUBLISHED_CODE: '16784926'
+      ORIGINAL_CERT: 7fc384231187a50f7ac3d6fe45e1f0c5b728e195ef24e783b087dce0d3af93f5
+      ARTCRAFT_TARGET_SDK: '35'
+      ARTCRAFT_BUILD_TOOLS_VERSION: 35.0.0
+      ARTCRAFT_NDK_VERSION: 27.2.12479018
+      # Build 22 recovery: bound peak rustc/LLVM memory for the disposable job.
+      CARGO_BUILD_JOBS: '1'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_RELEASE_LTO: 'off'
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '4'
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: '3'
+      CARGO_PROFILE_RELEASE_DEBUG: '0'
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+      CMAKE_BUILD_PARALLEL_LEVEL: '1'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 435984f511fb9fd89e67988ba5ee6f914fbf27b2
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          ref: 615b313563043cacf0f3118e3d0b8c56d5c427b8
+          path: android-port
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: MostafaXS1/artcraft-android
+          ref: 52308fbcb26d8d8625f35fc1f048813f8e1e12a8
+          path: builder
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: storytold/vectorcraft
+          ref: f4922aa7ac99a4f6d56fc68a83a44945207ec610
+          path: builder/source/vectorcraft
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: storytold/vectorcraft
+          ref: afcec8a0331eda50a9f2fd5063b6bf8b846bb099
+          path: latest
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: storytold/craft-libs
+          ref: 98f178f25fc331ed06c91f17f8c5dab3624b22d8
+          path: builder/source/craft-libs
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: storytold/egui
+          ref: 327a96f97134fe6b677b902a02534d4583043c4c
+          path: egui-source
+          persist-credentials: false
+      - name: Reconstruct protected Android.16 and transplant current official upstream
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C builder rev-parse HEAD)" = "$BUILDER_SHA"
+          test "$(git -C latest rev-parse HEAD)" = "$UPSTREAM_SHA"
+          test "$(git -C builder/source/craft-libs rev-parse HEAD)" = "98f178f25fc331ed06c91f17f8c5dab3624b22d8"
+          test "$VERSION_CODE" -gt "$LAST_PUBLISHED_CODE"
+          test ! -e builder/keys/artcraft-builder.jks
+          test ! -e android-port/keys/artcraft-builder.jks
+          bash candidate/tools/vectorcraft/reconstruct_v0241_android16.sh
+          mv builder/source/vectorcraft builder/source/vectorcraft-v0241-reference
+          mv latest builder/source/vectorcraft
+          mkdir -p candidate-build-diagnostics
+          python3 -m py_compile candidate/tools/vectorcraft/transplant_v0252_android1.py
+          python3 candidate/tools/vectorcraft/transplant_v0252_android1.py builder builder/source/vectorcraft-v0241-reference 2>&1 | tee candidate-build-diagnostics/upstream-transplant.log
+          cd builder/adapters/vectorcraft/src
+          sed -n '/^struct VectorCraftAndroidApp {/,/^}/p; /^impl eframe::App/,/^}/p' lib.rs
+          grep -nE 'cancel|gesture|safe_area|inset|media|Box::new\(VectorCraft' lib.rs
+          cat ../Cargo.toml

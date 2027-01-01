@@ -19,8 +19,8 @@ jobs:
           set -euo pipefail
           python3 tools/suite_feature_parity.py
           cargo new --lib --edition 2021 /tmp/hybrid
-          cp src/hybrid_shell.rs tools/hybrid216/hybrid_pilot.rs /tmp/hybrid/src/
-          printf 'pub mod hybrid_shell;\npub mod hybrid_pilot;\n' > /tmp/hybrid/src/lib.rs
+          cp src/hybrid_shell.rs tools/hybrid216/hybrid_pilot.rs tools/hybrid216/touch_scroll.rs /tmp/hybrid/src/
+          printf 'pub mod hybrid_shell;\npub mod hybrid_pilot;\npub mod touch_scroll;\n' > /tmp/hybrid/src/lib.rs
           cd /tmp/hybrid
           echo 'egui = { git = "https://github.com/storytold/egui.git", rev = "327a96f97134fe6b677b902a02534d4583043c4c" }' >> Cargo.toml
           cargo test
@@ -294,7 +294,7 @@ jobs:
           assert s.count("applicationId '{_groovy(namespace)}'")==1
           assert ".candidate_v0260a1" not in s and ".test'" not in s
           Path("builder/lib/android_project.py").write_text(s.replace(
-              "applicationId '{_groovy(namespace)}'", "applicationId 'com.artcraft.vectorcraft.candidate_hybrid216'"))
+              "applicationId '{_groovy(namespace)}'", "applicationId 'com.artcraft.vectorcraft.candidate_hybrid216_r2'"))
           print("Isolated application ID set")
           PY
           python3 -m pip install --disable-pip-version-check 'Pillow==11.3.0'
@@ -426,6 +426,8 @@ jobs:
           monitor_pid=$!
           trap 'kill "$monitor_pid" 2>/dev/null || true; wait "$monitor_pid" 2>/dev/null || true' EXIT
           python3 pilot/tools/hybrid216/stage.py
+          rustc --edition=2024 --test builder/tools/native_pan_origin_v0252.rs -o "$RUNNER_TEMP/r2-pan-tests"
+          "$RUNNER_TEMP/r2-pan-tests"
           python3 candidate/tools/artcraft_glass/install.py builder vectorcraft
           # Finish inside the Actions deadline, with time to upload diagnostics.
           set +e
@@ -481,7 +483,7 @@ jobs:
           badging=Path("pre-sign/badging.txt").read_text()
           resources=Path("pre-sign/resources.txt").read_text()
           match=re.search(r"^package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'",badging,re.M)
-          assert match and match.groups()==("com.artcraft.vectorcraft.candidate_hybrid216",os.environ["VERSION_CODE"],os.environ["VERSION_NAME"]),match
+          assert match and match.groups()==("com.artcraft.vectorcraft.candidate_hybrid216_r2",os.environ["VERSION_CODE"],os.environ["VERSION_NAME"]),match
           assert int(match.group(2)) > int(os.environ["LAST_PUBLISHED_CODE"])
           assert re.search(r"^launchable-activity: name='com\.artcraft\.vectorcraft\.VectorCraftActivity'",badging,re.M)
           sig=Path("pre-sign/signature.txt").read_text()
@@ -496,8 +498,8 @@ jobs:
               assert z.getinfo("lib/arm64-v8a/libvectorcraft_android.so").compress_type == zipfile.ZIP_DEFLATED, "Native library not compressed"
               dex=[z.read(x) for x in files if x.endswith(".dex")]
               assert dex and any(b"VectorCraftActivity" in x for x in dex)
-              assert any(b"vcMoveTaskToBackground" in x and b"moveTaskToBack" in x for x in dex), "Back minimization missing from packaged DEX"
-              for marker in (b"acSaveWindow", b"pcWatchGlass", b"vcSaveFilename", b"File to save:", b"VECTORCRAFT_EDGE_BACK_CONFIRMED"):
+              assert all(b"vcMoveTaskToBackground" not in x and b"moveTaskToBack" not in x for x in dex), "Unexpected Back minimization"
+              for marker in (b"acSaveWindow", b"pcWatchGlass", b"vcSaveFilename", b"File to save:", b"VECTORCRAFT_EDGE_BACK_CONSUMED", b"VECTORCRAFT_BACK_CONSUMED"):
                   assert any(marker in x for x in dex), marker
               # aapt2/Gradle compiles launcher mipmap entries into resources.arsc;
               # individual ic_launcher files do NOT necessarily appear as ZIP names.
@@ -507,7 +509,7 @@ jobs:
           Path("pre-sign/verification.json").write_text(json.dumps(report,indent=2)+"\n")
           print("PASS: candidate package, correct ARM64, launcher, app identity, icon and version")
           PY
-          cp "$APK" "pre-sign/VectorCraft-v$VERSION_NAME-Hybrid-R1-ARM64-TEST.apk"
+          cp "$APK" "pre-sign/VectorCraft-v$VERSION_NAME-Hybrid-R2-ARM64-TEST.apk"
           (cd pre-sign && sha256sum *.apk > SHA256SUMS.txt)
           # Compare against prior test APK (163407944 bytes); this candidate
           # compresses native code in the package, extracting once on install.
@@ -540,7 +542,7 @@ jobs:
       - name: Upload verified isolated test APK and evidence
         uses: actions/upload-artifact@v4
         with:
-          name: VectorCraft-v0.27.0-android.1-Hybrid-R1-ARM64-TEST
+          name: VectorCraft-v0.27.0-android.1-Hybrid-R2-ARM64-TEST
           path: pre-sign/
           if-no-files-found: error
           retention-days: 7

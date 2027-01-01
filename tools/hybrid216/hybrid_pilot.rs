@@ -25,7 +25,7 @@ pub struct Pilot {
 }
 
 impl Pilot {
-    fn id() -> Id { Id::new("vc.workspace.216") }
+    fn id() -> Id { Id::unique("vc.workspace.216") }
 
     pub fn prepare(&mut self, host: &Context, raw: &RawInput, mode: u8) -> bool {
         let ctx = &self.chrome;
@@ -59,12 +59,14 @@ impl Pilot {
         self.platform = block.then(|| std::mem::take(&mut frame.platform_output));
         // Never overwrite the editor's font atlas (both contexts start at Managed(0)).
         let manager = host.tex_manager();
-        for (key, delta) in frame.textures_delta.set.drain(..) {
-            if let Some(&mapped) = self.textures.get(&key) {
-                manager.write().set(mapped, delta);
-            } else {
-                let mapped = manager.write().alloc("Hybrid shell".into(), delta.image, delta.options);
-                self.textures.insert(key, mapped);
+        for (key, updates) in frame.textures_delta.set.drain() {
+            for delta in updates {
+                if let Some(&mapped) = self.textures.get(&key) {
+                    manager.write().set(mapped, delta);
+                } else {
+                    let mapped = manager.write().alloc("Hybrid shell".into(), delta.image, delta.options);
+                    self.textures.insert(key, mapped);
+                }
             }
         }
         self.paint.clear();
@@ -79,14 +81,14 @@ impl Pilot {
             };
             self.paint.push((clipped.clip_rect, shape));
         }
-        for key in frame.textures_delta.free.drain(..) {
+        for key in frame.textures_delta.free.drain() {
             if let Some(mapped) = self.textures.remove(&key) { manager.write().free(mapped); }
         }
         block
     }
 
     pub fn present(&mut self, ctx: &Context) {
-        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, Self::id()));
+        let painter = ctx.layer_painter(egui::LayerId::unique(egui::Order::Foreground, Self::id()));
         for (clip, shape) in &self.paint {
             painter.with_clip_rect(*clip).add(shape.clone());
         }
@@ -124,7 +126,7 @@ impl VectorCraftAndroidApp {
             super::apply_android_modifiers(&mut self.modifiers, raw);
         }
         egui::glass::ensure(ctx);
-        self.pilot.chrome.data_mut(|d| d.insert_temp(Id::new("hybrid.lens"),
+        self.pilot.chrome.data_mut(|d| d.insert_temp(Id::unique("hybrid.lens"),
             egui::glass::surface as fn(egui::Rect, bool, bool) -> egui::Shape));
         let mode = if egui::glass::panel_active(ctx) { egui::glass::panel_mode(ctx) } else { 0 };
         if !self.pilot.prepare(ctx, raw, mode) { return false; }

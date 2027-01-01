@@ -260,7 +260,7 @@ impl HybridShellState {
     /// Draw chrome only; this does not allocate or replace the app's canvas.
     /// Use one state per editor and a stable, unique ID for that editor.
     pub fn show(&mut self, ctx: &Context, id: Id) -> ShellOutput {
-        ctx.data_mut(|d| d.insert_temp(Id::new("hybrid.material"), self.material));
+        ctx.data_mut(|d| d.insert_temp(Id::unique("hybrid.material"), self.material));
         let frame = ctx.cumulative_frame_nr();
         let was_blocked = self.modal_blocks_canvas() || self.blocked_frame == Some(frame);
         let content = ctx.content_rect();
@@ -293,7 +293,7 @@ impl HybridShellState {
                 // Use egui's modal focus barrier as well as the pointer scrim;
                 // this also prevents ordinary underlying widgets from taking focus.
                 ctx.memory_mut(|mem| {
-                    mem.set_modal_layer(LayerId::new(Order::Foreground, id.with(modal)));
+                    mem.set_modal_layer(LayerId::unique(Order::Foreground, id.with(modal)));
                 });
 
                 let close = surface(ctx, id.with(modal), rect, |ui| match modal {
@@ -648,7 +648,7 @@ fn render_top_bar(ctx: &Context, id: Id, content: Rect, enabled: bool) -> Option
 }
 
 fn panel_shape(ui: &Ui, rect: Rect) -> egui::Shape {
-    let mode = ui.ctx().data(|d| d.get_temp::<u8>(Id::new("hybrid.material")).unwrap_or(0));
+    let mode = ui.ctx().data(|d| d.get_temp::<u8>(Id::unique("hybrid.material")).unwrap_or(0));
     let color = ui.visuals().panel_fill;
     let solid = |fill| egui::Shape::rect_filled(rect, 12, fill);
     if mode == 0 {
@@ -656,7 +656,7 @@ fn panel_shape(ui: &Ui, rect: Rect) -> egui::Shape {
     }
     let tint = solid(color.gamma_multiply(if mode == 2 { 0.32 } else { 0.65 }));
     type Lens = fn(Rect, bool, bool) -> egui::Shape;
-    if let Some(surface) = ui.ctx().data(|d| d.get_temp::<Lens>(Id::new("hybrid.lens"))) {
+    if let Some(surface) = ui.ctx().data(|d| d.get_temp::<Lens>(Id::unique("hybrid.lens"))) {
         return egui::Shape::Vec(vec![surface(rect, false, ui.visuals().dark_mode), tint]);
     }
     tint
@@ -690,7 +690,7 @@ fn modal_rect(modal: ActiveModal, content: Rect, viewport: Rect, inset_dp: f32) 
 }
 
 fn draw_scrim(ctx: &Context, id: Id, viewport: Rect, surface_rect: Rect) {
-    let layer = LayerId::new(Order::Middle, id);
+    let layer = LayerId::unique(Order::Middle, id);
     Area::new(id)
         .order(Order::Middle)
         .fixed_pos(viewport.min)

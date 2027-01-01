@@ -562,7 +562,7 @@ cadcraft-io = { path = "../../crates/io" }
     s = once(s, '''        if (android.os.Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-                this::cadMoveTaskToBackground);
+                this::cadConsumeEdgeBack);
         }''', '''        if (android.os.Build.VERSION.SDK_INT >= 34) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
@@ -582,7 +582,7 @@ cadcraft-io = { path = "../../crates/io" }
                         edgeStarted = false;
                         if (confirmed) {
                             Log.i(TAG, "CADCRAFT_EDGE_BACK_CONFIRMED");
-                            cadMoveTaskToBackground();
+                            cadConsumeEdgeBack();
                         }
                     }
                 });
@@ -593,7 +593,7 @@ cadcraft-io = { path = "../../crates/io" }
         }''', "gesture-confirmed back")
     s = once(s, '''    @Override
     public void onBackPressed() {
-        cadMoveTaskToBackground();
+        cadConsumeEdgeBack();
     }''', '''    private long cadLastPhysicalBack = -10000L;
     private void cadNotePhysicalBack(KeyEvent event) {
         if (event != null && (event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE ||
@@ -603,7 +603,7 @@ cadcraft-io = { path = "../../crates/io" }
     }
     private void cadLegacyBack() {
         if (android.os.SystemClock.uptimeMillis() - cadLastPhysicalBack > 600)
-            cadMoveTaskToBackground();
+            cadConsumeEdgeBack();
     }
     @Override
     public void onBackPressed() {
@@ -637,9 +637,9 @@ cadcraft-io = { path = "../../crates/io" }
     # Configure the shared craft-dwg worker from the Activity JNI entry point.
     bridge = source / "crates/cadcraft-android-updater-bridge/src/lib.rs"
     b = bridge.read_text()
-    marker = "#[unsafe(no_mangle)]\npub extern \"system\" fn Java_com_artcraft_cadcraft_candidate_1glass2701_CadCraftActivity_cadWheelButtonNative("
+    marker = "#[unsafe(no_mangle)]\npub extern \"system\" fn Java_com_artcraft_cadcraft_candidate_1edge2701_CadCraftActivity_cadWheelButtonNative("
     jni = '''#[unsafe(no_mangle)]
-pub extern "system" fn Java_com_artcraft_cadcraft_candidate_1glass2701_CadCraftActivity_cadSetDwgWorkerPath(
+pub extern "system" fn Java_com_artcraft_cadcraft_candidate_1edge2701_CadCraftActivity_cadSetDwgWorkerPath(
     mut env: jni::JNIEnv<'_>,
     _activity: JObject<'_>,
     path: JString<'_>,

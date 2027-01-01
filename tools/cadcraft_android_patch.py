@@ -327,21 +327,21 @@ def install_pen_button(reference: Path) -> None:
         if (android.os.Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-                this::cadMoveTaskToBackground);
+                this::cadConsumeEdgeBack);
         }""", 1)
-    source = source.replace("    @Override\n" + back_anchor, """    // CADCRAFT_ANDROID_BACK_MINIMIZE: no finish or native Escape synthesis.
-    private void cadMoveTaskToBackground() {
-        moveTaskToBack(true);
+    source = source.replace("    @Override\n" + back_anchor, """    // CADCRAFT_ANDROID_BACK_CONSUME: no finish or native Escape synthesis.
+    private void cadConsumeEdgeBack() {
+        // Consume system Back without minimising or sending Escape to the drawing.
     }
 
     @Override
     public void onBackPressed() {
-        cadMoveTaskToBackground();
+        cadConsumeEdgeBack();
     }
 
     @Override
 """ + back_anchor, 1)
-    if source.count("CADCRAFT_ANDROID_BACK_MINIMIZE") != 1:
+    if source.count("CADCRAFT_ANDROID_BACK_CONSUME") != 1:
         raise SystemExit("CADCraft Back override not installed")
     # Opt in explicitly on target SDK 35; older Android ignores the attribute.
     generator = reference / "lib/android_project.py"

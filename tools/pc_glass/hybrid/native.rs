@@ -1,6 +1,6 @@
 // Included in app/frame.rs by the Android builder, after the other UI overlays.
-// Only the workspace is gated. The normal dialog host, job pump, file replies,
-// preview workers and frame accounting continue to run.
+// Only the workspace is gated during blocking dialogs. The normal dialog host,
+// job pump, file replies, preview workers and frame accounting continue to run.
 impl PhotocraftApp {
     pub fn pc_hybrid_dialog(&self) -> bool {
         (self.export_open.is_some() || prefs_ui::window_open(self))
@@ -8,7 +8,10 @@ impl PhotocraftApp {
     }
 
     fn pc_cover_workspace(&self, ui: &egui::Ui) -> bool {
+        // Keep the live canvas visible behind Export As; only gate heavy workspace
+        // layout behind Preferences when no canvas picker/guide preview is active.
         if !self.pc_hybrid_dialog()
+            || self.export_open.is_some()
             || screen_picker::busy(self)
             || self.live_stroke.is_some()
             || prefs_ui::pc_needs_canvas(self)

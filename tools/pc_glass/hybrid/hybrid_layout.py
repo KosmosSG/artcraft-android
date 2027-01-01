@@ -81,12 +81,14 @@ def bindings(app):
         name = 'l.name.as_deref().unwrap_or("Layer")'
     elif app == "photocraft":
         locked = "l.locks.all"
+    selected = ("self.inner.session.active().and_then(|s|s.active_layer) == Some(l.id)"
+                if app == "photocraft" else "false")
     view = f"""
         let layers=self.inner.session.{layers};
         let count=layers.map_or(0, |ls|ls.len());
         let row=|i:usize|{{
             let l=layers?.get(i)?;
-            Some(hybrid_shell::LayerRowView{{id:l.id.0,name:{name},visible:{visible},locked:{locked}}})
+            Some(hybrid_shell::LayerRowView{{id:l.id.0,name:{name},visible:{visible},locked:{locked},selected:{selected}}})
         }};"""
     vis = f'json!({{"{key}":id,"visible":!{visible}}})'
     lock = f'json!({{"{key}":id,"locked":!{locked}}})'
@@ -212,11 +214,18 @@ def launcher(s, app):
     view, actions = bindings(app)
     formats, export = EXPORT[app]
     open_file = {
-        "photocraft": 'let bytes=std::fs::read(&path).map_err(|e|e.to_string())?; self.inner.open_bytes(path.file_name().and_then(|n|n.to_str()).ok_or("Invalid file name")?,&bytes)?;',
+        "photocraft": 'self.hybrid_shell.begin_open_file(ctx,path);',
         "vectorcraft": 'vectorcraft_ui_egui::io::open_path(&mut self.inner,path.to_str().ok_or("Invalid path")?)?;',
     }.get(app, 'self.open_incoming(path.to_str().ok_or("Invalid path")?);')
     if "fn open_incoming(&mut self, ctx:" in s:
         open_file = open_file.replace("self.open_incoming(", "self.open_incoming(ctx,")
+    loaded = ""
+    if app == "photocraft":
+        loaded = """
+            }
+            OpenLoadedFile=>{
+                let (name,bytes)=self.hybrid_shell.take_loaded_file().ok_or("File read interrupted")?;
+                self.inner.open_bytes(&name,&bytes)?;"""
     if not custom and "fn open_incoming(" not in s:
         raise ValueError("missing Android file adapter")
     if (
@@ -269,7 +278,7 @@ impl {host} {{
             NavigateUp=>self.hybrid_shell.navigate_up(ctx),
             SelectFile(i)=>{{
                 let Some(path)=self.hybrid_shell.select_file(ctx,i).map(std::path::Path::to_owned) else {{return Ok(())}};
-                {open_file}
+                {open_file}{loaded}
                 self.hybrid_shell.set_modal(ctx,ActiveModal::None);
             }}
             TriggerExport=>{{
@@ -343,9 +352,17 @@ def stage():
              base/'src/hybrid_shell.rs':(here/'hybrid_shell.rs').read_text()}
     j=java.read_text()
     if MARK not in j:
-        for name in ['pcMoveTaskToBackground','pcRouteUnconfirmedBack']:
-            j=once(j,rf'private void {name}\(\)\s*\{{',lambda m:m[0]+'''
-        if (hybridActive) { hybridWake(true,0,0,0,0); return; }''')
+        # Both committed predictive gestures and the OEM touch fallback
+        # must cancel in-app, never background the Activity.
+        j=once(j,r'private void pcMoveTaskToBackground\(\)\s*\{[^{}]*moveTaskToBack\(true\);[^{}]*\}',lambda m:'')
+        if j.count('pcMoveTaskToBackground();') != 2:
+            raise ValueError("Expected system and touch edge Back handlers")
+        j=j.replace('pcMoveTaskToBackground();','pcRouteUnconfirmedBack();')
+        j=j.replace('pcRouteUnconfirmedBack','pcCancelInApp')
+        j=once(j,r'private void pcCancelInApp\(\)\s*\{',lambda m:m[0]+
+               '\n        if (hybridActive) { hybridWake(true,0,0,0,0); return; }')
+        if 'moveTaskToBack' in j or 'pcMoveTaskToBackground' in j or 'super.onBackPressed()' in j:
+            raise ValueError("Back must keep PhotoCraft in the foreground")
         j=j[:j.rindex('}')]+JAVA+'}\n'
     outputs[java]=j
 

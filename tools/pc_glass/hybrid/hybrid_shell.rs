@@ -1,5 +1,5 @@
 //! Builder-owned UI. The launcher retains ownership of the editor and renderer.
-use egui::{Button, Context, Key, ScrollArea, Ui};
+use egui::{Button, Context, Key, RichText, ScrollArea, Ui};
 use std::{
     path::{Path, PathBuf},
     sync::mpsc,
@@ -57,6 +57,7 @@ pub enum ModalAction {
     Dismiss,
     NavigateUp,
     SelectFile(usize),
+    OpenLoadedFile,
     SelectLayer(u64),
     ToggleLayerVisibility(u64),
     ToggleLayerLock(u64),
@@ -72,6 +73,7 @@ pub struct LayerRowView<'a> {
     pub name: &'a str,
     pub visible: bool,
     pub locked: bool,
+    pub selected: bool,
 }
 struct Entry {
     path: PathBuf,
@@ -86,6 +88,8 @@ impl Entry {
     }
 }
 type Listing = Result<Vec<Entry>, String>;
+type LoadedFile = Result<(String, Vec<u8>), String>;
+
 #[derive(Default)]
 pub struct HybridShellState {
     pub active_modal: ActiveModal,
@@ -97,6 +101,9 @@ pub struct HybridShellState {
     entries: Vec<Entry>,
     filtered: Vec<usize>,
     listing: Option<mpsc::Receiver<Listing>>,
+    loading_file: Option<mpsc::Receiver<LoadedFile>>,
+    loaded_file: Option<(String, Vec<u8>)>,
+    selected_layer: Option<u64>,
     pub error: Option<String>,
     pub host_active: bool,
 }
@@ -120,6 +127,11 @@ impl HybridShellState {
             self.error = None;
             if next != ActiveModal::FileBrowser {
                 self.listing = None;
+                self.loading_file = None;
+                self.loaded_file = None;
+            }
+            if next == ActiveModal::None {
+                self.selected_layer = None;
             }
             ctx.memory_mut(|m| m.stop_text_input());
             ctx.request_repaint();
@@ -159,22 +171,43 @@ impl HybridShellState {
             }
         });
     }
+    pub fn begin_open_file(&mut self, ctx: &Context, path: PathBuf) {
+        self.error = None;
+        self.loaded_file = None;
+        let (tx, rx) = mpsc::channel();
+        self.loading_file = Some(rx);
+        let wake = ctx.clone();
+        std::thread::spawn(move || {
+            let result = (|| -> LoadedFile {
+                let name = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .ok_or_else(|| "Invalid file name".to_string())?
+                    .to_owned();
+                let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+                Ok((name, bytes))
+            })();
+            if tx.send(result).is_ok() {
+                wake.request_repaint();
+            }
+        });
+    }
+    pub fn take_loaded_file(&mut self) -> Option<(String, Vec<u8>)> {
+        self.loaded_file.take()
+    }
     fn filter(&mut self) {
         self.filtered.clear();
+        let needle = self.file_filter.trim().to_lowercase();
         self.filtered
             .extend(self.entries.iter().enumerate().filter_map(|(i, e)| {
-                e.view()
-                    .name
-                    .contains(self.file_filter.as_str())
-                    .then_some(i)
+                let name = e.view().name;
+                (needle.is_empty() || name.to_lowercase().contains(&needle)).then_some(i)
             }));
     }
     pub fn navigate_up(&mut self, ctx: &Context) {
         if self.folder != self.root && self.folder.starts_with(&self.root) {
             self.folder.pop();
             self.scan(ctx);
-        } else {
-            self.set_modal(ctx, ActiveModal::None);
         }
     }
     pub fn select_file(&mut self, ctx: &Context, index: usize) -> Option<&Path> {
@@ -205,9 +238,34 @@ impl HybridShellState {
                 }
             }
         }
+        if let Some(rx) = &self.loading_file {
+            match rx.try_recv() {
+                Ok(Ok(file)) => {
+                    self.loaded_file = Some(file);
+                    self.loading_file = None;
+                    return Some(OpenLoadedFile);
+                }
+                Ok(Err(err)) => {
+                    self.error = Some(err);
+                    self.loading_file = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    ui.label("Opening file…");
+                    return None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.error = Some("File read interrupted".into());
+                    self.loading_file = None;
+                }
+            }
+        }
         let mut action = None;
+        let can_go_up = self.folder != self.root && self.folder.starts_with(&self.root);
         ui.horizontal(|ui| {
-            if button(ui, 56., "Up") {
+            if ui
+                .add_enabled_ui(can_go_up, |ui| button(ui, 56., "Up"))
+                .inner
+            {
                 action = Some(NavigateUp);
             }
             if ui
@@ -376,14 +434,33 @@ impl HybridShellState {
                     .show_rows(ui, 56., count, |ui, range| {
                         for i in range {
                             if let Some(l) = layer(i) {
+                                let is_selected =
+                                    l.selected || self.selected_layer == Some(l.id);
                                 ui.horizontal(|ui| {
                                     if button(ui, 62., if l.visible { "Hide" } else { "Show" }) {
+                                        self.selected_layer = Some(l.id);
                                         action = Some(ToggleLayerVisibility(l.id));
                                     }
                                     if button(ui, 68., if l.locked { "Unlock" } else { "Lock" }) {
+                                        self.selected_layer = Some(l.id);
                                         action = Some(ToggleLayerLock(l.id));
                                     }
-                                    if button(ui, ui.available_width(), l.name) {
+                                    let label = if is_selected {
+                                        RichText::new(l.name)
+                                            .strong()
+                                            .color(ui.visuals().selection.stroke.color)
+                                    } else {
+                                        RichText::new(l.name)
+                                    };
+                                    let mut btn = Button::new(label).truncate();
+                                    if is_selected {
+                                        btn = btn.fill(ui.visuals().selection.bg_fill);
+                                    }
+                                    if ui
+                                        .add_sized([ui.available_width().max(48.), 56.], btn)
+                                        .clicked()
+                                    {
+                                        self.selected_layer = Some(l.id);
                                         action = Some(SelectLayer(l.id));
                                     }
                                 });
@@ -582,9 +659,13 @@ mod tests {
     }
 
     #[test]
-    fn filter_keeps_original_indices_and_buffers() {
+    fn filter_is_case_insensitive_and_up_stops_at_root() {
+        let ctx = Context::default();
         let mut s = HybridShellState::default();
-        for name in ["A.svg", "B.png", "C.svg"] {
+        s.active_modal = ActiveModal::FileBrowser;
+        s.root = PathBuf::from("/staged/media");
+        s.folder = PathBuf::from("/staged/media");
+        for name in ["A.SVG", "b.png", "C.svg"] {
             s.entries.push(Entry {
                 path: name.into(),
                 directory: false,
@@ -595,14 +676,17 @@ mod tests {
         assert_eq!(s.filtered, [0, 2]);
         let capacity = s.filtered.capacity();
         s.file_filter.clear();
-        s.file_filter.push_str(".png");
+        s.file_filter.push_str(".PNG");
         s.filter();
         assert_eq!(s.filtered, [1]);
         assert_eq!(s.filtered.capacity(), capacity);
         assert_eq!(
-            s.select_file(&Context::default(), 1),
-            Some(Path::new("B.png"))
+            s.select_file(&ctx, 1),
+            Some(Path::new("b.png"))
         );
+        s.navigate_up(&ctx);
+        assert_eq!(s.active_modal, ActiveModal::FileBrowser);
+        assert_eq!(s.folder, PathBuf::from("/staged/media"));
     }
 
     #[test]
@@ -639,6 +723,7 @@ mod tests {
                                 name: "Layer",
                                 visible: true,
                                 locked: false,
+                                selected: i == 0,
                             })
                         }
                     ),

@@ -4,6 +4,8 @@
 //! back through ContentResolver. The upstream PhotoCraft crates remain unchanged.
 //! ARTCRAFT_PHOTOCRAFT_SAF_JNI022_FIX_V1
 
+pub mod hybrid_shell;
+
 use android_activity::AndroidApp;
 use jni::{
     JavaVM, jni_sig, jni_str,

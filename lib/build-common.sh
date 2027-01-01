@@ -242,6 +242,16 @@ if [[ -d "$ANDROID_DIR/java" ]]; then
 fi
 
 [[ -f "$ANDROID_DIR/Cargo.toml" && -f "$ANDROID_DIR/src/lib.rs" ]] || fail "Android wrapper is incomplete at $ANDROID_DIR. See the build log and adapters/README.md."
+# Stage the reusable hybrid chrome next to the actual adapter entry point.
+# Do not replace an app-specific lib.rs with the root PhotoCraft bridge.
+cp -f "$ROOT/src/hybrid_shell.rs" "$ANDROID_DIR/src/hybrid_shell.rs"
+# These workspace adapters use the egui 0.37 API. Other adapters can opt in
+# by declaring the module in their own entry point after API compatibility is verified.
+if [[ "$APP" == "photocraft" || "$APP" == "vectorcraft" ]]; then
+    if ! grep -Eq '^[[:space:]]*(pub[[:space:]]+)?mod[[:space:]]+hybrid_shell[[:space:]]*;' "$ANDROID_DIR/src/lib.rs"; then
+        printf '\npub mod hybrid_shell;\n' >> "$ANDROID_DIR/src/lib.rs"
+    fi
+fi
 bash "$ROOT/lib/ime.sh" "$SRC" "$APP" "$TITLE"
 bash "$ROOT/lib/fullscreen_toggle.sh" --wire-launcher "$ROOT/$SRC" "$APP" "$ANDROID_DIR"
 # Android font import: File > Add Font File… / Add Font Folder… (creative apps with a recipe).

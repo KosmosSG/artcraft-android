@@ -1,0 +1,50 @@
+name: CADCraft embedded data audit
+on:
+  push:
+    branches: [feature/cadcraft-0221-glass-270101]
+    paths: [.github/workflows/cad-readonly-size.yml]
+permissions:
+  contents: read
+jobs:
+  embedded-data:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Identify large constants and repeated data inside released ARM64 libraries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for rev in 1 2; do
+            gh release download "cadcraft-v0.22.1-android.$rev" -R "$GITHUB_REPOSITORY" -p "CADCraft-v0.22.1-android.$rev-arm64-v8a.apk" -O "$rev.apk"
+            unzip -p "$rev.apk" lib/arm64-v8a/libcadcraft_android.so > "$rev.so"
+            nm -S --size-sort --radix=d "$rev.so" | tail -25 | cut -c1-160
+          done
+          python3 - <<'PY'
+          import pathlib, re, hashlib, struct, collections
+          for i in (1,2):
+              data=pathlib.Path(f'{i}.so').read_bytes()
+              counts=collections.Counter()
+              for m in re.finditer(b'OTTO|\x00\x01\x00\x00',data):
+                  p=m.start()
+                  n=int.from_bytes(data[p+4:p+6],'big')
+                  if not 5<n<128 or p+12+16*n>len(data): continue
+                  rows=[struct.unpack_from('>4sIII',data,p+12+k*16) for k in range(n)]
+                  if not any(r[0]==b'head' for r in rows): continue
+                  size=max(off+size for _,_,off,size in rows)
+                  if size>len(data)-p or size<10000: continue
+                  counts[(size,hashlib.sha256(data[p:p+size]).hexdigest()[:12])]+=1
+              print(i, 'font totals',sum(k[0]*v for k,v in counts.items()),sorted(counts.items(),reverse=True)[:25])
+              for tag in (b'\x89PNG',b'PK\x03\x04',b'OTTO',b'wOF2',b'\x28\xb5\x2f\xfd'):
+                  print(tag,data.count(tag))
+              if i==1: old=data
+              else:
+                  unique=duplicate=0
+                  blocks=set()
+                  for off in range(0x4c6000,0x4c6000+0x4e18c6c,524288):
+                      block=data[off:off+65536]
+                      if block[:64] in old:
+                          if block[:1024] in blocks: duplicate+=1
+                          blocks.add(block[:1024])
+                      else: unique+=1
+                  print('512K samples novel / repeated',unique,duplicate)
+          PY

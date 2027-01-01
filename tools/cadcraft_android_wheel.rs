@@ -208,7 +208,24 @@ fn wheel_index(pos: Pos2, center: Pos2, scale: f32) -> Option<usize> {
     Some(((angle / step).floor() as usize).min(7))
 }
 
-fn draw_glyph(ui: &egui::Ui, action: &str, pos: Pos2, scale: f32) {
+fn draw_glyph(ui: &egui::Ui, action: &str, pos: Pos2, scale: f32, active: bool, glass: bool) {
+    if matches!(action, "undo" | "redo") {
+        let sign = if action == "undo" {1.0} else {-1.0};
+        let ink = if active || ui.ctx().global_style().visuals.dark_mode || !glass {
+            Color32::WHITE
+        } else { Color32::from_gray(24) };
+        let point = |x: f32, y: f32| pos + Vec2::new(sign*x,y)*scale;
+        let stroke = Stroke::new(2.2*scale,ink);
+        ui.painter().add(egui::Shape::line(vec![point(-4.,-10.),point(-10.,-4.),point(-4.,2.)],stroke));
+        let mut curve = vec![point(-10.,-4.)];
+        for k in 0..=16 {
+            let a = std::f32::consts::PI*(k as f32/16.0-0.5);
+            curve.push(point(4.+6.*a.cos(),2.+6.*a.sin()));
+        }
+        curve.push(point(-3.,8.));
+        ui.painter().add(egui::Shape::line(curve,stroke));
+        return;
+    }
     use crate::icons::Icon;
     let icon = match action {
         "line" => Icon::Line, "pline" => Icon::Polyline, "circle" => Icon::Circle,
@@ -258,7 +275,7 @@ fn draw_ring(ui: &mut egui::Ui, center: Pos2, scale: f32, selected: Option<usize
                 if active { BRAND } else { tinted(Color32::from_gray(105), opacity * 0.7) })));
         let icon_pos = center + Vec2::new(a.cos(), a.sin()) * (87.0 * scale);
         let action = actions.get(k).map_or(DEFAULT_ACTIONS[k], String::as_str);
-        draw_glyph(ui, action, icon_pos - Vec2::new(0.0, 10.0) * scale, scale);
+        draw_glyph(ui, action, icon_pos - Vec2::new(0.0, 10.0) * scale, scale, active, false);
         painter.text(icon_pos + Vec2::new(0.0, 13.0 * scale),
             Align2::CENTER_CENTER, label(action), FontId::proportional(11.0 * scale),
             tinted(Color32::from_rgb(208, 204, 207), opacity));

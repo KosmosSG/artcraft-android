@@ -399,26 +399,23 @@ def stage():
     end='        self.ui.view.screen_mode = mode;'
     edit('dialogs/adjust_editors/session.rs',[
         ('pub(crate) struct PropertiesAdjust {', 'pub(crate) struct PropertiesAdjust {\n    pc_drag: PcDrag,'),
-        ('Self { layer, session: AdjustSession::new()', 'Self { pc_drag: PcDrag::default(), layer, session: AdjustSession::new()'),
-        ('Some((layer, params)) if *layer == id => values::from_params(kind, params, &vcx).unwrap_or_else(|_| committed.clone()),',
-         """Some((layer, params)) if *layer == id => {
-            let latest = record.pc_drag.pending.as_ref().map_or(params, |(_, _, value)| value);
-            values::from_params(kind, latest, &vcx).unwrap_or_else(|_| committed.clone())
-        }"""),
-        ('EditEvent::Update { value: proposed, .. } => app.live_adjust = Some((id, values::to_params(proposed, &vcx, true))),',
-         """EditEvent::Update { value: proposed, .. } => {
-                let params = values::to_params(proposed, &vcx, true);
-                let revision = app.session.active().map_or(0, |s| s.revision);
-                if !app.live_adjust.as_ref().is_some_and(|(layer, _)| *layer == id) {
+        ('Self { layer, channel: 0,', 'Self { pc_drag: PcDrag::default(), layer, channel: 0,'),
+        # Keep upstream's full-precision proposal even between preview samples.
+        ('if sent == params && values::kind_name(proposed) == kind',
+         'if sent == record.pc_drag.pending.as_ref().map_or(params, |(_, _, value)| value) && values::kind_name(proposed) == kind'),
+        ('let Some((mode, depth)) = app.session.active().map(|s| (s.doc.mode, s.doc.depth))',
+         'let Some((doc, revision, mode, depth)) = app.session.active().map(|s| (s.doc.id.0, s.revision, s.doc.mode, s.doc.depth))'),
+        ('                app.live_adjust = Some((id, params));',
+         """                if !app.live_adjust.as_ref().is_some_and(|(layer, _)| *layer == id) {
                     record.pc_drag = PcDrag::default();
                 }
                 if let Some(params) = record.pc_drag.update(ui.ctx(), doc, revision, params) {
                     app.live_adjust = Some((id, params));
-                }
-            }"""),
-        ('EditEvent::Cancel { .. } => app.live_adjust = None,',
-         'EditEvent::Cancel { .. } => { record.pc_drag = PcDrag::default(); app.live_adjust = None; }'),
-        ('    if value != committed {','    record.pc_drag = PcDrag::default();\n    if value != committed {'),
+                }"""),
+        ('    app.adjust_session = Some(record);', """    if app.live_adjust.is_none() {
+        record.pc_drag = PcDrag::default();
+    }
+    app.adjust_session = Some(record);"""),
     ],(here/'adjust_drag.rs').read_text())
     edit('app/frame.rs',[
         ('        self.cap_frame_rate();','        self.cap_frame_rate();\n        self.pc_flush_adjustment(ctx);'),
@@ -453,10 +450,9 @@ pub(crate) fn pc_needs_canvas(app: &PhotocraftApp) -> bool {
     }
     #[cfg(target_os="android")]
     '''+key)])
-    key='if id == "layer.selectUnderCursor" {'
-    edit('menus/state.rs',[(key,'''if id == "file.artcraft.staged" {return true;}
-    if id == "window.artcraft.layers" {return app.session.active().is_some();}
-    '''+key)])
+    key='fn leading_rule(app: &PhotocraftApp, id: &str) -> Option<bool> {'
+    edit('menus/state.rs',[(key,key+'''\n    if id == "file.artcraft.staged" {return Some(true);}
+    if id == "window.artcraft.layers" {return Some(app.session.active().is_some());}''')])
     for path,data in outputs.items():
         if not path.exists() or path.read_text()!=data:
             path.write_text(data)

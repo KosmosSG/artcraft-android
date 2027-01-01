@@ -92,7 +92,7 @@ patch('src/panels/panel_docking.rs',anchor,anchor+'''
 ''')
 # Include the tab bar and fixed chrome even on replayed panel bodies.
 dock_area = Path("source/pc-craft/crates/ui-patterns/src/patterns/dock/area.rs")
-anchor = '    let focused = report\n        .shown'
+anchor = '    let mut proposed: Option<Option<P>> = None;'
 replace_once(dock_area,anchor,'''    let pc_groups: Vec<(String, egui::Rect)> = report.shown.iter().filter_map(|g| {
         let name = (&g.panel as &dyn std::any::Any).downcast_ref::<String>()?;
         if scene.spec(&g.panel).canvas || name == "toolbar" { return None; }
@@ -161,7 +161,7 @@ replace_once(canvas,anchor,'if area.contains(pos) && !crate::layer_input::scroll
 replace_once(rust,'layer_input::route(ctx, raw);','''layer_input::route(ctx, raw);
         layer_input::isolate(ctx, raw);''')
 runtime = Path('source/pc-craft/crates/ui-contract/src/runtime/wheel.rs')
-anchor = '    let wake = PerViewport::<State>::with(ctx, viewport, |state| {'
+anchor = '    let (wake, readers) = PerViewport::<State>::with(ctx, viewport, |state| {'
 replace_once(runtime,anchor,'''    // Consume once, including when the vertical delta is zero or the list
     // has reached its limit. An egui re-layout must not repeat the input.
     let pc_frame = ctx.cumulative_frame_nr();
@@ -172,9 +172,9 @@ replace_once(runtime,anchor,'''    // Consume once, including when the vertical 
         packet
     });
 ''' + anchor)
-anchor = '        state.wake(now)'
+anchor = '        (state.wake(now), readers)'
 replace_once(runtime,anchor,'''        if let Some((frame, at, dy, panel, panel_id)) = pc_layers
-            && pc_frame.saturating_sub(frame) <= 1 && !blocked && modal_family.is_none() && dy.is_finite()
+            && pc_frame.saturating_sub(frame) <= 1 && !held_by_modal && dy.is_finite()
         {
             // Only registered scrolling controls under the layer rows qualify.
             // Ignore available room: the collection clamps its own offset.
@@ -193,7 +193,7 @@ replace_once(runtime,anchor,'''        if let Some((frame, at, dy, panel, panel_
             if let Some(owner) = target.map(|t| t.owner).filter(|_|dy != 0.0)
             {
                 state.shares.retain(|(id,_)| *id != owner);
-                state.recipients.push(owner);
+                state.recipients.push((owner, owner));
                 state.shares.push((owner,Wheel::new(Vec2::new(0.0,dy), Mods::NONE,
                     WheelUnit::Point, WheelPhase::Move).at(at)));
             }

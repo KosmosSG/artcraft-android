@@ -366,7 +366,7 @@ jobs:
           for line in manifest.read_text().splitlines():
               if line.strip() and not line.lstrip().startswith("#"):
                   row = [cell.strip() for cell in line.split("|")]
-                  if row[-1] == "ui":
+                  if row[-1] == "ui" and row[0].endswith(" UI"):
                       ui.append(row[0])
                       continue
                   assert hashlib.sha256((root/row[2]).read_bytes()).hexdigest() == row[6], row[2]

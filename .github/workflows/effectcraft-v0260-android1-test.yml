@@ -1,4 +1,4 @@
-name: EffectCraft glass parity ARM64 test
+name: EffectCraft glass and edge R2 ARM64 test
 # CI is restricted to this integration branch; never signs or publishes a production release.
 # Fresh official upstream candidate based on the published Android.6 baseline.
 
@@ -69,7 +69,7 @@ jobs:
           set -euo pipefail
           BASELINE=333f09507f0357d63bafc9b35573a48094eea1ca
           git merge-base --is-ancestor "$BASELINE" HEAD
-          git diff --name-only "$BASELINE" HEAD | python3 -c 'import sys; assert all(p.strip() in {".github/workflows/effectcraft-v0260-android1-test.yml","templates/android/SafActivity.java","tools/artcraft_glass/glass.rs","tools/artcraft_glass/renderer.py","tools/artcraft_glass/stage.py","tools/effectcraft/golden_v0260_evidence.py"} for p in sys.stdin)'
+          git diff --name-only "$BASELINE" HEAD | python3 -c 'import sys; assert all(p.strip() in {".github/workflows/effectcraft-v0260-android1-test.yml","templates/android/SafActivity.java","tools/artcraft_glass/glass.rs","tools/artcraft_glass/renderer.py","tools/artcraft_glass/stage.py","tools/effectcraft/golden_v0260_evidence.py","tools/effectcraft/patch_back_minimize.py","tools/effectcraft/test_back_minimize.py"} for p in sys.stdin)'
           test ! -e keys/artcraft-builder.jks
           test ! -e keys/.keystore-password
           python3 tools/effectcraft/verify_upstream.py
@@ -129,7 +129,7 @@ jobs:
                     "version_name":"0.16.0-android.8","version_code":16781320}
           for k,v in expected.items():
               assert m.get(k)==v, (k,m.get(k))
-          m["package"]="com.artcraft.effectcraft.candidate_v0260a7"
+          m["package"]="com.artcraft.effectcraft.candidate_edge2701"
           m["previous_version_code"]=16870006
           m["version_name"]="0.27.0-android.1"
           m["version_code"]=16871001
@@ -243,7 +243,7 @@ jobs:
           python3 tools/approved-branding/approved_branding.py install . effectcraft
           python3 "$GITHUB_WORKSPACE/glass-source/tools/artcraft_glass/install.py" . effectcraft
           bash build.sh -effectcraft \
-            -packagename=com.artcraft.effectcraft.candidate_v0260a7 \
+            -packagename=com.artcraft.effectcraft.candidate_edge2701 \
             -appname=EffectCraft -appicon=source/effectcraft/ec-approved-512.png
           APK="$(find output -maxdepth 1 -type f -name 'effectcraft-0.26.0.apk' -print -quit)"
           test -n "$APK" && test -s "$APK"
@@ -295,7 +295,7 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs candidate/EffectCraft-v0.27.0-android.1-ARM64-TEST.apk > candidate/signing.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging candidate/EffectCraft-v0.27.0-android.1-ARM64-TEST.apk > candidate/badging.txt
           unzip -p "$OPT_APK" assets/glass-license.txt | cmp - tools/artcraft_glass/glass-license.txt
-          grep -F "name='com.artcraft.effectcraft.candidate_v0260a7'" candidate/badging.txt
+          grep -F "name='com.artcraft.effectcraft.candidate_edge2701'" candidate/badging.txt
           grep -F "versionName='0.27.0-android.1'" candidate/badging.txt
           grep -F "versionCode='16871001'" candidate/badging.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions "$OPT_APK" > candidate/permissions.txt
@@ -320,8 +320,9 @@ jobs:
           with zipfile.ZipFile(apk) as z:
               dex=b"".join(z.read(n) for n in z.namelist() if n.endswith(".dex"))
               native=b"".join(z.read(n) for n in z.namelist() if n.startswith("lib/arm64-v8a/") and n.endswith(".so"))
+          assert b"moveTaskToBack" not in dex, "Unexpected minimisation call"
           assert b"ecNativeEditorKeys" in native, "native editor key JNI bridge missing"
-          for marker in (b"moveTaskToBack", b"registerOnBackInvokedCallback", b"unregisterOnBackInvokedCallback", b"ecBackgroundTask", b"ecNativeBackToBackground"):
+          for marker in (b"registerOnBackInvokedCallback", b"unregisterOnBackInvokedCallback", b"ecConsumeEdgeBack", b"ecNativeBackToBackground"):
               assert marker in dex, ("missing compiled back gesture marker", marker)
           for marker in (b"ecNativeEditorKeys", b"ecShowProjectSaveDialog", b"newIncomingEffectCraftStage", b"Choose location"):
               assert marker in dex, ("missing Android.7 integration marker", marker)
@@ -357,7 +358,7 @@ jobs:
           sha256sum candidate/*.apk > candidate/SHA256SUMS.txt
           {
             echo "### EffectCraft v0.27.0-android.1 isolated ARM64 candidate"
-            echo "Package: com.artcraft.effectcraft.candidate_v0260a7"
+            echo "Package: com.artcraft.effectcraft.candidate_edge2701"
             echo "Version: 0.27.0-android.1 (explicit isolated test versionCode 16871001)"
             echo "Temporary builder signing only. No production key, tag, release, or publication."
             cat candidate/SHA256SUMS.txt

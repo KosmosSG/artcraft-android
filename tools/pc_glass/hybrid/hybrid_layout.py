@@ -397,7 +397,31 @@ def stage():
     # file/preview polling below it run exactly once even on the covered path.
     start='        AppShell::new(WindowKey::main())'
     end='        self.ui.view.screen_mode = mode;'
+    edit('dialogs/adjust_editors/session.rs',[
+        ('pub(crate) struct PropertiesAdjust {', 'pub(crate) struct PropertiesAdjust {\n    pc_drag: PcDrag,'),
+        ('Self { layer, session: AdjustSession::new()', 'Self { pc_drag: PcDrag::default(), layer, session: AdjustSession::new()'),
+        ('Some((layer, params)) if *layer == id => values::from_params(kind, params, &vcx).unwrap_or_else(|_| committed.clone()),',
+         """Some((layer, params)) if *layer == id => {
+            let latest = record.pc_drag.pending.as_ref().map_or(params, |(_, _, value)| value);
+            values::from_params(kind, latest, &vcx).unwrap_or_else(|_| committed.clone())
+        }"""),
+        ('EditEvent::Update { value: proposed, .. } => app.live_adjust = Some((id, values::to_params(proposed, &vcx, true))),',
+         """EditEvent::Update { value: proposed, .. } => {
+                let params = values::to_params(proposed, &vcx, true);
+                let revision = app.session.active().map_or(0, |s| s.revision);
+                if !app.live_adjust.as_ref().is_some_and(|(layer, _)| *layer == id) {
+                    record.pc_drag = PcDrag::default();
+                }
+                if let Some(params) = record.pc_drag.update(ui.ctx(), doc, revision, params) {
+                    app.live_adjust = Some((id, params));
+                }
+            }"""),
+        ('EditEvent::Cancel { .. } => app.live_adjust = None,',
+         'EditEvent::Cancel { .. } => { record.pc_drag = PcDrag::default(); app.live_adjust = None; }'),
+        ('    if value != committed {','    record.pc_drag = PcDrag::default();\n    if value != committed {'),
+    ],(here/'adjust_drag.rs').read_text())
     edit('app/frame.rs',[
+        ('        self.cap_frame_rate();','        self.cap_frame_rate();\n        self.pc_flush_adjustment(ctx);'),
         (start,'        if !self.pc_cover_workspace(ui) {\n'+start),
         (end,end+'\n        }'),
     ],(here/'native.rs').read_text())

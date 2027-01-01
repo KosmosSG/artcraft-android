@@ -88,7 +88,7 @@ impl Pilot {
     }
 
     pub fn present(&mut self, ctx: &Context) {
-        let painter = ctx.layer_painter(egui::LayerId::unique(egui::Order::Foreground, Self::id()));
+        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, Self::id()));
         for (clip, shape) in &self.paint {
             painter.with_clip_rect(*clip).add(shape.clone());
         }

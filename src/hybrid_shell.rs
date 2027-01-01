@@ -293,7 +293,7 @@ impl HybridShellState {
                 // Use egui's modal focus barrier as well as the pointer scrim;
                 // this also prevents ordinary underlying widgets from taking focus.
                 ctx.memory_mut(|mem| {
-                    mem.set_modal_layer(LayerId::unique(Order::Foreground, id.with(modal)));
+                    mem.set_modal_layer(LayerId::new(Order::Foreground, id.with(modal)));
                 });
 
                 let close = surface(ctx, id.with(modal), rect, |ui| match modal {
@@ -690,7 +690,7 @@ fn modal_rect(modal: ActiveModal, content: Rect, viewport: Rect, inset_dp: f32) 
 }
 
 fn draw_scrim(ctx: &Context, id: Id, viewport: Rect, surface_rect: Rect) {
-    let layer = LayerId::unique(Order::Middle, id);
+    let layer = LayerId::new(Order::Middle, id);
     Area::new(id)
         .order(Order::Middle)
         .fixed_pos(viewport.min)

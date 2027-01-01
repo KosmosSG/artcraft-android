@@ -69,7 +69,7 @@ jobs:
           set -euo pipefail
           BASELINE=333f09507f0357d63bafc9b35573a48094eea1ca
           git merge-base --is-ancestor "$BASELINE" HEAD
-          git diff --name-only "$BASELINE" HEAD | python3 -c 'import sys; assert all(p.strip() in {".github/workflows/effectcraft-v0260-android1-test.yml","templates/android/SafActivity.java","tools/artcraft_glass/glass.rs","tools/artcraft_glass/renderer.py","tools/artcraft_glass/stage.py"} for p in sys.stdin)'
+          git diff --name-only "$BASELINE" HEAD | python3 -c 'import sys; assert all(p.strip() in {".github/workflows/effectcraft-v0260-android1-test.yml","templates/android/SafActivity.java","tools/artcraft_glass/glass.rs","tools/artcraft_glass/renderer.py","tools/artcraft_glass/stage.py","tools/effectcraft/golden_v0260_evidence.py"} for p in sys.stdin)'
           test ! -e keys/artcraft-builder.jks
           test ! -e keys/.keystore-password
           python3 tools/effectcraft/verify_upstream.py
@@ -253,6 +253,7 @@ jobs:
           # cargo-apk2 already produced an aligned, signed release APK. Do not run
           # zipalign after signing: zipalign rewrites the ZIP and invalidates APK
           # Signature Scheme v2/v3. Keep the builder's signed artifact intact.
+          test "$(git -C source/effectcraft rev-parse HEAD)" = f34b176a0ced3c852ecc5be9addffcfdbbdc1573
           grep -F 'version = "0.27.0"' source/effectcraft/Cargo.toml
           grep -riEl 'sam[_ -]?2|roto[_ -]?brush' source/effectcraft/crates --include='*.rs' > evidence/roto.txt
           mkdir -p "$RUNNER_TEMP/assets"
@@ -366,7 +367,6 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Audit actual built Rust dependency lock against RustSec
-        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail

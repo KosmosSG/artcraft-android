@@ -214,7 +214,11 @@ def stage(root,app):
             return;
         }
 '''+hook))
-    for dep,version in [('serde_json','1.0.157'),('url','2.5.9')]:
+    updates=[('serde_json','1.0.157'),('url','2.5.9')]
+    if app=='effectcraft':
+        # Patch vulnerable D-Bus crates in the final, rebased 0.27 workspace.
+        updates.extend([('zbus','5.19.3'),('zvariant','5.15.2')])
+    for dep,version in updates:
         locked=tomllib.loads((root/'Cargo.lock').read_text())['package']
         if any(p['name']==dep and tuple(map(int,p['version'].split('.'))) < tuple(map(int,version.split('.'))) for p in locked):
             subprocess.run(['cargo','update','-p',dep,'--precise',version],check=True)

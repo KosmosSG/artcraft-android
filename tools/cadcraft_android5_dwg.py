@@ -130,11 +130,21 @@ cadcraft-io = { path = "../../crates/io" }
         if (base==null) base=System.getenv("HOME");
         java.io.File dir=base==null ? getFilesDir() : new java.io.File(base);
         java.io.File pref=new java.io.File(dir,"artcraft-panel-style.v1");
-        if (!pref.exists()) return 2;
+        if (!pref.exists()) return 0;
         try(java.io.FileInputStream in=new java.io.FileInputStream(pref)){
             int mode=in.read();
             return mode=='2'?2:mode=='1'?1:0;
         } catch(java.io.IOException | SecurityException ignored){return 0;}
+    }
+    private boolean saveDark;
+    private boolean workspaceDark(boolean fallback) {
+        String dir=System.getenv("XDG_CONFIG_HOME");
+        if (dir==null) dir=System.getenv("HOME");
+        java.io.File path=new java.io.File(dir==null ? getFilesDir() : new java.io.File(dir),"artcraft-panel-style.theme");
+        try (java.io.FileInputStream in=new java.io.FileInputStream(path)) {
+            int value=in.read();
+            return value=='1' || (value!='0' && fallback);
+        } catch (java.io.IOException | SecurityException unavailable) { return fallback; }
     }
     private void pcWatchGlass(android.view.View target, boolean clear, android.view.Window window) {
         target.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
@@ -155,10 +165,10 @@ cadcraft-io = { path = "../../crates/io" }
 
     private android.graphics.drawable.GradientDrawable pcFormatTint(boolean clear) {
         android.graphics.drawable.GradientDrawable tint = new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                clear ? new int[]{0x680a0a0a,0x80050505,0x72090909}
+                !saveDark ? (clear ? new int[]{0x99ffffff,0xbbeef4fa,0xaaf8fbff} : new int[]{0xdfffffff,0xe5eaf1fa,0xe0f8fbff}) : clear ? new int[]{0x680a0a0a,0x80050505,0x72090909}
                       : new int[]{0xbf202020,0xcc121212,0xc51a1a1a});
         tint.setCornerRadius(cadDp(12));
-        tint.setStroke(cadDp(1),0x48ffffff);
+        tint.setStroke(cadDp(1),saveDark ? 0x66ffffff : 0x55394962);
         return tint;
     }
 
@@ -232,7 +242,7 @@ cadcraft-io = { path = "../../crates/io" }
         states.addState(new int[]{android.R.attr.state_focused},cadSaveSurface(0x39ffffff,0xffffffff,22));
         states.addState(new int[]{android.R.attr.state_hovered},cadSaveSurface(0x32ffffff,0x99ffffff,22));
         states.addState(new int[]{},cadSaveSurface(primary ? 0xffb52e49 : 0x38000000,
-                primary ? 0xff3596ea : 0xc0ffffff,22));
+                primary ? 0xffb52e49 : (saveDark ? 0xc0ffffff : 0x88394962),22));
         return states;
     }
 
@@ -274,7 +284,7 @@ cadcraft-io = { path = "../../crates/io" }
     private void pcShowFormats(android.widget.Spinner anchor, String[] labels, boolean clear) {
         if (!anchor.isAttachedToWindow()) return;
         android.widget.ScrollView scroll=new android.widget.ScrollView(this);
-        scroll.setBackground(pcFormatTint(false));
+        scroll.setBackground(pcFormatTint(clear));
         scroll.setOutlineProvider(new ViewOutlineProviderForFormats());
         scroll.setClipToOutline(true);
         scroll.setOverScrollMode(android.view.View.OVER_SCROLL_NEVER);
@@ -357,18 +367,19 @@ cadcraft-io = { path = "../../crates/io" }
                 0,1,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         item.setText(row);
         item.setContentDescription(label);
-        item.setTextColor(android.graphics.Color.WHITE);
+        item.setTextColor(saveDark ? 0xffffffff : 0xff151521);
         item.setPadding(cadDp(15),cadDp(10),cadDp(12),cadDp(10));
     }
 
     private void showCadSaveAsDialog(long id, String stem, int initial) {
         if (stem.trim().isEmpty()) stem = "Drawing1";
-        boolean dark = !lightTheme;
+        final boolean dark = workspaceDark(!lightTheme);
+        saveDark=dark;
         final int material=cadGlassMode();
-        final boolean glass=material!=0 && dark;
+        final boolean glass=material!=0;
         final int panel = dark ? 0xff202020 : 0xfffafafa;
-        final int field = glass ? 0x54000000 : dark ? 0xff2b2b2b : 0xffeeeeee;
-        final int border = glass ? 0x58ffffff : dark ? 0xff414141 : 0xffc9c9c9;
+        final int field = glass ? (dark ? 0x54000000 : 0x85ffffff) : dark ? 0xff2b2b2b : 0xffeeeeee;
+        final int border = glass ? (dark ? 0x58ffffff : 0x55394962) : dark ? 0xff414141 : 0xffc9c9c9;
         final int fg = dark ? 0xffe5e5e5 : 0xff222222;
         final int accent = dark ? 0xffb52e49 : 0xffb52e49;
         android.app.Dialog dialog = new android.app.Dialog(this);
@@ -521,7 +532,7 @@ cadcraft-io = { path = "../../crates/io" }
                 if (glass) {
                     android.view.Window win=dialog.getWindow();
                     win.setDimAmount(0.48f);
-                    win.setBackgroundDrawable(pcFormatTint(false));
+                    win.setBackgroundDrawable(pcFormatTint(material==2));
                     pcWatchGlass(win.getDecorView(),material==2,win);
                 } else dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
                 dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
@@ -626,9 +637,9 @@ cadcraft-io = { path = "../../crates/io" }
     # Configure the shared craft-dwg worker from the Activity JNI entry point.
     bridge = source / "crates/cadcraft-android-updater-bridge/src/lib.rs"
     b = bridge.read_text()
-    marker = "#[unsafe(no_mangle)]\npub extern \"system\" fn Java_com_artcraft_cadcraft_candidatev0221a1_CadCraftActivity_cadWheelButtonNative("
+    marker = "#[unsafe(no_mangle)]\npub extern \"system\" fn Java_com_artcraft_cadcraft_candidate_1glass2701_CadCraftActivity_cadWheelButtonNative("
     jni = '''#[unsafe(no_mangle)]
-pub extern "system" fn Java_com_artcraft_cadcraft_candidatev0221a1_CadCraftActivity_cadSetDwgWorkerPath(
+pub extern "system" fn Java_com_artcraft_cadcraft_candidate_1glass2701_CadCraftActivity_cadSetDwgWorkerPath(
     mut env: jni::JNIEnv<'_>,
     _activity: JObject<'_>,
     path: JString<'_>,

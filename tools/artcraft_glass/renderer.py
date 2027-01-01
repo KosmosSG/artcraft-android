@@ -162,7 +162,7 @@ fn clear_at(q:vec2f)->vec3f {
     let regular = mix(vivid/(1.0+1.20*lum),tint,0.29);
     let transparent_ink = vivid*(0.76-0.35*e);
     let ink = select(regular,transparent_ink,clear_material);
-    let paper = mix(vivid,vec3<f32>(0.96,0.98,1.0),select(0.74,0.57,clear_material)-0.24*lum);
+    let paper = mix(vivid,vec3<f32>(0.96,0.98,1.0),select(0.80,0.68,clear_material)-0.28*lum);
     let facing = dot(n,-safe_unit(p.motion.xy));
     let front = pow(max(facing,0.0),4.5);
     let back = pow(max(-facing,0.0),4.5);
@@ -373,7 +373,24 @@ def stage(egui):
                 if wheel_menu {d.get_temp::<u8>(crate::Id::new("dk.wheel.effective")).unwrap_or(0)!=0}
                 else {d.get_temp::<bool>(crate::Id::new("dk.glass.gpu.capable")).unwrap_or(false)});
 
-'''+anchor)
+'''+anchor+'''
+            if ready {
+                let v=ui.visuals_mut();
+                let ink=if v.dark_mode {crate::Color32::WHITE} else {crate::Color32::from_gray(24)};
+                v.override_text_color=Some(ink);
+                v.widgets.inactive.fg_stroke.color=ink;
+                v.widgets.hovered.fg_stroke.color=ink;
+                let ink=if v.dark_mode {crate::Color32::WHITE} else {crate::Color32::from_gray(24)};
+                v.override_text_color=Some(ink);
+                v.widgets.inactive.fg_stroke.color=ink;
+                v.widgets.hovered.fg_stroke.color=ink;
+                let highlight=if v.dark_mode {crate::Color32::from_white_alpha(55)} else {crate::Color32::from_black_alpha(48)};
+                v.widgets.hovered.bg_fill=highlight;
+                v.widgets.hovered.weak_bg_fill=highlight;
+                v.widgets.hovered.bg_stroke=crate::Stroke::new(0.8,highlight);
+                v.widgets.hovered.corner_radius=crate::CornerRadius::same(7);
+            }
+''')
     anchor="            let frame = frame.unwrap_or_else(|| Frame::popup(ui.style()));"
     popup.write_text(once(s,anchor,anchor+'''
             // Transparent shells defer to the inner surface painter.
@@ -408,6 +425,7 @@ def stage(egui):
         let marks=clipped_primitives.iter().filter(|p|crate::artcraft_glass::marker(p).is_some()).count();
         let capable=self.options.msaa_samples<=1 && self.options.depth_stencil_format.is_none()
             && surface_state.width<=4096 && surface_state.height<=4096;
+        egui::glass::sync_workspace(&self.context);
         let glass_active=capable && marks>0;
         let changed=self.context.data_mut(|d| {
             let visible=egui::Id::new("dk.glass.active");

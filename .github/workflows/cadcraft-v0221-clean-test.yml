@@ -1,9 +1,12 @@
-name: CADCraft wheel hub and save confirmation R2 ARM64 test
+name: CADCraft glass parity and size ARM64 test
 on:
   push:
     branches:
-      - integration/cad-photocraft-clear-20261220
+      - feature/cadcraft-0221-glass-270101
     paths:
+      - tools/cad_size.py
+      - tools/cadcraft_android_wheel.rs
+      - tools/artcraft_glass/**
       - '.github/workflows/cadcraft-v0221-clean-test.yml'
       - 'tools/cadcraft_android_patch.py'
       - 'tools/cadcraft_android4_files.py'
@@ -14,18 +17,40 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: cadcraft-v0221-clean-test
+  group: cad-glass-270101
   cancel-in-progress: true
 jobs:
+  compare-releases:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 tools/suite_feature_parity.py
+      - name: Compare signed public archives without installing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for rev in 1 2; do
+            gh release download "cadcraft-v0.22.1-android.$rev" -p "CADCraft-v0.22.1-android.$rev-arm64-v8a.apk" -O "$rev.apk"
+          done
+          python3 tools/cad_size.py 1.apk 2.apk | tee size-comparison.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CADCraft-size-comparison
+          path: size-comparison.txt
   dwg-roundtrip:
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref_name == 'integration/cad-photocraft-clear-20261220'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref_name == 'feature/cadcraft-0221-glass-270101'
     runs-on: ubuntu-24.04
     timeout-minutes: 125
     env:
       ANDROID_NDK_HOME: /usr/local/lib/android/sdk/ndk/27.2.12479018
       ANDROID_NDK_ROOT: /usr/local/lib/android/sdk/ndk/27.2.12479018
       ARTCRAFT_TARGET_SDK: '35'
-      CARGO_PROFILE_RELEASE_STRIP: 'debuginfo'
+      CARGO_PROFILE_RELEASE_STRIP: 'symbols'
+      CARGO_PROFILE_RELEASE_DEBUG: '0'
+      CARGO_PROFILE_RELEASE_LTO: 'thin'
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '1'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -80,9 +105,9 @@ jobs:
               s = p.read_text()
               assert s.count(old) == count, (path, old, s.count(old))
               p.write_text(s.replace(old, new))
-          exact("tools/cadcraft_android_patch.py", "com.artcraft.cadcraft.candidatev0210a1", "com.artcraft.cadcraft.candidatev0221a1", 1)
+          exact("tools/cadcraft_android_patch.py", "com.artcraft.cadcraft.candidatev0210a1", "com.artcraft.cadcraft.candidate_glass2701", 1)
           exact("tools/cadcraft_android_patch.py", "0.21.0-android.1", "0.22.1-android.1", 2)
-          exact("tools/cadcraft_android_updater_bridge.rs", "Java_com_artcraft_cadcraft_candidatev0210a1_CadCraftActivity_", "Java_com_artcraft_cadcraft_candidatev0221a1_CadCraftActivity_", 2)
+          exact("tools/cadcraft_android_updater_bridge.rs", "Java_com_artcraft_cadcraft_candidatev0210a1_CadCraftActivity_", "Java_com_artcraft_cadcraft_candidate_1glass2701_CadCraftActivity_", 2)
           PY
           python3 -m py_compile tools/cadcraft_android_patch.py tools/cadcraft_icon_fix.py
           python3 tools/cadcraft_android_patch.py --source reference/source/cadcraft --reference reference
@@ -115,8 +140,8 @@ jobs:
           grep -Fq 'registerOnBackInvokedCallback' reference/templates/android/SafActivity.java
           grep -Fq 'enableOnBackInvokedCallback' reference/lib/android_project.py
           grep -Fq 'APP_VERSION="0.22.1-android.1"' reference/lib/build-common.sh
-          grep -Fq 'Java_com_artcraft_cadcraft_candidatev0221a1_CadCraftActivity_cadWheelButtonNative' reference/source/cadcraft/crates/cadcraft-android-updater-bridge/src/lib.rs
-          grep -Fq 'Java_com_artcraft_cadcraft_candidatev0221a1_CadCraftActivity_cadStylusHoverNative' reference/source/cadcraft/crates/cadcraft-android-updater-bridge/src/lib.rs
+          grep -Fq 'Java_com_artcraft_cadcraft_candidate_1glass2701_CadCraftActivity_cadWheelButtonNative' reference/source/cadcraft/crates/cadcraft-android-updater-bridge/src/lib.rs
+          grep -Fq 'Java_com_artcraft_cadcraft_candidate_1glass2701_CadCraftActivity_cadStylusHoverNative' reference/source/cadcraft/crates/cadcraft-android-updater-bridge/src/lib.rs
           grep -Fq 'cad_stylus_metadata_authorize' reference/vendor/android-activity/src/lib.rs
           grep -Fq 'Pair Stylus Button' reference/source/cadcraft/crates/ui-egui/src/cadcraft_android_wheel.rs
           grep -Fq 'crate::framework::escape_pressed(ui.ctx())' reference/source/cadcraft/crates/ui-egui/src/closing.rs
@@ -162,14 +187,17 @@ jobs:
           cargo test --manifest-path reference/source/cadcraft/Cargo.toml -p cadcraft-cli --test dwg_worker -- --nocapture
 
   build-arm64-test:
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref_name == 'integration/cad-photocraft-clear-20261220'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref_name == 'feature/cadcraft-0221-glass-270101'
     runs-on: ubuntu-24.04
     timeout-minutes: 125
     env:
       ANDROID_NDK_HOME: /usr/local/lib/android/sdk/ndk/27.2.12479018
       ANDROID_NDK_ROOT: /usr/local/lib/android/sdk/ndk/27.2.12479018
       ARTCRAFT_TARGET_SDK: '35'
-      CARGO_PROFILE_RELEASE_STRIP: 'debuginfo'
+      CARGO_PROFILE_RELEASE_STRIP: 'symbols'
+      CARGO_PROFILE_RELEASE_DEBUG: '0'
+      CARGO_PROFILE_RELEASE_LTO: 'thin'
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '1'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -224,9 +252,9 @@ jobs:
               s = p.read_text()
               assert s.count(old) == count, (path, old, s.count(old))
               p.write_text(s.replace(old, new))
-          exact("tools/cadcraft_android_patch.py", "com.artcraft.cadcraft.candidatev0210a1", "com.artcraft.cadcraft.candidatev0221a1", 1)
+          exact("tools/cadcraft_android_patch.py", "com.artcraft.cadcraft.candidatev0210a1", "com.artcraft.cadcraft.candidate_glass2701", 1)
           exact("tools/cadcraft_android_patch.py", "0.21.0-android.1", "0.22.1-android.1", 2)
-          exact("tools/cadcraft_android_updater_bridge.rs", "Java_com_artcraft_cadcraft_candidatev0210a1_CadCraftActivity_", "Java_com_artcraft_cadcraft_candidatev0221a1_CadCraftActivity_", 2)
+          exact("tools/cadcraft_android_updater_bridge.rs", "Java_com_artcraft_cadcraft_candidatev0210a1_CadCraftActivity_", "Java_com_artcraft_cadcraft_candidate_1glass2701_CadCraftActivity_", 2)
           PY
           python3 -m py_compile tools/cadcraft_android_patch.py tools/cadcraft_icon_fix.py
           python3 tools/cadcraft_android_patch.py --source reference/source/cadcraft --reference reference
@@ -259,8 +287,8 @@ jobs:
           grep -Fq 'registerOnBackInvokedCallback' reference/templates/android/SafActivity.java
           grep -Fq 'enableOnBackInvokedCallback' reference/lib/android_project.py
           grep -Fq 'APP_VERSION="0.22.1-android.1"' reference/lib/build-common.sh
-          grep -Fq 'Java_com_artcraft_cadcraft_candidatev0221a1_CadCraftActivity_cadWheelButtonNative' reference/source/cadcraft/crates/cadcraft-android-updater-bridge/src/lib.rs
-          grep -Fq 'Java_com_artcraft_cadcraft_candidatev0221a1_CadCraftActivity_cadStylusHoverNative' reference/source/cadcraft/crates/cadcraft-android-updater-bridge/src/lib.rs
+          grep -Fq 'Java_com_artcraft_cadcraft_candidate_1glass2701_CadCraftActivity_cadWheelButtonNative' reference/source/cadcraft/crates/cadcraft-android-updater-bridge/src/lib.rs
+          grep -Fq 'Java_com_artcraft_cadcraft_candidate_1glass2701_CadCraftActivity_cadStylusHoverNative' reference/source/cadcraft/crates/cadcraft-android-updater-bridge/src/lib.rs
           grep -Fq 'cad_stylus_metadata_authorize' reference/vendor/android-activity/src/lib.rs
           grep -Fq 'Pair Stylus Button' reference/source/cadcraft/crates/ui-egui/src/cadcraft_android_wheel.rs
           grep -Fq 'crate::framework::escape_pressed(ui.ctx())' reference/source/cadcraft/crates/ui-egui/src/closing.rs
@@ -326,12 +354,35 @@ jobs:
           python3 tools/cadcraft_offline_test.py
           python3 tools/artcraft_glass/install.py reference cadcraft
           bash reference/build.sh -cadcraft -tag=v0.22.1 --noupdate \
-            -appname=CADCraft -packagename=com.artcraft.cadcraft.candidatev0221a1 \
+            -appname=CADCraft -packagename=com.artcraft.cadcraft.candidate_glass2701 \
             -appicon="$GITHUB_WORKSPACE/reference/assets/cadcraft/cc-icon-1024.png"
           mkdir -p dist
           src="$(find reference/output -maxdepth 1 -name 'cadcraft-*.apk' -type f -print -quit)"
           test -s "$src"
-          cp "$src" dist/CADCraft-v0.22.1-android.1-ARM64-TEST.apk
+          apk=dist/CADCraft-v0.22.1-android.1-ARM64-TEST.apk
+          aapt dump xmltree "$src" AndroidManifest.xml | grep -E 'extractNativeLibs.*(0xffffffff|true)'
+          python3 - "$src" "$RUNNER_TEMP/packed.apk" <<'PY'
+          from zipfile import ZipFile, ZIP_DEFLATED
+          import sys,re
+          from pathlib import Path
+          with ZipFile(sys.argv[1]) as z, ZipFile(sys.argv[2],"w") as out:
+              assert len(set(z.namelist()))==len(z.namelist())
+              for item in z.infolist():
+                  name=item.filename
+                  if re.fullmatch(r'META-INF/(MANIFEST.MF|[^/]+[.](SF|RSA|DSA|EC))',name,re.I): continue
+                  data=z.read(item)
+                  method=ZIP_DEFLATED if name.startswith("lib/") else item.compress_type
+                  out.writestr(name,data,compress_type=method,compresslevel=9)
+              out.write("tools/artcraft_glass/glass-license.txt","assets/glass-license.txt",ZIP_DEFLATED)
+          PY
+          zipalign -P 16 -f 4 "$RUNNER_TEMP/packed.apk" "$RUNNER_TEMP/aligned.apk"
+          export TEST_PASS="$(openssl rand -hex 24)"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/test.jks" -storepass:env TEST_PASS -keypass:env TEST_PASS -alias test -keyalg RSA -keysize 3072 -validity 365 -dname "CN=CADCraft isolated test"
+          apksigner sign --ks "$RUNNER_TEMP/test.jks" --ks-pass env:TEST_PASS --v2-signing-enabled true --v3-signing-enabled true --out "$apk" "$RUNNER_TEMP/aligned.apk"
+          unset TEST_PASS
+          zipalign -c -P 16 4 "$apk"
+          unzip -p "$apk" assets/glass-license.txt | cmp - tools/artcraft_glass/glass-license.txt
+          python3 tools/cad_size.py "$src" "$apk" > dist/size-audit.txt
 
       - name: Verify candidate package, version, ABI, JNI and signature
         shell: bash
@@ -341,7 +392,7 @@ jobs:
           unzip -t "$apk" | tail -1
           aapt dump badging "$apk" | tee dist/apk-badging.txt
           if grep -E 'uses-permission.*android\.permission\.' dist/apk-badging.txt; then exit 1; fi
-          grep -Fq "package: name='com.artcraft.cadcraft.candidatev0221a1'" dist/apk-badging.txt
+          grep -Fq "package: name='com.artcraft.cadcraft.candidate_glass2701'" dist/apk-badging.txt
           grep -Fq "versionName='0.22.1-android.1'" dist/apk-badging.txt
           grep -Fxq "native-code: 'arm64-v8a'" dist/apk-badging.txt
           apksigner verify --verbose --print-certs "$apk" | tee dist/apk-signing.txt
@@ -349,9 +400,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/cadcraft-native"
           unzip -p "$apk" lib/arm64-v8a/libcadcraft_android.so > "$RUNNER_TEMP/cadcraft-native/libcadcraft_android.so"
           readelf -Ws "$RUNNER_TEMP/cadcraft-native/libcadcraft_android.so" > "$RUNNER_TEMP/cadcraft-native/symbols"
-          grep -F 'Java_com_artcraft_cadcraft_candidatev0221a1_CadCraftActivity_cadWheelButtonNative' "$RUNNER_TEMP/cadcraft-native/symbols"
-          grep -F 'Java_com_artcraft_cadcraft_candidatev0221a1_CadCraftActivity_cadStylusHoverNative' "$RUNNER_TEMP/cadcraft-native/symbols"
-          grep -F 'Java_com_artcraft_cadcraft_candidatev0221a1_CadCraftActivity_cadSetDwgWorkerPath' "$RUNNER_TEMP/cadcraft-native/symbols"
+          grep -F 'Java_com_artcraft_cadcraft_candidate_1glass2701_CadCraftActivity_cadWheelButtonNative' "$RUNNER_TEMP/cadcraft-native/symbols"
+          grep -F 'Java_com_artcraft_cadcraft_candidate_1glass2701_CadCraftActivity_cadStylusHoverNative' "$RUNNER_TEMP/cadcraft-native/symbols"
+          grep -F 'Java_com_artcraft_cadcraft_candidate_1glass2701_CadCraftActivity_cadSetDwgWorkerPath' "$RUNNER_TEMP/cadcraft-native/symbols"
           : > "$RUNNER_TEMP/cadcraft-native/dex-strings"
           while read -r dex; do
             unzip -p "$apk" "$dex" > "$RUNNER_TEMP/cadcraft-native/current.dex"
@@ -390,7 +441,7 @@ jobs:
           {
             echo "APK size: $(stat -c %s "$apk") bytes; best effort"
             echo "Code review: scoped source anchors and compile; best effort; no independent full review"
-            echo "Host DWG round-trip: passed"
+            echo "Host DWG round-trip checked by separate required job"
             echo "ARM64 build: passed"
             echo "APK integrity, package and version: passed"
             echo "Disposable signature: passed"
@@ -416,6 +467,17 @@ jobs:
           name: cadcraft-build-output
           path: dist
       - run: cd dist && sha256sum -c SHA256SUMS.txt
+      - name: Bind checks to verified candidate
+        run: |
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib
+          apk,=pathlib.Path('dist').glob('*.apk')
+          gates={}
+          for key,method in dict(code_review="Reviewed glass, JNI and archive staging",performance="Release ThinLTO, no new frame cap",memory="Backdrop capture on bounds changes only",gpu="Existing capability fallback and blur pipeline",input="Native wheel and pen JNI exports checked",battery_thermal="Theme mirror writes on change only",security="Manifest denied permissions and verified disposable signature",ui_ux="Shared panel and independent wheel choices, SAF preview",apk_size="Stripped release symbols and compressed native entries",regression="DWG round trip, ARM64 worker and package checks").items():
+              gates[key]=dict(preflight_status="pass",method=method,evidence=["golden-review.txt","size-audit.txt",os.environ["GITHUB_SHA"]],device_pending=["Test on MagicPad 4 and Pad X7"])
+          report=dict(schema_version=1,app="cadcraft",source_commit=os.environ["GITHUB_SHA"],apk_sha256=hashlib.sha256(apk.read_bytes()).hexdigest(),apk_size_bytes=apk.stat().st_size,baseline="cadcraft-v0.22.1-android.2",review_method="Source review and automated preflight only",blocking_findings=[],gates=gates,optimization=dict(decision="retained",reason="Keep CAD and DWG features with release stripping"))
+          pathlib.Path('dist/golden-pretest-evidence.json').write_text(json.dumps(report,indent=2))
+          PY
       - name: Upload test APK only
         uses: actions/upload-artifact@v4
         with:

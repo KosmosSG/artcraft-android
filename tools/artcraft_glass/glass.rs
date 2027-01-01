@@ -12,7 +12,7 @@ pub fn ensure(ctx:&Context) {
     ctx.data_mut(|d| {
         let key=Id::new(PANEL);
         if d.get_temp::<u8>(key).is_none() {
-            let mode=path().and_then(|p|std::fs::read_to_string(p).ok()).map_or(2,|s|parse(&s));
+            let mode=path().and_then(|p|std::fs::read_to_string(p).ok()).map_or(0,|s|parse(&s));
             d.insert_temp(key,mode);
         }
     });
@@ -32,16 +32,13 @@ pub fn panel_menu(ui:&mut egui::Ui) {
     ensure(ui.ctx());
     let mut mode=panel_mode(ui.ctx());
     let before=mode;
-    let mut on=mode!=0;
-    if ui.checkbox(&mut on,"Liquid Glass menus").changed(){mode=if on {2} else {0};}
-    if on {
-        ui.menu_button("Glass material",|ui|{
-            ui.radio_value(&mut mode,1,"Regular");
-            ui.radio_value(&mut mode,2,"Clear");
-        });
-    }
+    ui.label("Panel style");
+    ui.radio_value(&mut mode, 0, "Standard");
+    ui.radio_value(&mut mode, 1, "Liquid Glass – Regular");
+    ui.radio_value(&mut mode, 2, "Liquid Glass – Clear");
     ui.separator();
     if mode!=before {
+        ui.ctx().request_repaint();
         ui.ctx().data_mut(|d|d.insert_temp(Id::new(PANEL),mode));
         if let Some(p)=path() {
             if let Some(dir)=p.parent(){let _=std::fs::create_dir_all(dir);}
@@ -54,7 +51,7 @@ pub fn panel_menu(ui:&mut egui::Ui) {
 pub fn frame(ctx:&Context,base:Frame,wheel:bool,radius:u8)->Frame {
     let active=if wheel {ctx.data(|d|d.get_temp::<u8>(Id::new("dk.wheel.effective")).unwrap_or(0)!=0)} else {panel_active(ctx)};
     if !active {return base;}
-    let dark=if base.fill.a()==0 {ctx.global_style().visuals.dark_mode} else {base.fill.g()<128};
+    let dark=if wheel || base.fill.a()==0 {ctx.global_style().visuals.dark_mode} else {base.fill.g()<128};
     let _ = radius;
     panel_frame(base,wheel,dark)
 }
@@ -144,14 +141,27 @@ pub fn settings(ui:&mut egui::Ui) {
         }
         ui.ctx().request_repaint();
     }
-    ui.collapsing("Panel appearance",panel_menu);
+
 }
 pub fn lens(p:&egui::Painter,c:egui::Pos2,r:f32)->bool {
     if !wheel(p.ctx()){return false;}
     p.add(egui::Shape::Callback(epaint::PaintCallback{
         rect:egui::Rect::from_center_size(c,egui::Vec2::splat(2.0*r)),
-        callback:std::sync::Arc::new(("dk.wheel.glass",r,true,true))
+        callback:std::sync::Arc::new(("dk.wheel.glass",r,p.ctx().global_style().visuals.dark_mode,true))
     }));
     true
 }
 
+
+/// Mirror workspace changes for the native SAF dialog, including system theme changes.
+pub fn sync_workspace(ctx: &Context) {
+    ensure(ctx);
+    let dark = ctx.global_style().visuals.dark_mode;
+    let id = Id::new("android.save.dark");
+    if ctx.data(|d| d.get_temp::<bool>(id)) == Some(dark) { return; }
+    ctx.data_mut(|d| d.insert_temp(id, dark));
+    if let Some(file) = path() {
+        if let Some(dir) = file.parent() { let _ = std::fs::create_dir_all(dir); }
+        let _ = std::fs::write(file.with_extension("theme"), if dark { "1" } else { "0" });
+    }
+}

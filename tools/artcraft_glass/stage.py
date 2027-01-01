@@ -42,7 +42,7 @@ def wheel(s,app):
     i=win.end()+match.end()
     s=s[:i]+'\n                egui::glass::settings(ui);'+s[i:]
     white='Color32::from_black_alpha(25)'
-    ink='Color32::from_gray(242)'
+    ink='if ui.ctx().global_style().visuals.dark_mode {Color32::from_gray(242)}else{Color32::from_gray(24)}'
     def wrap(s,start,end,call):
         i=s.index(start);j=s.index(end,i)
         return s[:i]+'let glass=egui::glass::lens('+call+');\n        if !glass {\n        '+s[i:j]+'}\n        '+s[j:]
@@ -80,6 +80,7 @@ def wheel(s,app):
         j=s.index('pub fn paint(' if word else 'fn draw(',i)
         s=s[:i]+s[i:j].replace(') {',', ink:Color32) {',1).replace('Color32::WHITE','ink')+s[j:]
     elif app=='cadcraft':
+        s=once(s,'scale, active, false);','scale, active, glass);')
         s=wrap(s,'// Identical compact 12-layer','let sector =','painter,center,radius')
         s=once(s,'mix(normal, BRAND, 0.76) } else { normal }','mix(normal, BRAND, 0.76) } else if glass {'+white+'} else { normal }')
         s=once(s,'tinted(Color32::from_rgb(208, 204, 207), opacity)','tinted(if glass && !active {'+ink+'} else {Color32::from_rgb(208,204,207)},opacity)')
@@ -185,7 +186,7 @@ def stage(root,app):
             found.append(str(p))
         if new!=src:p.write_text(new)
     print('Glass wheel and Appearance menu hooks:',found,menus,flush=True)
-    assert found,'No wheel found'
+    assert found and menus, 'Missing wheel or Appearance hook'
     ac_finish(root,app)
 
 def ac_finish(root,app):
@@ -211,7 +212,7 @@ def ac_finish(root,app):
                 s=s.replace('glass=glassMode!=0; if(glass)dark=true;', 'glass=glassMode!=0;').replace('glass=material!=0; if(glass)dark=true;', 'glass=material!=0;')
                 if app=='wordcraft':
                     s=s.replace('String[] exts, boolean dark) {','String[] exts, boolean appDark) {\n        final boolean dark=wcGlassMode()!=0 || appDark;')
-                if app=='cadcraft':s=s.replace('boolean dark = !lightTheme;', 'boolean dark = cadGlassMode()!=0 || !lightTheme;')
+
             else:
                 if app=='effectcraft' and 'ecShowProjectSaveDialog' in s:
                     i=s.index('boolean dark =',s.index('private void ecShowProjectSaveDialog'))

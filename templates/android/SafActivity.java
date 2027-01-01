@@ -615,6 +615,8 @@ public final class __CLASS__ extends NativeActivity {
                 dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
                     | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
                 int width = Math.min(ecDp(400), getResources().getDisplayMetrics().widthPixels - ecDp(32));
+                dialog.getWindow().setGravity(android.view.Gravity.CENTER);
+                dialog.getWindow().setDimAmount(0.34f);
                 dialog.getWindow().setLayout(width, android.view.WindowManager.LayoutParams.WRAP_CONTENT);
             }
             body.requestFocus();

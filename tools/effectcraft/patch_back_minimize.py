@@ -1,24 +1,13 @@
 #!/usr/bin/env python3
-"""EffectCraft-only Android Back: move the task to background, never finish it.
-
-Apply to the disposable generated Activity template after all existing overlays.
-Native dialogs and IME retain system priority. Physical keyboard Back aliases
-are routed to editor Escape; only system Back backgrounds the task. The NDK
-queue makes the same distinction before winit maps Back to BrowserBack.
-A narrow, finger-only native edge-swipe fallback handles fullscreen devices
-that do not deliver predictive Back progress. No background service is added.
-"""
+"""Keep edge Back in EffectCraft. Preserve IME dismissal and keyboard Escape."""
 from pathlib import Path
 import sys
 
 METHODS = r'''
-    // Android system Back (both edge gestures) is task minimisation, not Quit.
+    // Consume both edge gestures without closing the editor.
     private Runnable ecUnregisterBack;
-    private long ecLastBackground;
-    private void ecBackgroundTask() {
+    private void ecConsumeEdgeBack() {
         if (isFinishing() || isDestroyed() || !hasWindowFocus() || ecDialogActive) return;
-        long now = android.os.SystemClock.uptimeMillis();
-        if (ecLastBackground != 0 && now - ecLastBackground < 500) return;
         // Normally the IME handles Back first. Retain keyboard dismissal if
         // a device dispatches Back directly to the Activity while it is visible.
         if (Build.VERSION.SDK_INT >= 30) {
@@ -32,9 +21,7 @@ METHODS = r'''
             imeHide();
             return;
         }
-        if (moveTaskToBack(true)) {
-            ecLastBackground = now;
-        }
+        // A completed edge gesture is consumed here.
     }
 
     // Hardware keyboards may report Esc as KEYCODE_BACK. A real key has
@@ -71,7 +58,7 @@ METHODS = r'''
             if ((actions & 32) != 0) ecQueueEditorAction(2);
             if ((actions & 64) != 0) ecQueueEditorAction(7);
             // Bit 128 originates only in a completed, validated native finger swipe.
-            if ((actions & 128) != 0) ecBackgroundTask();
+            if ((actions & 128) != 0) ecConsumeEdgeBack();
         });
     }
     private void ecQueueEditorAction(int code) {
@@ -117,7 +104,7 @@ METHODS = r'''
                 @Override public void onBackInvoked() {
                     boolean gesture = progressed;
                     progressed = false;
-                    if (gesture) activity.ecBackgroundTask();
+                    if (gesture) activity.ecConsumeEdgeBack();
                     // Unconfirmed system callback: do not inject an editor command.
                 }
             };
@@ -131,7 +118,7 @@ def once(s, old, new):
     return s.replace(old, new, 1)
 
 def rewrite(source):
-    for forbidden in ("void onBackPressed(", "registerOnBackInvokedCallback(", "ecBackgroundTask("):
+    for forbidden in ("void onBackPressed(", "registerOnBackInvokedCallback(", "ecConsumeEdgeBack("):
         if forbidden in source:
             raise RuntimeError("STOP: existing Back handler must be reviewed: " + forbidden)
     source = once(source, "        super.onCreate(savedInstanceState);",

@@ -21,8 +21,8 @@ FIXTURE = """public final class __CLASS__ extends NativeActivity {
 class BackMinimizeTests(unittest.TestCase):
     def test_gesture_positive_evidence_only(self):
         result = rewrite(FIXTURE)
-        for marker in ("moveTaskToBack(true)", "OnBackAnimationCallback", "onBackProgressed",
-                       "if (gesture) activity.ecBackgroundTask()", "unregisterOnBackInvokedCallback",
+        for marker in ("void ecConsumeEdgeBack()", "OnBackAnimationCallback", "onBackProgressed",
+                       "if (gesture) activity.ecConsumeEdgeBack()", "unregisterOnBackInvokedCallback",
                        "ecUnregisterBack.run()", "WindowInsets.Type.ime()"):
             self.assertIn(marker, result)
         self.assertNotIn("finishAndRemoveTask()", result)
@@ -68,10 +68,10 @@ class BackMinimizeTests(unittest.TestCase):
         self.assertIn("event.getSwipeEdge() == android.window.BackEvent.EDGE_LEFT", activity)
         self.assertIn("event.getSwipeEdge() == android.window.BackEvent.EDGE_RIGHT", activity)
         self.assertNotIn("else activity.ecQueueEditorAction(4);", activity)
-        self.assertIn("if ((actions & 128) != 0) ecBackgroundTask();", activity)
+        self.assertIn("if ((actions & 128) != 0) ecConsumeEdgeBack();", activity)
         self.assertIn("!hasWindowFocus() || ecDialogActive", activity)
-        self.assertIn("ecLastBackground", activity)
-        self.assertIn("if (moveTaskToBack(true))", activity)
+        self.assertNotIn("ecLastBackground", activity)
+        self.assertNotIn("moveTaskToBack(", activity)
         self.assertNotIn("Toast", activity)
         self.assertNotIn('Log.i(TAG, "EffectCraft system Back received")', activity)
         self.assertIn("event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE", activity)

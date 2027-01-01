@@ -1,4 +1,4 @@
-name: effect Adaptive glass R4 ARM64 test
+name: EffectCraft glass parity ARM64 test
 # CI is restricted to this integration branch; never signs or publishes a production release.
 # Fresh official upstream candidate based on the published Android.6 baseline.
 
@@ -6,8 +6,9 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - integration/effectcraft-v0270-clear-20261221
+      - feature/effectcraft-0270-glass-270101
     paths:
+      - tools/artcraft_glass/**
       - .github/workflows/effectcraft-v0260-android1-test.yml
       - tools/effectcraft/upstream-lock.json
       - tools/effectcraft/verify_upstream.py
@@ -39,12 +40,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: effect-upstream-0270
+  group: effect-glass-270101
   cancel-in-progress: false
 
 jobs:
   arm64-test:
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/effectcraft-v0270-clear-20261221' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/feature/effectcraft-0270-glass-270101' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
@@ -66,48 +67,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          BASELINE=2e2c525e7baf20cc769b125dc0a55766b2cd1bcb
-          git cat-file -e "$BASELINE^{commit}"
+          BASELINE=333f09507f0357d63bafc9b35573a48094eea1ca
           git merge-base --is-ancestor "$BASELINE" HEAD
-          ACTUAL="$(git diff --name-only "$BASELINE" HEAD | sort)"
-          EXPECTED="$(printf '%s\n' \
-            .github/workflows/effectcraft-v0260-android1-test.yml \
-            tools/artcraft_glass/glass-license.txt \
-            tools/artcraft_glass/port.py \
-            tools/artcraft_glass/glass.rs \
-            tools/artcraft_glass/install.py \
-            tools/artcraft_glass/renderer.py \
-            tools/artcraft_glass/stage.py \
-            tools/effectcraft/upstream-lock.json \
-            tools/effectcraft/verify_upstream.py \
-            tools/effectcraft/patch_android_gestures.py \
-            tools/effectcraft/test_android_gestures.py \
-            tools/effectcraft/patch_v0260_android2.py \
-            tools/effectcraft/patch_back_minimize.py \
-            tools/effectcraft/install_packager.py \
-            tools/effectcraft/patch_v0260_rustsec.py \
-            tools/effectcraft/test_v0260_rustsec.py \
-            tools/effectcraft/test_back_minimize.py \
-            tools/effectcraft/test_dcs_dispatch.py \
-            tools/effectcraft/patch_unsaved_dcs.py \
-            tools/effectcraft/test_patch_unsaved_dcs.py \
-            tools/effectcraft/test_file_associations.py \
-            tools/effectcraft/integrate_updater.py \
-            tools/effectcraft/android_updater.rs \
-            lib/build-common.sh \
-            lib/file_associations.py \
-            templates/android/SafActivity.java \
-            tools/effectcraft/patch_v0260_browser_updater.py \
-            tools/effectcraft/test_v0260_browser_updater.py \
-            tools/effectcraft/optimize_v0260_apk.py \
-            tools/effectcraft/golden_v0260_evidence.py \
-            tools/golden_pretest_gate.py \
-            tools/effectcraft/prepare_candidate.py | sort)"
-          test "$ACTUAL" = "$EXPECTED" || {
-            echo "::error::Unexpected changes outside the isolated EffectCraft integration scope"
-            printf '%s\n' "$ACTUAL"
-            exit 1
-          }
+          git diff --name-only "$BASELINE" HEAD | python3 -c 'import sys; assert all(p.strip() in {".github/workflows/effectcraft-v0260-android1-test.yml","templates/android/SafActivity.java","tools/artcraft_glass/glass.rs","tools/artcraft_glass/renderer.py","tools/artcraft_glass/stage.py"} for p in sys.stdin)'
           test ! -e keys/artcraft-builder.jks
           test ! -e keys/.keystore-password
           python3 tools/effectcraft/verify_upstream.py
@@ -291,6 +253,12 @@ jobs:
           # cargo-apk2 already produced an aligned, signed release APK. Do not run
           # zipalign after signing: zipalign rewrites the ZIP and invalidates APK
           # Signature Scheme v2/v3. Keep the builder's signed artifact intact.
+          grep -F 'version = "0.27.0"' source/effectcraft/Cargo.toml
+          grep -riEl 'sam[_ -]?2|roto[_ -]?brush' source/effectcraft/crates --include='*.rs' > evidence/roto.txt
+          mkdir -p "$RUNNER_TEMP/assets"
+          cp tools/artcraft_glass/glass-license.txt "$RUNNER_TEMP/assets/"
+          APK="$(realpath "$APK")"
+          (cd "$RUNNER_TEMP" && zip -q "$APK" assets/glass-license.txt)
           OPT_APK="candidate/EffectCraft-v0.27.0-android.1-ARM64-TEST.apk"
           # Recompress only existing DEFLATE entries, keep STORED entries stored, and preserve all app payload bytes.
           python3 tools/effectcraft/optimize_v0260_apk.py "$APK" "$RUNNER_TEMP/repacked.apk" evidence/apk-size.json
@@ -325,6 +293,7 @@ jobs:
           stat -c 'APK size: %s bytes' "$OPT_APK"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs candidate/EffectCraft-v0.27.0-android.1-ARM64-TEST.apk > candidate/signing.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging candidate/EffectCraft-v0.27.0-android.1-ARM64-TEST.apk > candidate/badging.txt
+          unzip -p "$OPT_APK" assets/glass-license.txt | cmp - tools/artcraft_glass/glass-license.txt
           grep -F "name='com.artcraft.effectcraft.candidate_v0260a7'" candidate/badging.txt
           grep -F "versionName='0.27.0-android.1'" candidate/badging.txt
           grep -F "versionCode='16871001'" candidate/badging.txt

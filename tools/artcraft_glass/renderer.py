@@ -376,6 +376,10 @@ def stage(egui):
 '''+anchor+'''
             if ready {
                 let v=ui.visuals_mut();
+                let ink=if v.dark_mode {crate::Color32::WHITE} else {crate::Color32::from_gray(24)};
+                v.override_text_color=Some(ink);
+                v.widgets.inactive.fg_stroke.color=ink;
+                v.widgets.hovered.fg_stroke.color=ink;
                 let highlight=if v.dark_mode {crate::Color32::from_white_alpha(55)} else {crate::Color32::from_black_alpha(48)};
                 v.widgets.hovered.bg_fill=highlight;
                 v.widgets.hovered.weak_bg_fill=highlight;
@@ -417,6 +421,7 @@ def stage(egui):
         let marks=clipped_primitives.iter().filter(|p|crate::artcraft_glass::marker(p).is_some()).count();
         let capable=self.options.msaa_samples<=1 && self.options.depth_stencil_format.is_none()
             && surface_state.width<=4096 && surface_state.height<=4096;
+        egui::glass::sync_workspace(&self.context);
         let glass_active=capable && marks>0;
         let changed=self.context.data_mut(|d| {
             let visible=egui::Id::new("dk.glass.active");

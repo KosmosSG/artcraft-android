@@ -723,8 +723,8 @@ mod tests {
 
     #[test]
     fn touch_targets_and_gaps() {
-        assert!(MIN_TOUCH_DP >= 48.0);
-        assert!(TOUCH_GAP_DP >= 8.0);
+        const { assert!(MIN_TOUCH_DP >= 48.0) };
+        const { assert!(TOUCH_GAP_DP >= 8.0) };
         assert_eq!(FILE_ROW_DP, 56.0);
         assert_eq!(LAYER_ROW_DP, 48.0);
     }

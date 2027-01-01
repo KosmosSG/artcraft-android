@@ -27,11 +27,11 @@ jobs:
               for m in re.finditer(b'OTTO|\x00\x01\x00\x00',data):
                   p=m.start()
                   n=int.from_bytes(data[p+4:p+6],'big')
-                  if not 5<n<128: continue
+                  if not 5<n<128 or p+12+16*n>len(data): continue
                   rows=[struct.unpack_from('>4sIII',data,p+12+k*16) for k in range(n)]
                   if not any(r[0]==b'head' for r in rows): continue
                   size=max(off+size for _,_,off,size in rows)
-                  if size>len(data)-p: continue
+                  if size>len(data)-p or size<10000: continue
                   counts[(size,hashlib.sha256(data[p:p+size]).hexdigest()[:12])]+=1
               print(i, 'font totals',sum(k[0]*v for k,v in counts.items()),sorted(counts.items(),reverse=True)[:25])
               for tag in (b'\x89PNG',b'PK\x03\x04',b'OTTO',b'wOF2',b'\x28\xb5\x2f\xfd'):

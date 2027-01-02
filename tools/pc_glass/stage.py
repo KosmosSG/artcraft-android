@@ -120,13 +120,13 @@ sig = s[start:end]
 s = s[:end]+'''        self.pc_range(render_pass, paint_jobs, screen_descriptor, 0);
     }
 
-    pub(crate) fn pc_bind(&mut self, device: &wgpu::Device, view: &wgpu::TextureView) {
+    pub(crate) fn pc_bind(&mut self, device: &wgpu::Device, view: &wgpu::TextureView, light: [f32;2]) {
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
         let flags = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label:Some("pc_glass_optics"), contents:bytemuck::bytes_of(&[0u32,1,0,0]),
+            label:Some("pc_glass_optics"), contents:bytemuck::bytes_of(&[0u32,1,light[0].to_bits(),light[1].to_bits()]),
             usage:wgpu::BufferUsages::UNIFORM,
         });
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -160,13 +160,15 @@ s = edit(s,'} in paint_jobs {','} in paint_jobs.iter().chain(restore) {',2)
 p.write_text(s)
 
 p = gpu/'winit.rs'
-s = edit(p.read_text(),'    screen_capture_state: Option<CaptureState>,','    pc_target: Option<wgpu::Texture>,\n    pc_pyramid: Option<PcPyramid>,\n    screen_capture_state: Option<CaptureState>,')
-s = edit(s,'            screen_capture_state: None,','            pc_target: None,\n            pc_pyramid: None,\n            screen_capture_state: None,')
+s = edit(p.read_text(),'    screen_capture_state: Option<CaptureState>,','    glass_tilt: GlassTilt,\n    pc_target: Option<wgpu::Texture>,\n    pc_pyramid: Option<PcPyramid>,\n    screen_capture_state: Option<CaptureState>,')
+s = edit(s,'            screen_capture_state: None,','            glass_tilt: GlassTilt::default(),\n            pc_target: None,\n            pc_pyramid: None,\n            screen_capture_state: None,')
 anchor = '        let user_cmd_bufs = {'
 s = edit(s,anchor,'''        let cut = clipped_primitives.iter().position(|job| matches!(&job.primitive,
             epaint::Primitive::Mesh(m) if m.texture_id == epaint::TextureId::User(u64::MAX-42)));
         let need_blur = cut.is_some_and(|start| clipped_primitives[start..].iter().any(|job| matches!(&job.primitive,\n            epaint::Primitive::Mesh(m) if m.texture_id == epaint::TextureId::User(u64::MAX-42) && m.vertices.iter().any(|v| v.uv.x > -38.5))));
+        self.glass_tilt.observe(&self.context,need_blur);
         let pc_view = cut.map(|_| {
+            let light=self.context.data(|d|d.get_temp::<[f32;2]>(egui::Id::new("dk.glass.light"))).unwrap_or([0.866,0.5]);
             let [width,height] = screen_descriptor.size_in_pixels;
             let size = wgpu::Extent3d {width,height,depth_or_array_layers:1};
             let format = render_state.target_format;
@@ -178,8 +180,14 @@ s = edit(s,anchor,'''        let cut = clipped_primitives.iter().position(|job| 
                     view_formats:&[],
                 }));
                 let view = self.pc_target.as_ref().unwrap().create_view(&Default::default());
-                render_state.renderer.write().pc_bind(&render_state.device,&view);
+                render_state.renderer.write().pc_bind(&render_state.device,&view,light);
+                self.glass_tilt.bound=light;
                 self.pc_pyramid = Some(PcPyramid::new(&render_state.device,self.pc_target.as_ref().unwrap()));
+            }
+            if light!=self.glass_tilt.bound {
+                let view=self.pc_target.as_ref().unwrap().create_view(&Default::default());
+                render_state.renderer.write().pc_bind(&render_state.device,&view,light);
+                self.glass_tilt.bound=light;
             }
             self.pc_pyramid.as_ref().unwrap().views[0].clone()
         });
@@ -219,7 +227,112 @@ s = s[:start]+'''            let split = cut.unwrap_or(0);
                 }
             }
 '''+post+s[end:]
-p.write_text(s+'\n'+(here/'pyramid.rs').read_text())
+p.write_text(s+'\n'+(here/'pyramid.rs').read_text()+r'''
+// Android gravity affects only the reflection direction, never document input.
+// Lifetime belongs to the painter. Dropping the token stops the queue even on teardown.
+#[derive(Default)]
+struct GlassTilt {
+    lease: Option<std::sync::Arc<()>>,
+    bound: [f32;2],
+}
+impl GlassTilt {
+    fn observe(&mut self, context: &egui::Context, visible: bool) {
+        if !visible || !context.input(|i| i.focused) {
+            self.lease = None;
+            return;
+        }
+        #[cfg(target_os="android")]
+        if self.lease.is_none() {
+            let token = std::sync::Arc::new(());
+            let live = std::sync::Arc::downgrade(&token);
+            let ctx = context.clone();
+            self.lease = Some(token);
+            // Failure to start leaves the shader's fixed light intact.
+            let _ = std::thread::Builder::new().name("GlassGravity".into()).spawn(move || {
+                glass_gravity::listen(live,ctx);
+            });
+        }
+    }
+}
+
+#[cfg(target_os="android")]
+mod glass_gravity {
+    use std::ffi::c_void;
+    type Handle = *mut c_void;
+
+    // ASensorEvent header and payload union, with the NDK's four reserved words.
+    #[repr(C)]
+    #[derive(Default)]
+    struct Event {
+        version: i32, sensor: i32, kind: i32, reserved: i32,
+        timestamp: i64, data: [f32;16], flags: u32, padding: [u32;3],
+    }
+    const _: () = assert!(std::mem::size_of::<Event>() == 104);
+    #[link(name="android")]
+    unsafe extern "C" {
+        fn ALooper_prepare(options:i32) -> Handle;
+        fn ALooper_pollOnce(timeout:i32,fd:*mut i32,events:*mut i32,data:*mut Handle) -> i32;
+        fn ASensorManager_getInstance() -> Handle;
+        fn ASensorManager_getDefaultSensor(manager:Handle,kind:i32) -> Handle;
+        fn ASensorManager_createEventQueue(manager:Handle,looper:Handle,id:i32,
+            callback:Option<unsafe extern "C" fn(i32,i32,Handle)->i32>,data:Handle) -> Handle;
+        fn ASensorManager_destroyEventQueue(manager:Handle,queue:Handle) -> i32;
+        fn ASensorEventQueue_registerSensor(queue:Handle,sensor:Handle,period:i32,latency:i64) -> i32;
+        fn ASensorEventQueue_getEvents(queue:Handle,event:*mut Event,count:usize) -> isize;
+        fn ASensorEventQueue_disableSensor(queue:Handle,sensor:Handle) -> i32;
+    }
+    struct Queue(Handle,Handle,Handle);
+    impl Drop for Queue {
+        fn drop(&mut self) {
+            // SAFETY: all handles checked for null and owned on this thread.
+            unsafe {
+                ASensorEventQueue_disableSensor(self.1,self.2);
+                ASensorManager_destroyEventQueue(self.0,self.1);
+            }
+        }
+    }
+    pub(super) fn listen(live:std::sync::Weak<()>,ctx:egui::Context) {
+        use std::ptr::null_mut;
+        // SAFETY: looper is local to this dedicated thread. No pointers escape it.
+        // The queue has no native callback. Each read supplies one aligned NDK event.
+        unsafe {
+            let manager=ASensorManager_getInstance();
+            if manager.is_null() {return;}
+            let gravity=ASensorManager_getDefaultSensor(manager,9);
+            if gravity.is_null() {return;}
+            let looper=ALooper_prepare(1);
+            if looper.is_null() {return;}
+            let queue=ASensorManager_createEventQueue(manager,looper,1,None,null_mut());
+            if queue.is_null() {return;}
+            let _guard=Queue(manager,queue,gravity);
+            if ASensorEventQueue_registerSensor(queue,gravity,80000,0)<0 {return;}
+            let key=egui::Id::new("dk.glass.light");
+            let mut last=ctx.data(|d|d.get_temp::<[f32;2]>(key)).unwrap_or([0.866,0.5]);
+            let mut angle=last[1].atan2(last[0]);
+            while live.strong_count()!=0 {
+                let id=ALooper_pollOnce(350,null_mut(),null_mut(),null_mut());
+                if id == -4 { break; }
+                if id!=1 {continue;}
+                let mut ev=Event::default();
+                let mut target=None;
+                while ASensorEventQueue_getEvents(queue,&mut ev,1)==1 {
+                    if ev.kind==9 && ev.data[0].is_finite() && ev.data[1].is_finite() {
+                        target=Some(0.524+0.070*ev.data[0]-0.045*ev.data[1]);
+                    }
+                }
+                let Some(target)=target else {continue};
+                angle+=(target-angle)*0.42;
+                let next=[angle.cos(),angle.sin()];
+                if (next[0]-last[0]).hypot(next[1]-last[1])<0.035 {continue;}
+                if live.strong_count()==0 || !ctx.input(|i|i.focused) {continue;}
+                last=next;
+                ctx.data_mut(|d|d.insert_temp(key,next));
+                ctx.request_repaint();
+            }
+        }
+    }
+}
+''')
 (gpu/'pc_down.wgsl').write_text((here/'pc_down.wgsl').read_text())
 p = gpu/'egui.wgsl'
 s = p.read_text()
@@ -236,7 +349,8 @@ for mode in ('linear','gamma'):
         return pc_glass_optics(in, '''+('true' if mode=='linear' else 'false')+''', deriv);
     }
 '''+s[j:]
-p.write_text(s+(here/'optics.wgsl').read_text())
+optics=edit((here/'optics.wgsl').read_text(),'dot(n,vec2<f32>(-0.8660254,-0.5))','dot(n,-bitcast<vec2f>(r_tex_flags.zw))')
+p.write_text(s+optics)
 
 if __name__ == '__main__':
     wheel = Path('adapters/photocraft/src/stylus_wheel.rs')

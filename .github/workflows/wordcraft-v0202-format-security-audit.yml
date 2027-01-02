@@ -1,0 +1,121 @@
+name: WordCraft pinned format regression and dependency audit (read only)
+on:
+  push:
+    branches: [integration/wordcraft-v0201-clean-port-20261207]
+    paths: ['.github/workflows/wordcraft-v0202-format-security-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  format-regression:
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/wordcraft-v0201-clean-port-20261207'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: baseline-v0191
+            commit: 5d658dc033f3139926839bffd6ae0eef558c210c
+          - label: candidate-v0202
+            commit: 683cf4f8c89b7cad951f6189aa57696f8acd20a4
+    steps:
+      - name: Checkout immutable official source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: storytold/wordcraft
+          ref: ${{ matrix.commit }}
+          persist-credentials: false
+      - name: Run upstream DOCX and format tests on comparable host toolchain
+        env:
+          EXPECTED: ${{ matrix.commit }}
+          CARGO_BUILD_JOBS: '2'
+          CARGO_INCREMENTAL: '0'
+          CARGO_PROFILE_TEST_DEBUG: '0'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          mkdir -p evidence
+          rustup toolchain install 1.95.0 --profile minimal
+          rustc +1.95.0 --version | tee evidence/rust-version.txt
+          git rev-parse HEAD | tee evidence/source-commit.txt
+          sha256sum Cargo.lock | tee evidence/lock-sha256.txt
+          cargo +1.95.0 test --locked -p wordcraft-docx -p wordcraft-formats --no-fail-fast 2>&1 | tee evidence/format-tests.log
+          git diff --exit-code -- Cargo.lock
+          # Linux host tests cover format logic, not Android runtime or exact APK behavior.
+      - name: Retain host evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: wordcraft-format-${{ matrix.label }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 14
+  dependency-audit:
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/wordcraft-v0201-clean-port-20261207'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Checkout pinned v0.20.2
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: storytold/wordcraft
+          ref: 683cf4f8c89b7cad951f6189aa57696f8acd20a4
+          persist-credentials: false
+      - name: Audit actual upstream lockfile (fail on vulnerabilities)
+        env:
+          CARGO_BUILD_JOBS: '2'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          test "$(git rev-parse HEAD)" = 683cf4f8c89b7cad951f6189aa57696f8acd20a4
+          sha256sum Cargo.lock | tee evidence/lock-sha256.txt
+          rustup toolchain install 1.95.0 --profile minimal
+          cargo +1.95.0 install cargo-audit --locked --version 0.22.1
+          cargo audit --version | tee evidence/auditor-version.txt
+          cargo audit --file Cargo.lock --json > evidence/cargo-audit.json
+      - name: Retain advisory evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: wordcraft-v0202-upstream-advisories
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 14
+  candidate-identity:
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/integration/wordcraft-v0201-clean-port-20261207'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Validate exact build 17 evidence without rewriting it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence candidate
+          gh run download 48000191580 --repo "$GITHUB_REPOSITORY" --name WordCraft-v0.20.2-android.4-ARM64-INTERNAL-VALIDATION --dir candidate
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib,json,zipfile
+          apk, = Path("candidate").glob("*.apk")
+          with apk.open("rb") as f:
+              digest=hashlib.file_digest(f,"sha256").hexdigest()
+          assert digest=="a93ee4ebd2fa1a3bbf60332552500e1bc56f185bc8afaf59cf3247a5def41729"
+          assert apk.stat().st_size==150510614
+          r=json.loads(Path("candidate/golden-pretest-evidence.json").read_text())
+          assert r["source_commit"]=="36722743e82ac04d1374db24f17a9ccdf626e99e" and r["apk_sha256"]==digest
+          with zipfile.ZipFile(apk) as z:
+              assert z.testzip() is None
+          Path("evidence/build17-identity.json").write_text(json.dumps({"sha256":digest,"bytes":apk.stat().st_size,"source_commit":r["source_commit"],"blocking_findings":r["blocking_findings"],"gates":r["gates"]},indent=2)+"\n")
+          PY
+      - name: Retain diagnostic evidence only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: wordcraft-build17-identity-and-outstanding-gates
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 14

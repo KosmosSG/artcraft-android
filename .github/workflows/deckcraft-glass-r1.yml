@@ -1,8 +1,8 @@
-name: deckcraft glass ARM64 isolated
+name: deckcraft 0.21.0-android.2 production payload
 'on':
   push:
     branches:
-    - candidate/deckcraft-glass-optics-r1
+    - promotion/deckcraft-glass-20270103
 permissions:
   contents: read
   actions: read
@@ -91,17 +91,64 @@ jobs:
         s=p.read_text()
         old="    code = version_code(version, builder_version=builder_version)"
         assert s.count(old)==1
-        p.write_text(s.replace(old,'    code = 100000043\n    version = "0.21.0-android.1"'))
+        p.write_text(s.replace(old,'    code = 100000044\n    version = "0.21.0-android.2"'))
         PY
     - name: Restore Dk and native Save As
       run: |
         python3 suite/deckcraft/android/platform021/stage.py
+        python3 - <<'PY'
+        from pathlib import Path
+        p=Path('builder/templates/android/SafActivity.java')
+        s=p.read_text()
+        def patch(anchor,insert):
+            global s
+            assert s.count(anchor)==1
+            s=s.replace(anchor,anchor+insert)
+        patch('public final class __CLASS__ extends NativeActivity {','''
+            private long dkKeyboardUntil;
+            private void dkBackground() {
+                if (isFinishing() || isDestroyed() || !hasWindowFocus()
+                    || android.os.SystemClock.uptimeMillis() < dkKeyboardUntil) return;
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    android.view.WindowInsets w = getWindow().getDecorView().getRootWindowInsets();
+                    if (w != null && w.isVisible(android.view.WindowInsets.Type.ime())) {
+                        getWindow().getInsetsController().hide(android.view.WindowInsets.Type.ime());
+                        return;
+                    }
+                }
+                moveTaskToBack(true);
+            }
+            @Override public void onBackPressed() { dkBackground(); }
+            private void dkInstallBack() {
+                if (android.os.Build.VERSION.SDK_INT >= 33)
+                    getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                        android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::dkBackground);
+            }
+        ''')
+        patch('dkSetupNativeHover();',' dkInstallBack();')
+        patch('public boolean dispatchKeyEvent(KeyEvent event) {','''
+                if (event.getKeyCode()==KeyEvent.KEYCODE_ESCAPE ||
+                    (event.getKeyCode()==KeyEvent.KEYCODE_BACK && event.getDeviceId()>0 &&
+                     event.getScanCode()>0 && event.isFromSource(android.view.InputDevice.SOURCE_KEYBOARD))) {
+                    dkKeyboardUntil = android.os.SystemClock.uptimeMillis()+350;
+                    if (event.getKeyCode()==KeyEvent.KEYCODE_BACK)
+                        event=new KeyEvent(event.getDownTime(),event.getEventTime(),event.getAction(),
+                            KeyEvent.KEYCODE_ESCAPE,event.getRepeatCount(),event.getMetaState(),
+                            event.getDeviceId(),event.getScanCode(),event.getFlags(),event.getSource());
+                } else if (event.getKeyCode()==KeyEvent.KEYCODE_BACK) {
+                    if(event.getAction()==KeyEvent.ACTION_UP && !event.isCanceled())dkBackground();
+                    return true;
+                }
+        ''')
+        assert s.count('moveTaskToBack(true)')==1
+        p.write_text(s)
+        PY
         cd builder/source/deckcraft/crates/ui-egui/src
         rustfmt --edition 2024 --emit stdout android_save_as.rs >/dev/null
         rustfmt --edition 2024 --emit stdout android_wheel.rs >/dev/null
         grep -Fq 'android_menu(app,ui)' ribbon/title_bar.rs
         grep -Fq 'app.saveAsDialog" => self.open_backstage' app/commands.rs
-    - name: Isolate application ID without changing JNI or Java namespaces
+    - name: Preserve original package and add attribution
       run: |
         set -eu
         mkdir -p "$HOME/.gradle/init.d" glass-notices
@@ -110,7 +157,7 @@ jobs:
         allprojects { p ->
             p.pluginManager.withPlugin('com.android.application') {
                 p.androidComponents.finalizeDsl { config ->
-                    config.defaultConfig.applicationIdSuffix = ".candidate.glassr1"
+                    // Original application ID
                     config.sourceSets.main.assets.srcDir(new File(System.getenv("GITHUB_WORKSPACE"), "glass-notices"))
                 }
             }
@@ -126,7 +173,7 @@ jobs:
         cd ../test-apk
         export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
         aapt dump badging *.apk > badging.txt
-        grep "^package: name='com.artcraft.deckcraft.candidate.glassr1'" badging.txt
+        grep "^package: name='com.artcraft.deckcraft'" badging.txt
         unzip -p *.apk lib/arm64-v8a/libdeckcraft_android.so > /tmp/dk.so
         unzip -p *.apk classes.dex > /tmp/dk.dex
         grep -aq 'dkHoverSample' /tmp/dk.dex
@@ -152,13 +199,13 @@ jobs:
         cp test-apk/*.apk isolated/deckcraft-glass-r1.apk
         apk=$(echo isolated/*.apk)
         aapt dump badging "$apk" > isolated/info.txt
-        grep -F "package: name='com.artcraft.deckcraft.candidate.glassr1'" isolated/info.txt
+        grep -F "package: name='com.artcraft.deckcraft'" isolated/info.txt
         grep -Fx "native-code: 'arm64-v8a'" isolated/info.txt
         apksigner verify --verbose --print-certs "$apk" > isolated/cert.txt
         unzip -p "$apk" assets/glass-license.txt | cmp - glass-notices/glass-license.txt
         sha256sum "$apk" > isolated/sha256.txt
     - uses: actions/upload-artifact@v4
       with:
-        name: deckcraft-glass-internal
+        name: deckcraft-presign
         path: isolated/
         retention-days: 7

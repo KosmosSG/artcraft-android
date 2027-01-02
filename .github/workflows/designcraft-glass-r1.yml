@@ -223,6 +223,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/designcraft-builder"
+          sed -i "s/tag+'-android.1'/tag+'-android.2'/g" "$GITHUB_WORKSPACE/glass-source/tools/artcraft_glass/port.py"
           python3 "$GITHUB_WORKSPACE/glass-source/tools/artcraft_glass/install.py" . designcraft
           bash build-debug.sh -designcraft -designcraft-v017 \
             -packagename=com.artcraft.designcraft \

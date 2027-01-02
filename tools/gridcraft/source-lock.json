@@ -1,0 +1,42 @@
+{
+  "app": "gridcraft",
+  "product_name": "GridCraft",
+  "upstream_repository": "storytold/gridcraft",
+  "official_release_tag": "v0.15.0",
+  "official_release_commit": "30b210b4ef03b30616923465efa70766cefba379",
+  "official_version": "0.15.0",
+  "android_revision": 1,
+  "version_name": "0.15.0-android.1",
+  "intended_release_tag": "gridcraft-v0.15.0-android.1-ctrlw-dcs-fix",
+  "intended_release_title": "GridCraft v0.15.0-android.1 — Upstream Update + Ctrl+W / D/C/S Fix Preserved",
+  "intended_release_apk": "GridCraft-v0.15.0-android.1-CTRL-W-DCS-FIX-arm64-v8a-SIGNED.apk",
+  "production_package": "com.artcraft.gridcraft",
+  "target_abi": "arm64-v8a",
+  "implementation_reference": "MostafaXS1/artcraft-android@ac54d62d9d2d6f663295a4afd8972a7a3e79f9af",
+  "icon_original_name": "Glossy Green Gc App Icon(4).png",
+  "icon_source_sha256": "ca4afce46b4a4d239c901697a13823b8333f92fddae8c0d1ce43de1965d870ca",
+  "icon_lettering": "Gc",
+  "icon_intended_repository_path": "assets/gridcraft/launcher-source.png",
+  "icon_committed": true,
+  "version_code_reserved": null,
+  "permanent_signing_certificate_sha256": null,
+  "permanent_key_backup_verified": false,
+  "build_approved": false,
+  "publish_approved": false,
+  "feature_requirements": {
+    "custom_font_import": true,
+    "shared_font_folder": true,
+    "manual_release_update_check": true,
+    "optional_startup_check": true,
+    "visible_update_status": true,
+    "approved_icon_required": true,
+    "per_app_signing_required": true
+  },
+  "icon_source_dimensions": [
+    1254,
+    1254
+  ],
+  "upstream_review_only": true,
+  "baseline_android_release_tag": "gridcraft-v0.11.1-android.4-ctrlw-dcs-fix",
+  "baseline_android_source_commit": "720fab9eaa178da485750009f1a2782026da6286"
+}

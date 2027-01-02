@@ -294,7 +294,7 @@ jobs:
           assert s.count("applicationId '{_groovy(namespace)}'")==1
           assert ".candidate_v0260a1" not in s and ".test'" not in s
           Path("builder/lib/android_project.py").write_text(s.replace(
-              "applicationId '{_groovy(namespace)}'", "applicationId 'com.artcraft.vectorcraft.candidate_hybrid216_r2'"))
+              "applicationId '{_groovy(namespace)}'", "applicationId 'com.artcraft.vectorcraft.candidate_hybrid216_r3'"))
           print("Isolated application ID set")
           PY
           python3 -m pip install --disable-pip-version-check 'Pillow==11.3.0'
@@ -426,8 +426,8 @@ jobs:
           monitor_pid=$!
           trap 'kill "$monitor_pid" 2>/dev/null || true; wait "$monitor_pid" 2>/dev/null || true' EXIT
           python3 pilot/tools/hybrid216/stage.py
-          rustc --edition=2024 --test builder/tools/native_pan_origin_v0252.rs -o "$RUNNER_TEMP/r2-pan-tests"
-          "$RUNNER_TEMP/r2-pan-tests"
+          rustc --edition=2024 --test builder/tools/native_pan_origin_v0252.rs -o "$RUNNER_TEMP/r3-pan-tests"
+          "$RUNNER_TEMP/r3-pan-tests"
           python3 candidate/tools/artcraft_glass/install.py builder vectorcraft
           # Finish inside the Actions deadline, with time to upload diagnostics.
           set +e
@@ -483,7 +483,7 @@ jobs:
           badging=Path("pre-sign/badging.txt").read_text()
           resources=Path("pre-sign/resources.txt").read_text()
           match=re.search(r"^package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'",badging,re.M)
-          assert match and match.groups()==("com.artcraft.vectorcraft.candidate_hybrid216_r2",os.environ["VERSION_CODE"],os.environ["VERSION_NAME"]),match
+          assert match and match.groups()==("com.artcraft.vectorcraft.candidate_hybrid216_r3",os.environ["VERSION_CODE"],os.environ["VERSION_NAME"]),match
           assert int(match.group(2)) > int(os.environ["LAST_PUBLISHED_CODE"])
           assert re.search(r"^launchable-activity: name='com\.artcraft\.vectorcraft\.VectorCraftActivity'",badging,re.M)
           sig=Path("pre-sign/signature.txt").read_text()
@@ -509,7 +509,7 @@ jobs:
           Path("pre-sign/verification.json").write_text(json.dumps(report,indent=2)+"\n")
           print("PASS: candidate package, correct ARM64, launcher, app identity, icon and version")
           PY
-          cp "$APK" "pre-sign/VectorCraft-v$VERSION_NAME-Hybrid-R2-ARM64-TEST.apk"
+          cp "$APK" "pre-sign/VectorCraft-v$VERSION_NAME-Hybrid-R3-ARM64-TEST.apk"
           (cd pre-sign && sha256sum *.apk > SHA256SUMS.txt)
           # Compare against prior test APK (163407944 bytes); this candidate
           # compresses native code in the package, extracting once on install.
@@ -542,7 +542,7 @@ jobs:
       - name: Upload verified isolated test APK and evidence
         uses: actions/upload-artifact@v4
         with:
-          name: VectorCraft-v0.27.0-android.1-Hybrid-R2-ARM64-TEST
+          name: VectorCraft-v0.27.0-android.1-Hybrid-R3-ARM64-TEST
           path: pre-sign/
           if-no-files-found: error
           retention-days: 7

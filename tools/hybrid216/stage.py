@@ -57,16 +57,20 @@ fn vc_menu_touch(ctx: &egui::Context, raw: &mut egui::RawInput, contact: &mut to
 """ + src[end:]
 shutil.copy(Path(__file__).with_name("touch_scroll.rs"), host)
 
-# Only reverse touchscreen vertical scrolling outside the document. Keep
-# horizontal movement, physical trackpads, modified wheels and pinch intact.
+# Winit reports the finger midpoint delta directly. Match one-finger Home
+# scrolling and retain R2 popup direction, canvas gains and trackpad routing.
 gain = Path("builder/tools/native_pan_origin_v0252.rs")
 pan = once(gain.read_text(), "    if origin.is_none() {", """    if origin == Some(VcPanOrigin::Glass) && !modified && (popup || !canvas) {
-        return (1.0, if popup { 1.0 } else { -1.0 });
+        return (1.0, 1.0);
     }
     if origin.is_none() {""")
 pan = once(pan, "        for origin in [glass, pad] {", """        assert_eq!(vc_pan_gain(glass, true, true, false), (1.0, 1.0));
         assert_eq!(vc_pan_gain(glass, true, false, false), (1.0, 1.0));
-        assert_eq!(vc_pan_gain(glass, false, false, false), (1.0, -1.0));
+        for dy in [-32.0_f32, 32.0] {
+            let (x, y) = vc_pan_gain(glass, false, false, false);
+            assert_eq!(x, 1.0);
+            assert_eq!(dy * y, dy, "Home must follow both fingers like a single drag");
+        }
         assert_eq!(vc_pan_gain(glass, false, false, true), (1.0, 1.0));
         for origin in [pad] {""")
 gain.write_text(pan)

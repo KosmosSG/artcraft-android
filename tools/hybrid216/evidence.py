@@ -13,7 +13,7 @@ identity = json.loads((out / "verification.json").read_text())
 size = apk.stat().st_size
 sha = hashlib.file_digest(apk.open("rb"), "sha256").hexdigest()
 assert identity["apk_sha256"] == sha
-assert identity["package"] == "com.artcraft.vectorcraft.candidate_hybrid216_r2"
+assert identity["package"] == "com.artcraft.vectorcraft.candidate_hybrid216_r3"
 assert identity["original_certificate_used"] is False
 src = Path("builder/source/vectorcraft/apps/vectorcraft-android/src")
 host = (src / "lib.rs").read_text()

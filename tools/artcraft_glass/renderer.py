@@ -411,13 +411,14 @@ def stage(egui):
     s=s[:i]+"    pub(crate) fn present(&self, output_frame: Option<&wgpu::SurfaceTexture>, encoder: &mut wgpu::CommandEncoder) {\n"+blit+"\n    }\n\n"+s[i:]
     p.write_text(s)
     p=wgpu/"winit.rs";s=p.read_text()
-    s=once(s,"    screen_capture_state: Option<CaptureState>,","    screen_capture_state: Option<CaptureState>,\n    dk_glass_state: Option<crate::artcraft_glass::GlassState>,")
-    s=once(s,"            screen_capture_state: None,","            screen_capture_state: None,\n            dk_glass_state: None,")
+    s=once(s,"    screen_capture_state: Option<CaptureState>,","    screen_capture_state: Option<CaptureState>,\n    glass_tilt: GlassTilt,\n    dk_glass_state: Option<crate::artcraft_glass::GlassState>,")
+    s=once(s,"            screen_capture_state: None,","            screen_capture_state: None,\n            glass_tilt: GlassTilt::default(),\n            dk_glass_state: None,")
     s=once(s,"        let mut capture_buffer = None;",'''        // DK_ANDROID_GLASS_DIAGNOSTICS_V4
         let marks=clipped_primitives.iter().filter(|p|crate::artcraft_glass::marker(p).is_some()).count();
         let capable=self.options.msaa_samples<=1 && self.options.depth_stencil_format.is_none()
             && surface_state.width<=4096 && surface_state.height<=4096;
         let glass_active=capable && marks>0;
+        self.glass_tilt.observe(&self.context,glass_active);
         let changed=self.context.data_mut(|d| {
             let visible=egui::Id::new("dk.glass.active");
             let switched=d.get_temp::<bool>(visible)!=Some(glass_active);
@@ -439,6 +440,111 @@ def stage(egui):
     s=once(s,anchor,SEGMENT+anchor)
     anchor="            if capture && let Some(capture_state) = &mut self.screen_capture_state {"
     s=once(s,anchor,"            }\n            if glass_active && !capture && let Some(state)=&self.screen_capture_state { state.present(output_frame.as_ref(),&mut encoder); }\n"+anchor)
+    s+=r'''
+// Android gravity affects only the reflection direction, never document input.
+// Lifetime belongs to the painter. Dropping the token stops the queue even on teardown.
+#[derive(Default)]
+struct GlassTilt {
+    lease: Option<std::sync::Arc<()>>,
+}
+impl GlassTilt {
+    fn observe(&mut self, context: &egui::Context, visible: bool) {
+        if !visible || !context.input(|i| i.focused) {
+            self.lease = None;
+            return;
+        }
+        #[cfg(target_os="android")]
+        if self.lease.is_none() {
+            let token = std::sync::Arc::new(());
+            let live = std::sync::Arc::downgrade(&token);
+            let ctx = context.clone();
+            self.lease = Some(token);
+            // Failure to start leaves the shader's fixed light intact.
+            let _ = std::thread::Builder::new().name("GlassGravity".into()).spawn(move || {
+                glass_gravity::listen(live,ctx);
+            });
+        }
+    }
+}
+
+#[cfg(target_os="android")]
+mod glass_gravity {
+    use std::ffi::c_void;
+    type Handle = *mut c_void;
+
+    // ASensorEvent header and payload union, with the NDK's four reserved words.
+    #[repr(C)]
+    #[derive(Default)]
+    struct Event {
+        version: i32, sensor: i32, kind: i32, reserved: i32,
+        timestamp: i64, data: [f32;16], flags: u32, padding: [u32;3],
+    }
+    const _: () = assert!(std::mem::size_of::<Event>() == 104);
+    #[link(name="android")]
+    unsafe extern "C" {
+        fn ALooper_prepare(options:i32) -> Handle;
+        fn ALooper_pollOnce(timeout:i32,fd:*mut i32,events:*mut i32,data:*mut Handle) -> i32;
+        fn ASensorManager_getInstance() -> Handle;
+        fn ASensorManager_getDefaultSensor(manager:Handle,kind:i32) -> Handle;
+        fn ASensorManager_createEventQueue(manager:Handle,looper:Handle,id:i32,
+            callback:Option<unsafe extern "C" fn(i32,i32,Handle)->i32>,data:Handle) -> Handle;
+        fn ASensorManager_destroyEventQueue(manager:Handle,queue:Handle) -> i32;
+        fn ASensorEventQueue_registerSensor(queue:Handle,sensor:Handle,period:i32,latency:i64) -> i32;
+        fn ASensorEventQueue_getEvents(queue:Handle,event:*mut Event,count:usize) -> isize;
+        fn ASensorEventQueue_disableSensor(queue:Handle,sensor:Handle) -> i32;
+    }
+    struct Queue(Handle,Handle,Handle);
+    impl Drop for Queue {
+        fn drop(&mut self) {
+            // SAFETY: all handles checked for null and owned on this thread.
+            unsafe {
+                ASensorEventQueue_disableSensor(self.1,self.2);
+                ASensorManager_destroyEventQueue(self.0,self.1);
+            }
+        }
+    }
+    pub(super) fn listen(live:std::sync::Weak<()>,ctx:egui::Context) {
+        use std::ptr::null_mut;
+        // SAFETY: looper is local to this dedicated thread. No pointers escape it.
+        // The queue has no native callback. Each read supplies one aligned NDK event.
+        unsafe {
+            let manager=ASensorManager_getInstance();
+            if manager.is_null() {return;}
+            let gravity=ASensorManager_getDefaultSensor(manager,9);
+            if gravity.is_null() {return;}
+            let looper=ALooper_prepare(1);
+            if looper.is_null() {return;}
+            let queue=ASensorManager_createEventQueue(manager,looper,1,None,null_mut());
+            if queue.is_null() {return;}
+            let _guard=Queue(manager,queue,gravity);
+            if ASensorEventQueue_registerSensor(queue,gravity,80000,0)<0 {return;}
+            let key=egui::Id::new("dk.glass.light");
+            let mut last=ctx.data(|d|d.get_temp::<[f32;2]>(key)).unwrap_or([0.866,0.5]);
+            let mut angle=last[1].atan2(last[0]);
+            while live.strong_count()!=0 {
+                let id=ALooper_pollOnce(350,null_mut(),null_mut(),null_mut());
+                if id == -4 { break; }
+                if id!=1 {continue;}
+                let mut ev=Event::default();
+                let mut target=None;
+                while ASensorEventQueue_getEvents(queue,&mut ev,1)==1 {
+                    if ev.kind==9 && ev.data[0].is_finite() && ev.data[1].is_finite() {
+                        target=Some(0.524+0.070*ev.data[0]-0.045*ev.data[1]);
+                    }
+                }
+                let Some(target)=target else {continue};
+                angle+=(target-angle)*0.42;
+                let next=[angle.cos(),angle.sin()];
+                if (next[0]-last[0]).hypot(next[1]-last[1])<0.035 {continue;}
+                if live.strong_count()==0 || !ctx.input(|i|i.focused) {continue;}
+                last=next;
+                ctx.data_mut(|d|d.insert_temp(key,next));
+                ctx.request_repaint();
+            }
+        }
+    }
+}
+'''
     p.write_text(s)
     print("PASS: staged GPU region blur and edge lens; actual device rendering pending")
 

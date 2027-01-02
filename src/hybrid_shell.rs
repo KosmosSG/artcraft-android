@@ -137,6 +137,7 @@ pub fn virtualized_row_range(
 
 #[derive(Debug, Default)]
 pub struct HybridShellState {
+    material: u8,
     active_modal: ActiveModal,
     files: Vec<PathBuf>,
     file_filter: String,
@@ -155,6 +156,14 @@ pub struct HybridShellState {
 }
 
 impl HybridShellState {
+    /// The host resolves GPU support and the current Standard/Regular/Clear preference.
+    pub fn set_material(&mut self, mode: u8) {
+        if self.material != mode {
+            self.material = mode;
+            self.dirty = true;
+        }
+    }
+
     pub fn active_modal(&self) -> ActiveModal {
         self.active_modal
     }
@@ -251,6 +260,7 @@ impl HybridShellState {
     /// Draw chrome only; this does not allocate or replace the app's canvas.
     /// Use one state per editor and a stable, unique ID for that editor.
     pub fn show(&mut self, ctx: &Context, id: Id) -> ShellOutput {
+        ctx.data_mut(|d| d.insert_temp(Id::unique("hybrid.material"), self.material));
         let frame = ctx.cumulative_frame_nr();
         let was_blocked = self.modal_blocks_canvas() || self.blocked_frame == Some(frame);
         let content = ctx.content_rect();
@@ -601,16 +611,17 @@ fn top_bar_disabled(ctx: &Context, id: Id, content: Rect) {
 fn render_top_bar(ctx: &Context, id: Id, content: Rect, enabled: bool) -> Option<ActiveModal> {
     Area::new(id.with("top-bar"))
         .order(Order::Middle)
-        .fixed_pos(content.min + vec2(TOUCH_GAP_DP, TOUCH_GAP_DP))
+        .fixed_pos(content.min + vec2(((content.width() - 272.0) * 0.5).max(TOUCH_GAP_DP), 64.0))
         .movable(false)
         .fade_in(false)
         .enabled(enabled)
         .show(ctx, |ui| {
+            let slot = ui.painter().add(egui::Shape::Noop);
             let frame = Frame::NONE
                 .inner_margin(8)
-                .fill(ui.visuals().panel_fill)
+                .fill(Color32::TRANSPARENT)
                 .corner_radius(12);
-            frame
+            let bar = frame
                 .show(ui, |ui| {
                     touch_spacing(ui);
                     ui.set_max_width(
@@ -629,10 +640,26 @@ fn render_top_bar(ctx: &Context, id: Id, content: Rect, enabled: bool) -> Option
                         }
                     });
                     modal
-                })
-                .inner
+                });
+            ui.painter().set(slot, panel_shape(ui, bar.response.rect));
+            bar.inner
         })
         .inner
+}
+
+fn panel_shape(ui: &Ui, rect: Rect) -> egui::Shape {
+    let mode = ui.ctx().data(|d| d.get_temp::<u8>(Id::unique("hybrid.material")).unwrap_or(0));
+    let color = ui.visuals().panel_fill;
+    let solid = |fill| egui::Shape::rect_filled(rect, 12, fill);
+    if mode == 0 {
+        return solid(color);
+    }
+    let tint = solid(color.gamma_multiply(if mode == 2 { 0.32 } else { 0.65 }));
+    type Lens = fn(Rect, bool, bool) -> egui::Shape;
+    if let Some(surface) = ui.ctx().data(|d| d.get_temp::<Lens>(Id::unique("hybrid.lens"))) {
+        return egui::Shape::Vec(vec![surface(rect, false, ui.visuals().dark_mode), tint]);
+    }
+    tint
 }
 
 fn bottom_padding(content: Rect, viewport: Rect, host_inset_dp: f32) -> f32 {
@@ -707,7 +734,7 @@ fn surface<R>(ctx: &Context, id: Id, rect: Rect, contents: impl FnOnce(&mut Ui) 
             ui.set_min_size(rect.size());
             ui.set_max_size(rect.size());
             ui.set_clip_rect(rect);
-            ui.painter().rect_filled(rect, 12, ui.visuals().panel_fill);
+            ui.painter().add(panel_shape(ui, rect));
             ui.scope_builder(UiBuilder::new().max_rect(rect.shrink(TOUCH_GAP_DP)), |ui| {
                 touch_spacing(ui);
                 contents(ui)
@@ -723,8 +750,8 @@ mod tests {
 
     #[test]
     fn touch_targets_and_gaps() {
-        assert!(MIN_TOUCH_DP >= 48.0);
-        assert!(TOUCH_GAP_DP >= 8.0);
+        const { assert!(MIN_TOUCH_DP >= 48.0) };
+        const { assert!(TOUCH_GAP_DP >= 8.0) };
         assert_eq!(FILE_ROW_DP, 56.0);
         assert_eq!(LAYER_ROW_DP, 48.0);
     }

@@ -1,7 +1,7 @@
-name: PhotoCraft isolated ARM64 glass
+name: photocraft 0.24.6-android.5 production payload
 on:
   push:
-    branches: [candidate/photocraft-glass-optics-r1]
+    branches: [promotion/photocraft-glass-20270103]
 permissions:
   contents: read
   actions: read
@@ -82,10 +82,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$GITHUB_REF" = "refs/heads/candidate/photocraft-glass-optics-r1"
+          test "$GITHUB_REF" = "refs/heads/promotion/photocraft-glass-20270103"
           git merge-base --is-ancestor 1916d0cfb11c46e6862a0dec621f3efc34dc8b57 HEAD
           test "$(git rev-list -n 1 photocraft-v0.24.6-android.3)" = "852f9875ca6094727e0fef863dab881fda4bb100"
-          sed -i 's/0\.24\.6-android\.2/0.24.6-android.4/g' tools/pc_glass/stage.py
+          sed -i 's/0\.24\.6-android\.2/0.24.6-android.5/g' tools/pc_glass/stage.py
           test "$(git rev-list -n 1 photocraft-v0.24.2-android.5)" = "$RELEASE_BASELINE"
           git merge-base --is-ancestor "$RELEASE_BASELINE" HEAD
           test "$(git rev-list -n 1 photocraft-v0.24.3-android.7)" = "$PUBLISHED_ANDROID7"
@@ -1653,7 +1653,7 @@ jobs:
           # Stage with the same adapter prepare script as build-common.sh,
           # then javac the entire staged Java tree, not merely the helper.
           bash adapters/photocraft/prepare.sh photocraft PhotoCraft source/photocraft release "com.artcraft.photocraft"
-          grep -F 'version = "0.24.6-android.4"' source/photocraft/apps/photocraft-android/Cargo.toml
+          grep -F 'version = "0.24.6-android.5"' source/photocraft/apps/photocraft-android/Cargo.toml
           JAVA_ROOT=source/photocraft/apps/photocraft-android/java
           ACTIVITY="$JAVA_ROOT/com/artcraft/photocraft/PhotoCraftActivity.java"
           cmp "$ACTIVITY" adapters/photocraft/java/com/artcraft/photocraft/PhotoCraftActivity.java
@@ -1705,8 +1705,13 @@ jobs:
           assert s.count(old)==1,"Unexpected ndk-build2 1.5.0 serializer"
           new=old+'''
                   // PhotoCraft test candidate only; preserve generated content.
-                  if self.package == "com.artcraft.photocraft.candidate.glassr1" {
+                  if self.package == "com.artcraft.photocraft" {
                       assert!(buf.matches("<application").count() == 1);
+                      let prefix = r#"android:versionCode=""#;
+                      let start = buf.find(prefix).expect("versionCode") + prefix.len();
+                      let end = start + buf[start..].find('"').unwrap();
+                      assert!(buf[start..end].parse::<u32>().is_ok());
+                      buf.replace_range(start..end, "16790026");
                       assert!(!buf.contains("android:enableOnBackInvokedCallback="));
                       let filter = r#"<intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="content"/><data android:scheme="file"/><data android:mimeType="image/*"/><data android:mimeType="application/x-photocraft"/><data android:mimeType="application/vnd.adobe.photoshop"/><data android:mimeType="application/octet-stream"/><data android:mimeType="application/pdf"/></intent-filter><intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="text/plain"/><data android:mimeType="image/*"/></intent-filter>"#;
                       assert_eq!(buf.matches("</activity>").count(), 1, "expected one PhotoCraft activity");
@@ -1746,7 +1751,7 @@ jobs:
           set -euo pipefail
           export ARTCRAFT_TARGET_SDK=35 ARTCRAFT_BUILD_TOOLS_VERSION=35.0.0
           export CARGO_BUILD_JOBS=2 CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_STRIP=symbols
-          export PHOTOCRAFT_OVERRIDE_VERSION=0.24.6-android.4
+          export PHOTOCRAFT_OVERRIDE_VERSION=0.24.6-android.5
           mkdir -p keys
           test ! -e keys/artcraft-builder.jks
           python3 - <<'PY' > keys/.keystore-password
@@ -1759,7 +1764,7 @@ jobs:
           chmod 600 keys/artcraft-builder.jks
           EXPECTED_CERT="$(keytool -exportcert -keystore keys/artcraft-builder.jks -alias artcraftbuilder -storepass "$TEST_KEY_PASSWORD" | sha256sum | awk '{print tolower($1)}')"
           echo "EXPECTED_CERT=$EXPECTED_CERT" >> "$GITHUB_ENV"
-          bash build.sh -photocraft -packagename=com.artcraft.photocraft.candidate.glassr1
+          bash build.sh -photocraft -packagename=com.artcraft.photocraft
           SDK="$ANDROID_HOME/build-tools/35.0.0"
           APK=output/photocraft-0.24.6.apk
           mkdir -p assets
@@ -1770,12 +1775,12 @@ jobs:
           unzip -p "$APK" assets/glass-license.txt | cmp - tools/pc_glass/glass-license.txt
           test -s output/photocraft-0.24.6.apk
           mkdir -p verified
-          cp output/photocraft-0.24.6.apk verified/PhotoCraft-v0.24.6-android.4-ARM64-TEMP-SIGNED.apk
+          cp output/photocraft-0.24.6.apk verified/PhotoCraft-v0.24.6-android.5-ARM64-TEMP-SIGNED.apk
       - name: Verify candidate APK package, version, ABI and disposable signature
         shell: bash
         run: |
           set -euo pipefail
-          APK=verified/PhotoCraft-v0.24.6-android.4-ARM64-TEMP-SIGNED.apk
+          APK=verified/PhotoCraft-v0.24.6-android.5-ARM64-TEMP-SIGNED.apk
           AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
           APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           "$AAPT" dump badging "$APK" | tee verified/package.txt
@@ -1790,9 +1795,9 @@ jobs:
                   assert marker in dex,marker
           print("PASS: packaged Back handling, Save As formats and native browser bridge verified")
           PY
-          grep -Fq "name='com.artcraft.photocraft.candidate.glassr1'" verified/package.txt
-          grep -Fq "versionName='0.24.6-android.4'" verified/package.txt
-          grep -Eq "versionCode='[0-9]+'" verified/package.txt
+          grep -Fq "name='com.artcraft.photocraft'" verified/package.txt
+          grep -Fq "versionName='0.24.6-android.5'" verified/package.txt
+          grep -Eq "versionCode='16790026'" verified/package.txt
           grep -Fq 'android.permission.INTERNET' verified/manifest.txt
           grep -Fq 'android.intent.action.SEND' verified/manifest.txt
           grep -Fq 'android.intent.action.VIEW' verified/manifest.txt
@@ -1823,7 +1828,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: photocraft-glass-internal
+          name: photocraft-presign
           path: verified/
           retention-days: 7
       - if: always()

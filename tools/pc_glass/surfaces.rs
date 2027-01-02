@@ -12,7 +12,7 @@ fn pc_panel(rect: Rect, band: f32, alpha:u8) -> Shape {
 
 // Read once at Android startup, never on a paint or hover event.
 static PC_PATH: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
-static PC_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static PC_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Initialize the appearance from Android private storage.
 pub fn pc_load_appearance(dir: &std::path::Path) {
@@ -20,11 +20,12 @@ pub fn pc_load_appearance(dir: &std::path::Path) {
     PC_CLEAR.store(std::fs::read_to_string(path.with_extension("material")).map_or(true,|s|s.trim()!="regular"),std::sync::atomic::Ordering::Release);
     let mode = std::fs::read_to_string(path.with_extension("cursor")).ok()
         .and_then(|s|s.trim().parse::<u8>().ok()).filter(|v| *v < 3).unwrap_or(2);
+    PC_WHEEL_STYLE.store(std::fs::read_to_string(path.with_extension("wheel-style")).ok().and_then(|s|s.trim().parse::<u8>().ok()).filter(|v|*v<=3).unwrap_or(0),std::sync::atomic::Ordering::Release);
     PC_CURSOR.store(mode,std::sync::atomic::Ordering::Release);
-    PC_ENABLED.store(std::fs::read_to_string(path).map_or(true,|v|v.trim()!="off"), std::sync::atomic::Ordering::Release);
+    PC_ENABLED.store(std::fs::read_to_string(path).map_or(false,|v|v.trim()!="off"), std::sync::atomic::Ordering::Release);
 }
 
-/// Clear Liquid Glass is the default for new installs.
+/// Standard is the default for new installs.
 pub fn pc_glass_enabled() -> bool {
     PC_ENABLED.load(std::sync::atomic::Ordering::Acquire)
 }
@@ -131,9 +132,9 @@ pub fn pc_compass(rect:Rect) -> Shape { pc_panel(rect,-42.0,255) }
 /// Restyle only the wheel editor's controls. Reuse their precise painted geometry
 /// so scrolling, focus, drag values, icons and hit targets remain untouched.
 pub fn pc_wheel_controls(ui:&crate::Ui, first:ShapeIdx) {
-    if !pc_glass_enabled() { return; }
+    if pc_wheel_mode()==0 { return; }
     let dark = ui.visuals().dark_mode;
-    let clear = pc_clear();
+    let clear = pc_wheel_mode()==2;
     fn decorate(shape:&mut Shape,dark:bool,clear:bool) {
         let (rect,round)=match shape {
             Shape::Vec(group) => { for child in group {decorate(child,dark,clear);} return; }
@@ -197,4 +198,35 @@ pub fn pc_style_controls(painter:&crate::Painter, slot:ShapeIdx, dark:bool, popu
             list.mutate_shape(ShapeIdx(idx),|entry|decorate(&mut entry.shape,dark,popup));
         }
     });
+}
+
+static PC_WHEEL_STYLE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+pub fn pc_wheel_mode() -> u8 {
+    match PC_WHEEL_STYLE.load(std::sync::atomic::Ordering::Acquire) {
+        0 if !pc_glass_enabled() => 0,
+        0 if pc_clear() => 2,
+        0 => 1,
+        n => n - 1,
+    }
+}
+pub fn pc_wheel_picker(ui: &mut crate::Ui) {
+    let mut choice = PC_WHEEL_STYLE.load(std::sync::atomic::Ordering::Acquire);
+    let old = choice;
+    let labels = ["Follow panel style","Standard","Liquid Glass – Regular","Liquid Glass – Clear"];
+    crate::ComboBox::from_label("Wheel style").selected_text(labels[choice as usize]).show_ui(ui, |ui| {
+        for (i,label) in labels.iter().enumerate() {
+            ui.selectable_value(&mut choice, i as u8, *label);
+        }
+    });
+    if old != choice {
+        if let Some(path) = PC_PATH.get() {
+            let tmp = path.with_extension("wheel-style.tmp");
+            if std::fs::write(&tmp,choice.to_string()).and_then(|_|std::fs::rename(tmp,path.with_extension("wheel-style"))).is_err() {
+                ui.label("Could not save wheel style");
+                return;
+            }
+        }
+        PC_WHEEL_STYLE.store(choice,std::sync::atomic::Ordering::Release);
+        ui.ctx().request_repaint();
+    }
 }

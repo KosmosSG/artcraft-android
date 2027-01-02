@@ -245,13 +245,13 @@ if __name__ == '__main__':
     s = edit(s,anchor,'if let Some(dir) = files_dir.as_deref() { egui::layers::pc_load_appearance(dir); }\n        '+anchor)
     i = s.index('painter.circle_filled(c, R * scale,')
     j = s.index('for i in 0..8 {',i)
-    s = s[:i]+'''let glass = egui::layers::pc_glass_enabled();
+    s = s[:i]+'''let glass = egui::layers::pc_wheel_mode()!=0;
                 if !glass {
                     '''+s[i:j]+'''
                 } else {
                 let mut disk = egui::epaint::Mesh::with_texture(egui::TextureId::User(u64::MAX-42));
                 let band = if dark { -36.0 } else { -38.0 };
-                let material = if egui::layers::pc_clear() {2.0} else {0.0};
+                let material = if egui::layers::pc_wheel_mode()==2 {2.0} else {0.0};
                 disk.add_rect_with_uv(egui::Rect::from_center_size(c,vec2(2.0*R*scale,2.0*R*scale)),
                     egui::Rect::from_min_max(egui::pos2(band,material),egui::pos2(band+1.0,material+1.0)),
                     Color32::from_white_alpha((255.0*self.opacity_percent/100.0) as u8));
@@ -284,7 +284,8 @@ if __name__ == '__main__':
     s = edit(s,'FontId::proportional(11.0), theme.text_dim);','FontId::proportional(11.0), if glass {theme.text} else {theme.text_dim});')
     anchor='                for slot in 0..8 {'
     i=s.index(anchor,s.index('let customize_response = egui::Window::new'))
-    s=s[:i]+'''                let wheel_layer = ui.layer_id();
+    s=s[:i]+'''                egui::layers::pc_wheel_picker(ui);
+                let wheel_layer = ui.layer_id();
                 let first_control = ui.ctx().graphics_mut(|g|g.entry(wheel_layer).next_idx());
 '''+s[i:]
     anchor='                ui.label("Actual-size preview appears beside this window.");'
@@ -327,29 +328,19 @@ if __name__ == '__main__':
     brand = up/'crates/ui-egui/src/panels/brand.rs'
     anchor = 'ui.menu_button("Appearance", |ui| {'
     brand.write_text(edit(brand.read_text(),anchor,anchor+'''
-                let mut glass = egui::layers::pc_glass_enabled();
-                if ui.checkbox(&mut glass, "Liquid Glass menus").changed() {
-                    if let Err(err) = egui::layers::pc_set_appearance(glass) {
-                        ui.label(format!("Could not save appearance ({err})"));
-                    } else {
-                        ui.ctx().request_repaint();
-                        ui.close();
-                    }
+                let old = if !egui::layers::pc_glass_enabled() {0u8} else if egui::layers::pc_clear() {2} else {1};
+                let mut mode = old;
+                for (value,label) in [(0u8,"Standard"),(1,"Liquid Glass – Regular"),(2,"Liquid Glass – Clear")] {
+                    ui.radio_value(&mut mode,value,label);
                 }
-                if glass {
-                    ui.menu_button("Glass material", |ui| {
-                        let mut clear=egui::layers::pc_clear();
-                        for (value,name) in [(false,"Regular"),(true,"Clear")] {
-                            if ui.radio_value(&mut clear,value,name).changed() {
-                                if let Err(err)=egui::layers::pc_set_clear(clear) {
-                                    ui.label(format!("Could not save glass material ({err})"));
-                                } else {
-                                    ui.ctx().request_repaint();
-                                    ui.close();
-                                }
-                            }
-                        }
-                    });
+                if mode != old {
+                    let material = if mode==0 {Ok(())} else {egui::layers::pc_set_clear(mode==2)};
+                    if let Err(err) = material.and_then(|_|egui::layers::pc_set_appearance(mode!=0)) {
+                        ui.label(format!("Could not save appearance ({err})"));
+                    }
+                    ui.ctx().request_repaint();
+                }
+                if mode != 0 {
                     ui.menu_button("Stylus hover cursor", |ui| {
                         let mut style = egui::layers::pc_cursor_style();
                         for (value,name) in [(0,"Clear"),(1,"Ice blue"),(2,"Clear + Precision")] {

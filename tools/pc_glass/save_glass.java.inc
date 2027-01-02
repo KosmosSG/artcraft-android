@@ -1,5 +1,5 @@
     private boolean pcGlassForSave() {
-        if (!new File(appStorageDir(), "photocraft-glass-v1").exists()) return true;
+        if (!new File(appStorageDir(), "photocraft-glass-v1").exists()) return false;
         try (java.io.FileInputStream in = new java.io.FileInputStream(
                 new File(appStorageDir(), "photocraft-glass-v1"))) {
             return in.read() == 'o' && in.read() == 'n' && in.read() == -1;

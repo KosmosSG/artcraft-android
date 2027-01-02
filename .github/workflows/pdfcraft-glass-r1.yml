@@ -1,7 +1,7 @@
-name: PDFCraft glass ARM64 candidate
+name: pdfcraft 0.23.2-android.5 production payload
 on:
   push:
-    branches: [candidate/pdfcraft-glass-optics-r1]
+    branches: [promotion/pdfcraft-glass-20270103]
     paths:
       - tools/pdf_glass/**
       - '.github/workflows/pdfcraft-glass-r1.yml'
@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   upstream-input:
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/candidate/pdfcraft-glass-optics-r1'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/promotion/pdfcraft-glass-20270103'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -102,16 +102,16 @@ jobs:
         run: xvfb-run -a cargo test --locked -p pdfcraft-ui-egui --test it file_open_returns_at_once_and_opens_the_pick_when_preparation_finishes -- --test-threads=1
   candidate:
     needs: upstream-input
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/candidate/pdfcraft-glass-optics-r1'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/promotion/pdfcraft-glass-20270103'
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     env:
       PDFCRAFT_BASELINE_SHA: 0c6c55a14ed304c7465d953b5602539499c9b529
-      PDFCRAFT_ANDROID_VERSION_NAME: 0.23.2-android.4
-      PDFCRAFT_ANDROID_TEST_PACKAGE: com.artcraft.pdfcraft.v0232a4test
+      PDFCRAFT_ANDROID_VERSION_NAME: 0.23.2-android.5
+      PDFCRAFT_ANDROID_TEST_PACKAGE: com.artcraft.pdfcraft
       PDFCRAFT_REF: v0.23.2
       PDFCRAFT_SHA: 1955e5635f37405e001a086eb00f06762d3296a7
-      EXPECTED_EPHEMERAL_VERSION_CODE: '16783109'
+      EXPECTED_EPHEMERAL_VERSION_CODE: '16783110'
 
     steps:
       - name: Checkout the protected-baseline candidate
@@ -268,8 +268,8 @@ jobs:
           set -euo pipefail
           test ! -e keys/artcraft-builder.jks
           test ! -e keys/.keystore-password
-          test "$PDFCRAFT_ANDROID_TEST_PACKAGE" != "com.artcraft.pdfcraft"
-          test "$PDFCRAFT_ANDROID_TEST_PACKAGE" = "com.artcraft.pdfcraft.v0232a4test"
+          test "$PDFCRAFT_ANDROID_TEST_PACKAGE" = "com.artcraft.pdfcraft"
+          test "$PDFCRAFT_ANDROID_TEST_PACKAGE" = "com.artcraft.pdfcraft"
           python3 - <<'PY'
           from pathlib import Path
           p=Path('lib/build-common.sh')
@@ -304,9 +304,6 @@ jobs:
           grep -q "package: name='$PDFCRAFT_ANDROID_TEST_PACKAGE'" output/pdfcraft-badging.txt
           grep -q "versionName='$PDFCRAFT_ANDROID_VERSION_NAME'" output/pdfcraft-badging.txt
           grep -q "versionCode='$EXPECTED_EPHEMERAL_VERSION_CODE'" output/pdfcraft-badging.txt
-          if grep -q "package: name='com.artcraft.pdfcraft'" output/pdfcraft-badging.txt; then
-            echo "::error::Candidate unexpectedly uses the production package ID"; exit 1
-          fi
           unzip -Z1 "$APK" | tee output/pdfcraft-archive.txt
           grep -q '^lib/arm64-v8a/.*\.so$' output/pdfcraft-archive.txt
           if grep -Eq '^lib/(armeabi-v7a|x86|x86_64)/' output/pdfcraft-archive.txt; then
@@ -328,7 +325,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: pdfcraft-glass-internal
+          name: pdfcraft-presign
           path: |
             output/pdfcraft-0.23.2.apk
             output/pdfcraft-badging.txt

@@ -73,13 +73,13 @@ jobs:
         \ Regular or Liquid Glass \u2013 Clear in Appearance. Standard is the default for new settings.\n- Use the Stylus Wheel's own appearance setting or follow\
         \ the panel style.\n- Glass highlights respond to device tilt on supported hardware.\n- Swipe inward from either screen edge to minimise the editor. Physical\
         \ Escape remains separate.\n\nThe owner tested the glass candidates. The final signed package and edge gestures have not been independently device-tested.\
-        \ Install over the previous stable version using the same app identity.\n\nSHA-256: $sha\nEND\ngh release create \"$TAG\" -R \"$PUBLIC\" --draft --target\
-        \ \"$GITHUB_SHA\" --title \"$appname v$VERSION\" --notes-file notes --latest=false \"verified/$APK_NAME\" verified/SHA256SUMS.txt verified/verification.json\n\
-        gh api --paginate \"repos/$PUBLIC/releases?per_page=100\" --slurp | jq --arg tag \"$TAG\" '[.[][] | select(.tag_name==$tag)] | select(length==1) | .[0]' |\
-        \ jq -e --arg n \"$APK_NAME\" --arg h \"sha256:$sha\" '.draft and (.assets|length)==3 and any(.assets[];.name==$n and .digest==$h and .state==\"uploaded\"\
-        )'\ngh release edit \"$TAG\" -R \"$PUBLIC\" --draft=false --latest=false\ngh api \"repos/$PUBLIC/releases/tags/$TAG\" | jq -e --arg n \"$APK_NAME\" --arg\
-        \ h \"sha256:$sha\" '(.draft==false and .prerelease==false) and any(.assets[]; .name==$n and .digest==$h)'\ngh api \"repos/$PUBLIC/git/ref/tags/$TAG\" --jq\
-        \ .object.sha | grep -Fx \"$GITHUB_SHA\"\n"
+        \ Install over the previous stable version using the same app identity.\n\nSHA-256: $sha\nEND\ntest \"$(gh api \"repos/$PUBLIC/commits/promotion/wordcraft-glass-20270103\"\
+        \ --jq .sha)\" = \"$SOURCE\"\ngh release create \"$TAG\" -R \"$PUBLIC\" --draft --target promotion/wordcraft-glass-20270103 --title \"$appname v$VERSION\"\
+        \ --notes-file notes --latest=false \"verified/$APK_NAME\" verified/SHA256SUMS.txt verified/verification.json\ngh api --paginate \"repos/$PUBLIC/releases?per_page=100\"\
+        \ --slurp | jq --arg tag \"$TAG\" '[.[][] | select(.tag_name==$tag)] | select(length==1) | .[0]' | jq -e --arg n \"$APK_NAME\" --arg h \"sha256:$sha\" '.draft\
+        \ and (.assets|length)==3 and any(.assets[];.name==$n and .digest==$h and .state==\"uploaded\")'\ngh release edit \"$TAG\" -R \"$PUBLIC\" --draft=false --latest=false\n\
+        gh api \"repos/$PUBLIC/releases/tags/$TAG\" | jq -e --arg n \"$APK_NAME\" --arg h \"sha256:$sha\" '(.draft==false and .prerelease==false) and any(.assets[];\
+        \ .name==$n and .digest==$h)'\ngh api \"repos/$PUBLIC/git/ref/tags/$TAG\" --jq .object.sha | grep -Fx \"$SOURCE\"\n"
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}

@@ -13,7 +13,7 @@ identity = json.loads((out / "verification.json").read_text())
 size = apk.stat().st_size
 sha = hashlib.file_digest(apk.open("rb"), "sha256").hexdigest()
 assert identity["apk_sha256"] == sha
-assert identity["package"] == "com.artcraft.vectorcraft.candidate_hybrid216_r3"
+assert identity["package"] == "com.artcraft.vectorcraft"
 assert identity["original_certificate_used"] is False
 src = Path("builder/source/vectorcraft/apps/vectorcraft-android/src")
 host = (src / "lib.rs").read_text()
@@ -35,10 +35,10 @@ records = {
     "gpu": ("Inspect glass renderer integration", "Glass callback and attribution present", "Check Adreno rendering and Light/Dark modes"),
     "input": ("Compile cancellation and input gate", "Raw event filtering and tool cancellation present", "Test simultaneous pen, pinch, keyboard, Back and dismissal"),
     "battery_thermal": ("Review idle scheduling", "No polling timer added to shell", "Measure idle wakeups and sustained temperature"),
-    "security": ("Verify package and apksigner identity", identity["package"] + " " + identity["test_certificate_sha256"], "Verify side-by-side install and SAF URI isolation"),
+    "security": ("Verify package and apksigner identity", identity["package"] + " " + identity["test_certificate_sha256"], "Verify update installation and SAF URI isolation"),
     "ui_ux": ("Run geometry and inset tests", "Shell tests passed on pinned egui", "Check touch targets and navigation bars on both tablets"),
     "apk_size": ("Measure compressed ARM64 APK", str(size) + " bytes", "Check installed footprint"),
-    "regression": ("Run pinned tests, strict shell Clippy and adapter checks", "Native pilot marker found, Save As and Back suppression verified in DEX", "Verify Save As, Customize Wheel and all exports")
+    "regression": ("Run pinned tests, strict shell Clippy and adapter checks", "Native pilot marker found, Save As and edge Back minimisation verified in DEX", "Verify Save As, Customize Wheel and all exports")
 }
 report = dict(schema_version=1, app="vectorcraft", source_commit=os.environ["GITHUB_SHA"],
               apk_sha256=sha, apk_size_bytes=size, baseline="vectorcraft-v0.27.0-android.1",

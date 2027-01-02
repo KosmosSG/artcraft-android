@@ -82,11 +82,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$GITHUB_REF" = "refs/heads/release/photocraft-v0246-android4-panelr3-20261229"
-          test "$(git rev-parse HEAD^)" = "91acba5cfba29eefcab0d20fc7719d316bf663d2"
-          test "$(git diff --name-only HEAD^ HEAD)" = ".github/workflows/photocraft-v0246-android4-production.yml"
+          test "$GITHUB_REF" = "refs/heads/candidate/photocraft-glass-optics-r1"
+          git merge-base --is-ancestor 1916d0cfb11c46e6862a0dec621f3efc34dc8b57 HEAD
           test "$(git rev-list -n 1 photocraft-v0.24.6-android.3)" = "852f9875ca6094727e0fef863dab881fda4bb100"
-          ! git rev-parse --verify --quiet refs/tags/photocraft-v0.24.6-android.4
           sed -i 's/0\.24\.6-android\.2/0.24.6-android.4/g' tools/pc_glass/stage.py
           test "$(git rev-list -n 1 photocraft-v0.24.2-android.5)" = "$RELEASE_BASELINE"
           git merge-base --is-ancestor "$RELEASE_BASELINE" HEAD

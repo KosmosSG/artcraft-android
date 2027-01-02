@@ -1,0 +1,49 @@
+name: Launcher glass isolated preflight
+on:
+  push:
+    branches: [candidate/launcher-glass-optics-r1]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          gradle -p launcher-android testDebugUnitTest assembleDebug
+          apk=launcher-android/app/build/outputs/apk/debug/app-debug.apk
+          stat -c %s "$apk" > reference-size
+          ARTCRAFT_OPTIMIZED_TEST=1 gradle -p launcher-android clean testDebugUnitTest assembleDebug
+          export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          apksigner verify --verbose --print-certs "$apk" | tee certificate
+          grep -F 'CN=Android Debug' certificate
+          aapt dump badging "$apk" > manifest-info
+          grep -F "package: name='com.artcraft.launcher.candidate.glassr1'" manifest-info
+          unzip -Z1 "$apk" > paths
+          if grep '^lib/' paths | grep -v '^lib/arm64-v8a/'; then exit 1; fi
+          unzip -p "$apk" assets/glass-license.txt | cmp - launcher-android/app/src/main/assets/glass-license.txt
+          cp "$apk" Launcher-Glass-R1.apk
+          sha256sum Launcher-Glass-R1.apk
+          cat reference-size
+          stat -c %s "$apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: launcher-glass-internal
+          path: |
+            Launcher-Glass-R1.apk
+            certificate
+            reference-size
+            manifest-info
+          retention-days: 7

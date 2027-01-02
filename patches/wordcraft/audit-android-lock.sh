@@ -7,6 +7,7 @@ manifest="$(cargo locate-project --workspace --message-format plain)"
 lock="$(dirname "$manifest")/Cargo.lock"
 cargo metadata --format-version 1 --filter-platform aarch64-linux-android > /dev/null
 cargo update -p serde_json --precise 1.0.157
+cargo update -p zbus@5.19.0 --precise 5.19.3
 cargo update -p url --precise 2.5.9
 cargo tree --locked --target aarch64-linux-android -e normal,features > "$evidence/android-tree.txt"
 rustc --print cfg --target aarch64-linux-android > "$evidence/android-cfg.txt"

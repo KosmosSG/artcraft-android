@@ -1,0 +1,192 @@
+name: CADCraft 0.22.1-android.4 original signer and stable publication
+'on':
+  push:
+    branches:
+    - approval/cadcraft-glass-53328652707
+    paths:
+    - .github/workflows/cadcraft-glass-sign-53328652707.yml
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: cadcraft-stable-release
+  cancel-in-progress: false
+jobs:
+  sign:
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref_name == 'approval/cadcraft-glass-53328652707'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      APP: cadcraft
+      appname: CADCraft
+      VERSION: 0.22.1-android.4
+      CODE: '16782853'
+      TAG: cadcraft-v0.22.1-android.4
+      BASE: cadcraft-v0.22.1-android.3
+      SOURCE: d66c2c20b8bc5938725796c7ee4f91efabd79577
+      BUILD: '53328652707'
+      TEST: '53282024539'
+      PUBLIC: KosmosSG/artcraft-android
+      LICENSE: tools/artcraft_glass/glass-license.txt
+      ART: '18480180318'
+      HASH: bbb6fc0eae8477883732c8a353029ab789b2167a734ccdba1b4f2a4958f42ac9
+      PIN: ${{ secrets.CADCRAFT_CERT_SHA256 }}
+    steps:
+    - name: Validate source, artifact digest, production identity, previous release and glass
+      run: |
+        set -euo pipefail
+        sdk="$ANDROID_HOME/build-tools/35.0.0"
+        if [ ! -x "$sdk/apksigner" ]; then "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0" </dev/null; fi
+        echo "$sdk" >> "$GITHUB_PATH"
+        export PATH="$sdk:$PATH"
+        gh api "repos/$PUBLIC/actions/runs/$BUILD" | jq -e --arg sha "$SOURCE" '.head_sha==$sha and .conclusion=="success" and .event=="push"'
+        gh api "repos/$PUBLIC/actions/artifacts/$ART" | jq -e --arg hash "sha256:$HASH" --arg run "$BUILD" '.digest==$hash and (.workflow_run.id|tostring)==$run and .expired==false'
+        gh api "repos/$PUBLIC/actions/artifacts/$ART/zip" > input.zip
+        echo "$HASH  input.zip" | sha256sum -c -
+        python3 - <<'PY'
+        import zipfile,pathlib
+        with zipfile.ZipFile('input.zip') as z:
+         name,=[n for n in z.namelist() if n.endswith('.apk')]
+         pathlib.Path('input.apk').write_bytes(z.read(name))
+        PY
+        gh api "repos/$PUBLIC/contents/$LICENSE?ref=$SOURCE" --jq .content | base64 -d > notice
+        gh api "repos/$PUBLIC/releases/tags/$BASE" > prior.json
+        prior="$(jq -er '[.assets[] | select(.name|endswith(".apk"))] | select(length==1) | .[0].name' prior.json)"
+        digest="$(jq -er --arg n "$prior" '.assets[]|select(.name==$n)|.digest' prior.json)"
+        gh release download "$BASE" -R "$PUBLIC" -p "$prior" -O prior.apk
+        echo "${digest#sha256:}  prior.apk" | sha256sum -c -
+        python3 - <<'PY'
+        import json,os,re,pathlib
+        e=os.environ
+        r=json.load(open('prior.json'))
+        assert not r['prerelease'] and not r['draft']
+        name,=[a['name'] for a in r['assets'] if a['name'].endswith('.apk')]
+        name=name.replace(e['BASE'].split('-v')[1],e['VERSION'])
+        assert re.fullmatch(r'[A-Za-z0-9._-]+\.apk',name)
+        assert name.lower().startswith(e['appname'].lower()+'-') and 'arm64' in name.lower()
+        with open(e['GITHUB_ENV'],'a') as f:print('APK_NAME='+name,file=f)
+        PY
+        cat > certify.py <<'REVIEW'
+        import os,json,zipfile,hashlib,re,subprocess
+        from pathlib import Path
+        E=os.environ
+        def sha(b):return hashlib.sha256(b).hexdigest()
+        def inspect(fn):
+         out=subprocess.check_output(['aapt','dump','badging',fn],text=True,errors='replace')
+         m=re.search(r"^package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'",out,re.M)
+         assert m and m[1]=='com.artcraft.'+E['APP'],out[:160]
+         cert=subprocess.check_output(['apksigner','verify','--verbose','--print-certs',fn],text=True)
+         sig,=set(re.findall(r'^Signer [^\n]*?certificate SHA-256 digest:\s*([0-9a-fA-F]{64})',cert,re.M))
+         return int(m[2]),m[3],sig.lower(),set(re.findall("uses-permission[^:]*: name='([^']+)'",out))
+        def payload(fn):
+         with zipfile.ZipFile(fn) as z:
+          names=z.namelist()
+          assert len(set(names))==len(names)
+          libs=[n for n in names if n.startswith('lib/') and n.endswith('.so')]
+          assert libs and all(n.startswith('lib/arm64-v8a/') for n in libs)
+          dex=b''.join(z.read(n) for n in names if n.endswith('.dex'))
+          assert b'moveTaskToBack' in dex,'Missing task background route'
+          markers=[b'Liquid Glass',b'GlassGravity',b'ASensorEventQueue_registerSensor',b'Follow panel style']
+          notice=Path('notice').read_bytes()
+          assert b'QWEA0' in notice and b'MIT License' in notice
+          found='assets/glass-license.txt' in names and z.read('assets/glass-license.txt')==notice
+          for n in libs:
+           data=z.read(n)
+           found=found or notice in data
+           markers=[x for x in markers if x not in data]
+          assert found and not markers,('glass',found,markers)
+          return {n:sha(z.read(n)) for n in names if not re.match(r'^META-INF/([^/]+\.(SF|RSA|DSA|EC)|MANIFEST.MF)$',n,re.I) and not n.endswith('/')}
+        old=inspect('prior.apk')
+        temp=inspect('input.apk')
+        print('App, version, previous certificate', E['APP'],temp[:2],old[:3],flush=True)
+        assert old[1]==E['BASE'].split('-v')[1] and old[0]<temp[0]
+        assert temp[:2]==(int(E['CODE']),E['VERSION'])
+        assert not temp[3]-old[3],temp[3]-old[3]
+        assert old[2]!=temp[2]
+        pin=E.get('PIN','').lower().replace(':','')
+        assert pin and pin==old[2], 'Previous release differs from trusted signer'
+        before=payload('input.apk')
+        if not Path('signed.apk').exists():quit()
+        final=inspect('signed.apk')
+        assert final==(*temp[:2],old[2],temp[3])
+        assert payload('signed.apk')==before
+        size=Path('signed.apk').stat().st_size
+        baseline=Path('prior.apk').stat().st_size
+        print('Byte counts',baseline,size,flush=True)
+        assert size<=baseline*1.10,'Review material size increase'
+        evidence=dict(app=E['APP'],version=E['VERSION'],version_code=final[0],sha256=sha(Path('signed.apk').read_bytes()),certificate=final[2],source=E['SOURCE'],build=E['BUILD'],approved_candidate_run=E['TEST'],previous=E['BASE'],signed_bytes=size,previous_bytes=baseline,checks={
+        'code_review':'Reviewed glass, input and packaging changes against the app baseline. Automated checks in the source run.',
+        'performance':'Tilt changes are thresholded. Frame timings pending.',
+        'memory':'Renderer owns the sensor subscription. Peak usage pending.',
+        'gpu':'Verified compiled glass renderer and sensor functions. Frame capture pending.',
+        'input':'Confirmed background task route in DEX. Edge swipes and hardware Escape need hardware verification.',
+        'battery':'Listener scoped to visible glass. Thermal and idle power measurements pending.',
+        'security':'Prior signer verified, no additional permissions, all application payload entries unchanged during signing.',
+        'ui':'Glass modes and wheel inheritance labels checked. Visual review of final package pending.',
+        'size':'Retain optimized ARM64 package and app assets. Actual sizes recorded.',
+        'regression':'Production build passed. Package identity, ABI, attribution and version verified.'},device_verified=False)
+        Path('verification.json').write_text(json.dumps(evidence,indent=2)+'\n')
+
+        REVIEW
+        python3 certify.py
+        zipalign -P 16 -f 4 input.apk aligned.apk
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+    - name: Sign with existing app certificate and clear runner key material
+      run: |
+        set -euo pipefail
+        umask 077
+        priv="$(mktemp -d)"
+        trap 'rm -rf "$priv"' EXIT
+        export priv
+        test "$BACKUP" = YES
+        printf %s "$KEY_DATA" | base64 -d > "$priv/original"
+        test -n "$STORE_PASS" && test -n "$KEY_PASS" && test -n "$KEY_ALIAS" || exit 1
+        cert="$(keytool -exportcert -keystore "$priv/original" -alias "$KEY_ALIAS" -storepass:env STORE_PASS | sha256sum | cut -d' ' -f1)"
+        test "$cert" = "${PIN,,}"
+        apksigner sign --ks "$priv/original" --ks-pass env:STORE_PASS --key-pass env:KEY_PASS --ks-key-alias "$KEY_ALIAS" --min-sdk-version 24 --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false --out signed.apk aligned.apk
+      shell: bash
+      env:
+        KEY_DATA: ${{ secrets.CADCRAFT_KEYSTORE_BASE64 }}
+        STORE_PASS: ${{ secrets.CADCRAFT_KEYSTORE_PASSWORD }}
+        KEY_ALIAS: ${{ secrets.CADCRAFT_KEY_ALIAS }}
+        KEY_PASS: ${{ secrets.CADCRAFT_KEY_PASSWORD }}
+        BACKUP: ${{ secrets.CADCRAFT_BACKUP_VERIFIED }}
+    - name: Compare every signed payload entry and record the ten review areas
+      run: |
+        set -euo pipefail
+        python3 certify.py
+        zipalign -c -P 16 4 signed.apk
+        apksigner verify --min-sdk-version 24 --max-sdk-version 27 --verbose signed.apk | grep -F 'Verified using v2 scheme (APK Signature Scheme v2): true'
+        mkdir verified
+        mv signed.apk "verified/$APK_NAME"
+        mv verification.json verified/
+        (cd verified && sha256sum "$APK_NAME" > SHA256SUMS.txt)
+        cat verified/verification.json
+      shell: bash
+      env: {}
+    - uses: actions/upload-artifact@v4
+      with:
+        name: cadcraft-verified-signed
+        path: verified/
+        if-no-files-found: error
+        retention-days: 7
+    - name: Publish verified stable APK and check remote checksum
+      run: "set -euo pipefail\n# Fail closed on a release or tag created while this build was running.\ngh api \"repos/$PUBLIC/git/matching-refs/tags/$TAG\" | jq\
+        \ -e --arg tag \"refs/tags/$TAG\" 'all(.[];.ref!=$tag)'\ngh api --paginate \"repos/$PUBLIC/releases?per_page=100\" --jq '.[].tag_name' > tags\ntest \"$(grep\
+        \ \"^$APP-v\" tags | grep -E '^[a-z]+-v[0-9]+[.][0-9]+[.][0-9]+-android[.][0-9]+$' | sort -V | tail -1)\" = \"$BASE\"\n(cd verified && sha256sum -c SHA256SUMS.txt)\n\
+        sha=\"$(sha256sum \"verified/$APK_NAME\"|cut -d' ' -f1)\"\ncat > notes <<END\n$appname v$VERSION for Android ARM64\n\n- Select Standard, Liquid Glass \u2013\
+        \ Regular or Liquid Glass \u2013 Clear in Appearance. Standard is the default for new settings.\n- Use the Stylus Wheel's own appearance setting or follow\
+        \ the panel style.\n- Glass highlights respond to device tilt on supported hardware.\n- Swipe inward from either screen edge to minimise the editor. Physical\
+        \ Escape remains separate.\n\nThe owner tested the glass candidates. The final signed package and edge gestures have not been independently device-tested.\
+        \ Install over the previous stable version using the same app identity.\n\nSHA-256: $sha\nEND\ngh release create \"$TAG\" -R \"$PUBLIC\" --draft --target\
+        \ \"$SOURCE\" --title \"$appname v$VERSION\" --notes-file notes --latest=false \"verified/$APK_NAME\" verified/SHA256SUMS.txt verified/verification.json\n\
+        gh api --paginate \"repos/$PUBLIC/releases?per_page=100\" --slurp | jq --arg tag \"$TAG\" '[.[][] | select(.tag_name==$tag)] | select(length==1) | .[0]' |\
+        \ jq -e --arg n \"$APK_NAME\" --arg h \"sha256:$sha\" '.draft and (.assets|length)==3 and any(.assets[];.name==$n and .digest==$h and .state==\"uploaded\"\
+        )'\ngh release edit \"$TAG\" -R \"$PUBLIC\" --draft=false --latest=false\ngh api \"repos/$PUBLIC/releases/tags/$TAG\" | jq -e --arg n \"$APK_NAME\" --arg\
+        \ h \"sha256:$sha\" '(.draft==false and .prerelease==false) and any(.assets[]; .name==$n and .digest==$h)'\ngh api \"repos/$PUBLIC/git/ref/tags/$TAG\" --jq\
+        \ .object.sha | grep -Fx \"$SOURCE\"\n"
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}

@@ -1,7 +1,7 @@
-name: DesignCraft ARM64 glass candidate
+name: designcraft 0.23.0-android.2 production payload
 on:
   push:
-    branches: [candidate/designcraft-glass-optics-r1]
+    branches: [promotion/designcraft-glass-20270103]
 permissions:
   contents: read
 jobs:
@@ -297,48 +297,33 @@ jobs:
           ! grep -Fq 'Show / Hide Wheel' source/designcraft/crates/ui-egui/src/menus/bar.rs
           grep -Fq '✓ Stylus Wheel On' source/designcraft/crates/ui-egui/src/menus/bar.rs
           grep -Fq 'artcraftSelectSharedFonts' source/designcraft/crates/ui-egui/src/menus/ui_commands.rs
-      - name: Repackage production payload with monotonic versionCode 16810001 (TEMP signed only)
+      - name: Repackage production payload with monotonic versionCode 16810002 (TEMP signed only)
         run: |
           set -euo pipefail
           BUILDER="$RUNNER_TEMP/designcraft-builder"
-          sed -i 's/0\.22\.0/0.23.0/g;s/android\.6/android.1/g;s/16800034/16810001/g' tools/designcraft/repack_v0220_android6_test_versioncode.py
+          sed -i 's/0\.22\.0/0.23.0/g;s/android\.6/android.2/g;s/16800034/16810002/g' tools/designcraft/repack_v0220_android6_test_versioncode.py
+          sed -i 's/0[.]23[.]0-android[.]1/0.23.0-android.2/g' "$BUILDER/source/designcraft/apps/designcraft-android/Cargo.toml"
           python3 "$GITHUB_WORKSPACE/tools/designcraft/repack_v0220_android6_test_versioncode.py" "$BUILDER"
           export CARGO_TARGET_DIR="$BUILDER/build/designcraft/target"
           export CARGO_APK_DEV_KEYSTORE="$BUILDER/keys/artcraft-builder.jks"
           export CARGO_APK_DEV_KEYSTORE_PASSWORD="$(cat "$BUILDER/keys/.keystore-password")"
           echo "::add-mask::$CARGO_APK_DEV_KEYSTORE_PASSWORD"
           cd "$BUILDER/source/designcraft/apps/designcraft-android"
-          python3 - <<'PY'
-          from pathlib import Path
-          import xml.etree.ElementTree as ET
-          key='{http://schemas.android.com/apk/res/android}name'
-          p=Path('AndroidManifest.monotonic.xml')
-          doc=ET.parse(p)
-          root=doc.getroot()
-          original='com.artcraft.designcraft'
-          assert root.get('package')==original
-          for component in root.find('application').iter():
-              name=component.get(key,'')
-              if name.startswith('.'):component.set(key,original+name)
-          root.set('package',original+'.candidate.glassr1')
-          ET.register_namespace('android','http://schemas.android.com/apk/res/android')
-          doc.write(p,encoding='utf-8',xml_declaration=True)
-          PY
           cargo apk2 build
           sha256sum -c "$RUNNER_TEMP/dc-cargo-lock.sha256"
           REPACKED="$CARGO_TARGET_DIR/debug/apk/$(python3 -c 'import tomllib;print(tomllib.load(open("Cargo.toml","rb"))["package"]["metadata"]["android"]["apk_name"])').apk"
           test -s "$REPACKED"
-          cp "$REPACKED" "$BUILDER/output/designcraft-0.23.0-android.1-debug.apk"
+          cp "$REPACKED" "$BUILDER/output/designcraft-0.23.0-android.2-debug.apk"
           echo 'Production package, disposable signing only.'
       - name: Verify isolated package, monotonic version, ARM64, ZIP and temporary signature
         run: |
           set -euo pipefail
-          APK="$RUNNER_TEMP/designcraft-builder/output/designcraft-0.23.0-android.1-debug.apk"
+          APK="$RUNNER_TEMP/designcraft-builder/output/designcraft-0.23.0-android.2-debug.apk"
           test -s "$APK"
           BADGING="$("$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$APK")"
-          grep -q "name='com.artcraft.designcraft.candidate.glassr1'" <<<"$BADGING"
-          grep -q "versionName='0.23.0-android.1'" <<<"$BADGING"
-          grep -q "versionCode='16810001'" <<<"$BADGING"
+          grep -q "name='com.artcraft.designcraft'" <<<"$BADGING"
+          grep -q "versionName='0.23.0-android.2'" <<<"$BADGING"
+          grep -q "versionCode='16810002'" <<<"$BADGING"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree "$APK" AndroidManifest.xml > "$RUNNER_TEMP/dc-manifest.txt"
           grep -Fq 'enableOnBackInvokedCallback' "$RUNNER_TEMP/dc-manifest.txt"
           grep -Fq 'application/x-designcraft' "$RUNNER_TEMP/dc-manifest.txt"
@@ -391,7 +376,7 @@ jobs:
       - name: Verify attribution and stage candidate
         run: |
           mkdir isolated
-          cp "$RUNNER_TEMP/designcraft-builder/output/designcraft-0.23.0-android.1-debug.apk" isolated/DesignCraft-Glass.apk
+          cp "$RUNNER_TEMP/designcraft-builder/output/designcraft-0.23.0-android.2-debug.apk" isolated/DesignCraft-Glass.apk
           python3 - <<'PY'
           import zipfile,pathlib
           notice=pathlib.Path('tools/artcraft_glass/glass-license.txt').read_bytes()
@@ -400,6 +385,6 @@ jobs:
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: designcraft-internal
+          name: designcraft-presign
           path: isolated/
           retention-days: 7

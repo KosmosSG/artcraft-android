@@ -1,0 +1,164 @@
+name: deckcraft glass ARM64 isolated
+'on':
+  push:
+    branches:
+    - candidate/deckcraft-glass-optics-r1
+permissions:
+  contents: read
+  actions: read
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      ARTCRAFT_ABIS: arm64-v8a
+      ARTCRAFT_TARGET_SDK: '35'
+      ARTCRAFT_BUILD_TOOLS_VERSION: 35.0.0
+      ARTCRAFT_NDK_VERSION: 27.2.12479018
+      CARGO_BUILD_JOBS: '3'
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+      CARGO_INCREMENTAL: '0'
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: deckcraft-v0.18.1-android.8
+        sparse-checkout: tools/approved-branding/assets
+        path: baseline
+        persist-credentials: false
+    - uses: actions/checkout@v4
+      with:
+        repository: MostafaXS1/artcraft-android
+        ref: 8587e90f428d9eadd729ce602dcef44233624393
+        path: builder
+        persist-credentials: false
+    - uses: actions/checkout@v4
+      with:
+        repository: storytold/deckcraft
+        ref: fc21937dcc043c6bff4f3e393521539db1ef3edc
+        path: builder/source/deckcraft
+        persist-credentials: false
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: '21'
+    - uses: dtolnay/rust-toolchain@stable
+      with:
+        targets: aarch64-linux-android
+    - name: Install cargo-ndk
+      run: |
+        curl -fsSL https://github.com/bbqsrc/cargo-ndk/releases/download/v4.1.2/cargo-ndk-x86_64-unknown-linux-musl-v4.1.2.tgz | tar -xz --strip-components=1 -C "$HOME/.cargo/bin"
+        chmod +x "$HOME/.cargo/bin/cargo-ndk"*
+        cargo ndk -V
+    - name: Prepare isolated Platform API build
+      run: |
+        test -s baseline/tools/approved-branding/assets/DeckCraft.png
+        rm -rf builder/keys
+        test ! -e builder/keys/artcraft-builder.jks
+        python3 -m pip install pillow toml
+        "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018' </dev/null
+        sed -i '152s/"lightcraft"/"lightcraft" || "$APP" == "deckcraft"/;174s/"lightcraft"/"lightcraft" \&\& "$APP" != "deckcraft"/' builder/lib/vendoring.sh
+        mkdir -p "$HOME/.gradle/init.d"
+        cat > "$HOME/.gradle/init.d/central.gradle" <<'EOF'
+        def addMirror = { repos ->
+            repos.google()
+            repos.maven { url = uri('https://maven-central.storage-download.googleapis.com/maven2/') }
+        }
+        beforeSettings { s ->
+            addMirror(s.pluginManagement.repositories)
+            s.pluginManagement.repositories.gradlePluginPortal()
+            addMirror(s.dependencyResolutionManagement.repositories)
+            s.dependencyResolutionManagement.repositories.mavenCentral()
+        }
+        beforeProject { p -> addMirror(p.buildscript.repositories) }
+        EOF
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ github.sha }}
+        path: suite
+        sparse-checkout: deckcraft/android/platform021
+        persist-credentials: false
+    - name: Verify approved R10 and set Android production metadata
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        test "$(git -C suite rev-parse HEAD)" = "$GITHUB_SHA"
+        gh api "repos/$GITHUB_REPOSITORY/actions/runs/52474655628" | jq -e '.head_sha=="db63ebf4940f2f553df09893302dc938eed52a11" and .conclusion=="success"'
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18126732144" | jq -e '.workflow_run.id==52474655628 and .digest=="sha256:a73ff443c8439b185907a9f2b1c8c39e84cffc16e36ab07daebf22a622999fbc"'
+        python3 - <<'PY'
+        from pathlib import Path
+        p=Path('builder/lib/android_project.py')
+        s=p.read_text()
+        old="    code = version_code(version, builder_version=builder_version)"
+        assert s.count(old)==1
+        p.write_text(s.replace(old,'    code = 100000043\n    version = "0.21.0-android.1"'))
+        PY
+    - name: Restore Dk and native Save As
+      run: |
+        python3 suite/deckcraft/android/platform021/stage.py
+        cd builder/source/deckcraft/crates/ui-egui/src
+        rustfmt --edition 2024 --emit stdout android_save_as.rs >/dev/null
+        rustfmt --edition 2024 --emit stdout android_wheel.rs >/dev/null
+        grep -Fq 'android_menu(app,ui)' ribbon/title_bar.rs
+        grep -Fq 'app.saveAsDialog" => self.open_backstage' app/commands.rs
+    - name: Isolate application ID without changing JNI or Java namespaces
+      run: |
+        set -eu
+        mkdir -p "$HOME/.gradle/init.d" glass-notices
+        cp suite/deckcraft/android/platform021/glass/glass-license.txt glass-notices/
+        cat > "$HOME/.gradle/init.d/isolated.gradle" <<'END'
+        allprojects { p ->
+            p.pluginManager.withPlugin('com.android.application') {
+                p.androidComponents.finalizeDsl { config ->
+                    config.defaultConfig.applicationIdSuffix = ".candidate.glassr1"
+                    config.sourceSets.main.assets.srcDir(new File(System.getenv("GITHUB_WORKSPACE"), "glass-notices"))
+                }
+            }
+        }
+        END
+    - name: Compile DeckCraft for ARM64
+      working-directory: builder
+      run: |
+        bash build.sh -deckcraft -tag=v0.21.0 --noupdate -packagename=com.artcraft.deckcraft "-appname=DeckCraft" "-appicon=$GITHUB_WORKSPACE/baseline/tools/approved-branding/assets/DeckCraft.png"
+        test "$(git -C source/deckcraft rev-parse HEAD)" = fc21937dcc043c6bff4f3e393521539db1ef3edc
+        mkdir ../test-apk
+        cp output/deckcraft-*-arm64-v8a.apk ../test-apk/production.apk
+        cd ../test-apk
+        export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
+        aapt dump badging *.apk > badging.txt
+        grep "^package: name='com.artcraft.deckcraft.candidate.glassr1'" badging.txt
+        unzip -p *.apk lib/arm64-v8a/libdeckcraft_android.so > /tmp/dk.so
+        unzip -p *.apk classes.dex > /tmp/dk.dex
+        grep -aq 'dkHoverSample' /tmp/dk.dex
+        grep -aq 'Dk wheel letters' /tmp/dk.so
+        grep -aq 'lens_color' /tmp/dk.so
+        grep -aq 'dkPencilKey' /tmp/dk.dex
+        grep -aq 'magic-pencil' /tmp/dk.dex
+        grep -aq 'dkWheel' /tmp/dk.dex
+        grep -aq 'dkWheelTakeSignal' /tmp/dk.dex
+        grep -aq 'Wheel slots' /tmp/dk.so
+        grep -aq 'Customize Wheel' /tmp/dk.so
+        grep -aq 'DeckAssets' /tmp/dk.dex
+        grep -aq 'Enable Stylus Wheel' /tmp/dk.so
+        grep -aq 'dkWheelTakeSignal' /tmp/dk.so
+        grep "^native-code: 'arm64-v8a'" badging.txt
+        apksigner verify --verbose --print-certs *.apk > signature.txt
+        sha256sum *.apk > SHA256SUMS.txt
+    - name: Check final identity, ARM64, temporary signature and attribution
+      run: |
+        set -euo pipefail
+        export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
+        mkdir -p isolated
+        cp test-apk/*.apk isolated/deckcraft-glass-r1.apk
+        apk=$(echo isolated/*.apk)
+        aapt dump badging "$apk" > isolated/info.txt
+        grep -F "package: name='com.artcraft.deckcraft.candidate.glassr1'" isolated/info.txt
+        grep -Fx "native-code: 'arm64-v8a'" isolated/info.txt
+        apksigner verify --verbose --print-certs "$apk" > isolated/cert.txt
+        unzip -p "$apk" assets/glass-license.txt | cmp - glass-notices/glass-license.txt
+        sha256sum "$apk" > isolated/sha256.txt
+    - uses: actions/upload-artifact@v4
+      with:
+        name: deckcraft-glass-internal
+        path: isolated/
+        retention-days: 7

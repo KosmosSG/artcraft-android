@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - '**'
+      - '!candidate/deckcraft-glass-optics-r1'
     tags:
       - '**'
     paths-ignore:

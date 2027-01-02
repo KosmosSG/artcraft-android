@@ -41,6 +41,7 @@ jobs:
         test "${#accepted[@]}" -eq 1
         echo "3eab24c6f4bef68aaa36d5dbaabe5441dd0e6f630461df6aaf94dac7e1925aaf  ${accepted[0]}" | sha256sum --check
         git -C suite fetch --no-tags --depth=1 origin 067a4a92a5da2ea38c7c6258039672cc930de1b3
+        git -C suite fetch --depth=1 origin tag filmcraft-v0.21.1-android.10
         git -C suite diff --check 067a4a92a5da2ea38c7c6258039672cc930de1b3 filmcraft-v0.21.1-android.10
         test "$(git -C suite diff --name-only 067a4a92a5da2ea38c7c6258039672cc930de1b3 filmcraft-v0.21.1-android.10 | sort)" = "$(printf '%s\n' '.github/workflows/filmcraft-v0211-android10-production.yml' 'tools/filmcraft/stage_v0211_production_handoff.py' | sort)"
     - name: Record Android.9 baseline and scoped changes
@@ -52,7 +53,7 @@ jobs:
         mkdir -p golden-input
         git -C suite diff --check 7ef56062cb5c1e0978bc19c26abf48d5da0da8a1 HEAD
         git -C suite diff --name-only 7ef56062cb5c1e0978bc19c26abf48d5da0da8a1 HEAD > golden-input/changed-paths.txt
-        if grep -Ev '^(tools/artcraft_glass/(renderer\.py|glass-license\.txt|glass\.rs|install\.py|stage\.py)$|tools/filmcraft/|docs/FILMCRAFT_UPSTREAM_V0211_PORT\.md$|\.github/workflows/filmcraft-v0211-android1-test\.yml$|\.github/workflows/filmcraft-v0211-android10-production\.yml$)' golden-input/changed-paths.txt; then
+        if grep -Ev '^(\.github/workflows/filmcraft-glass-r1\.yml$|tools/artcraft_glass/(renderer\.py|glass-license\.txt|glass\.rs|install\.py|stage\.py)$|tools/filmcraft/|docs/FILMCRAFT_UPSTREAM_V0211_PORT\.md$|\.github/workflows/filmcraft-v0211-android1-test\.yml$|\.github/workflows/filmcraft-v0211-android10-production\.yml$)' golden-input/changed-paths.txt; then
           echo 'Unexpected non-FilmCraft changes'; exit 1
         fi
         git -C suite diff --stat 7ef56062cb5c1e0978bc19c26abf48d5da0da8a1 HEAD | tee golden-input/android-diff.txt

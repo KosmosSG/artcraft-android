@@ -1,7 +1,7 @@
 name: EffectCraft v0.27.0-android.2 owner-approved production release
 on:
   push:
-    branches: [release/effectcraft-v0270-android2-glass-20270102]
+    branches: [release/effectcraft-v0270-android2-glass-20270102-lockcheck]
     paths: ['.github/workflows/effectcraft-v0270-android2-production-release.yml']
 permissions:
   contents: read
@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   prepare:
-    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/release/effectcraft-v0270-android2-glass-20270102' && github.event_name == 'push'
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref == 'refs/heads/release/effectcraft-v0270-android2-glass-20270102-lockcheck' && github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
@@ -230,6 +230,42 @@ jobs:
           cp tools/effectcraft/icon/ec-approved-512.png source/effectcraft/ec-approved-512.png
           python3 tools/approved-branding/approved_branding.py install . effectcraft
           sed -i "s/tag+'-android.1'/tag+'-android.2'/g; s/16871001/16871002/g" glass-source/tools/artcraft_glass/port.py
+          # Pin the complete R2 dependency graph before Cargo resolves the Android workspace.
+          python3 - "$RUNNER_TEMP/tested/upstream-dependencies.lock" "$RUNNER_TEMP/production.lock" <<'PY'
+          import pathlib,sys,tomllib
+          old=pathlib.Path(sys.argv[1]).read_text()
+          key='name = "effectcraft-android"\nversion = "0.27.0-android.1"'
+          assert old.count(key)==1
+          new=old.replace(key,key.replace("android.1","android.2"))
+          assert len(tomllib.loads(new)["package"])==len(tomllib.loads(old)["package"])
+          pathlib.Path(sys.argv[2]).write_text(new)
+          stage=pathlib.Path("glass-source/tools/artcraft_glass/stage.py")
+          code=stage.read_text()
+          start=code.index("    updates=[")
+          end=code.index("    subprocess.run(['cargo','metadata'",start)
+          code=code[:start]+"""    import os
+              shutil.copyfile(Path(os.environ['RUNNER_TEMP'])/'production.lock',root/'Cargo.lock')
+          """+code[end:]
+          stage.write_text(code)
+          PY
+          cat > "$RUNNER_TEMP/compare_lock.py" <<'PY'
+          import tomllib,sys,pathlib,os,json,difflib
+          def graph(file):
+              data=tomllib.loads(pathlib.Path(file).read_text())
+              for pkg in data['package']:
+                  if 'dependencies' in pkg: pkg['dependencies'].sort()
+              data['package'].sort(key=lambda p:(p['name'],p['version'],p.get('source','')))
+              unused=data.get('patch',{}).get('unused',[])
+              unused.sort(key=lambda p:json.dumps(p,sort_keys=True))
+              return json.dumps(data,sort_keys=True,indent=2).splitlines()
+          a=graph(pathlib.Path(os.environ['RUNNER_TEMP'])/'production.lock')
+          b=graph(sys.argv[1])
+          if a!=b:
+              print('\n'.join(difflib.unified_diff(a,b))[:4000])
+              raise SystemExit("Dependency graph changed")
+          print("PASS: complete normalized lock matches approved graph")
+          PY
+          sed -i '/^    found=\[\]$/i\    subprocess.run([sys.executable,os.environ["RUNNER_TEMP"]+"/compare_lock.py",str(root/"Cargo.lock")],check=True)' glass-source/tools/artcraft_glass/stage.py
           python3 "$GITHUB_WORKSPACE/glass-source/tools/artcraft_glass/install.py" . effectcraft
           bash build.sh -effectcraft \
             -packagename=com.artcraft.effectcraft \
@@ -405,7 +441,7 @@ jobs:
           TEST="$RUNNER_TEMP/tested/EffectCraft-v0.27.0-android.1-ARM64-TEST.apk"
           PROD=candidate/EffectCraft-v0.27.0-android.2-ARM64-TEST.apk
           python3 'tools/effectcraft/verify_v0270_android2_production.py' "$TEST" "$PROD" "$ANDROID_HOME/build-tools/35.0.0" candidate/payload-equivalence.json
-          sed 's/0\.27\.0-android\.1/0.27.0-android.2/g' "$RUNNER_TEMP/tested/upstream-dependencies.lock" | cmp - candidate/upstream-dependencies.lock
+          python3 "$RUNNER_TEMP/compare_lock.py" candidate/upstream-dependencies.lock
           jq -e '.vulnerabilities.count==0' evidence/rustsec-audit.json
           cp "$RUNNER_TEMP/tested/golden-pretest-evidence.json" candidate/APPROVED-TEST-GOLDEN-EVIDENCE.json
           cp evidence/rustsec-audit.json candidate/
@@ -561,5 +597,7 @@ jobs:
           gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target '802e8daafed64ec71ac4ed95119c1090232249de' --title 'EffectCraft v0.27.0-android.2 — ARM64' --notes-file release-notes.md --latest=false \
             release/EffectCraft-v0.27.0-android.2-arm64-v8a.apk release/SHA256SUMS.txt release/RELEASE-VERIFICATION.json release/OWNER-APPROVAL.txt release/APPROVED-TEST-GOLDEN-EVIDENCE.json release/golden-pretest-evidence.json release/signature.txt release/rustsec-audit.json release/DEX-COMPARISON.diff
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" | jq -e --arg sha "sha256:$SHA" '.draft==false and .prerelease==false and any(.assets[]; .name=="EffectCraft-v0.27.0-android.2-arm64-v8a.apk" and .digest==$sha)'
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" --pattern '*.apk' --dir "$RUNNER_TEMP/check"
+          cmp release/EffectCraft-v0.27.0-android.2-arm64-v8a.apk "$RUNNER_TEMP/check/EffectCraft-v0.27.0-android.2-arm64-v8a.apk"
           echo "Published https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
 

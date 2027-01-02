@@ -1682,7 +1682,7 @@ public final class MainActivity extends Activity {
     }
 
     private String appearance() {
-        return GlassMenuSurface.normalize(settings.getString("menu_glass_mode","clear"));
+        return GlassMenuSurface.normalize(settings.getString("menu_glass_mode","standard"));
     }
 
     private void styleWindow(Window window) {

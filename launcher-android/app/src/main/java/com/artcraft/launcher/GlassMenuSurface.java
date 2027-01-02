@@ -13,6 +13,7 @@ final class GlassMenuSurface {
     private final Activity activity;
     private final boolean dark, clear;
     private int revision;
+    private GlassTilt tilt;
 
     GlassMenuSurface(Activity activity, String mode, boolean dark) {
         this.activity=activity;
@@ -100,7 +101,7 @@ final class GlassMenuSurface {
                         if (android.os.Build.VERSION.SDK_INT>=33 && list.isHardwareAccelerated()) {
                             try {
                                 android.graphics.RuntimeShader lens=new android.graphics.RuntimeShader(
-                                    "uniform shader scene; uniform float2 size; uniform float rad;"+
+                                    "uniform shader scene; uniform float2 lightDir; uniform float2 size; uniform float rad;"+
                                     "half4 main(float2 p){float2 v=p-size*0.5;float2 q=abs(v)-size*0.5+rad;"+
                                     "float2 a=max(q,float2(0.0));float d=length(a)+min(max(q.x,q.y),0.0)-rad;"+
                                     "float2 n=length(a)>0.001?sign(v)*a/max(length(a),0.001):"+
@@ -108,11 +109,14 @@ final class GlassMenuSurface {
                                     "float t=clamp(-d/24.0,0.0,1.0);float k=(1.0/pow(1.0+4.0*t,2.0)-0.04)/0.96;"+
                                     "float2 off=-n*k*min(72.0,size.x*0.28);half4 c=scene.eval(p+off);"+
                                     "c.r=scene.eval(p+off*(1.0-0.02*k)).r;c.b=scene.eval(p+off*(1.0+0.02*k)).b;"+
-                                    "float spec=pow(abs(dot(n,float2(0.866,0.5))),4.5)*max(0.0,1.0-abs(d+1.0)/2.0);"+
+                                    "float spec=pow(abs(dot(n,lightDir)),4.5)*max(0.0,1.0-abs(d+1.0)/2.0);"+
                                     "return half4(c.rgb+half3(spec*0.68),1.0);}");
                                 lens.setInputShader("scene",photo);
                                 lens.setFloatUniform("size",(float)w,(float)h);
                                 lens.setFloatUniform("rad",(float)dp(20));
+                                lens.setFloatUniform("lightDir",0.866f,0.5f);
+                                if (tilt==null) tilt=new GlassTilt(activity,list);
+                                tilt.shader=lens;
                                 plate.getPaint().setShader(lens);
                             } catch (RuntimeException unsupported) { /* retain filtered bitmap */ }
                         }

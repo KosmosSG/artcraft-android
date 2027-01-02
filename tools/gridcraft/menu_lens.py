@@ -153,11 +153,11 @@ fn clear_at(q:vec2f)->vec3f {
     let e=smoothstep(0.35,0.75,lum);
     let tint=mix(vec3f(0.12,0.155,0.19),vec3f(0.075,0.09,0.12),e);
     let regular_ink=mix(vivid/(1.+1.20*lum),tint,0.29);
-    let transparent_ink=vivid*(0.76-0.35*e);
+    let transparent_ink = min(vivid*(0.76-0.35*e),vec3<f32>(0.42));
     let ink=select(regular_ink,transparent_ink,clear_mode);
     let menu=p.optics.w>0.5;
     let paper_veil=select(0.74,0.57,clear_mode)-0.24*lum;
-    let paper=mix(vivid,vec3f(0.96,0.98,1.),paper_veil);
+    let paper = max(mix(vivid,vec3f(0.96,0.98,1.),paper_veil),vec3<f32>(0.68));
     let uv=local/max(halfsize,vec2f(1.));
     let wash=0.014*(-uv.y-0.5*uv.x)+0.018*bump;
     col=select(ink,paper,!dark)+vec3f(wash);

@@ -4,9 +4,7 @@
 import os
 from pathlib import Path
 import py_compile
-import subprocess
 import sys
-import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -43,6 +41,25 @@ class TestAndroidProject(unittest.TestCase):
 
         code_meta = android_project.version_code("2.12.5+build.101")
         self.assertEqual(code_meta, (2 << 24) | (2 << 16) | (12 << 8) | 5)
+
+    def test_version_code_with_builder_version(self):
+        legacy = android_project.version_code("0.24.6")
+        v082 = android_project.version_code("0.24.6", builder_version="0.8.2")
+        v083 = android_project.version_code("0.24.6", builder_version="0.8.3")
+        v082_next_app = android_project.version_code("0.24.7", builder_version="0.8.2")
+        v0899 = android_project.version_code("2.1.0", builder_version="0.8.99")
+        v090 = android_project.version_code("0.1.0", builder_version="0.9.0")
+        v200 = android_project.version_code("9.99.99", builder_version="2.0.0")
+
+        self.assertEqual(v082, 50_000_000 + 802 * 100_000 + 2_406)
+        self.assertGreater(v082, legacy)
+        self.assertGreater(v083, v082)
+        self.assertGreater(v082_next_app, v082)
+        self.assertGreater(v090, v0899)
+        self.assertLessEqual(v200, android_project.MAX_ANDROID_VERSION_CODE)
+
+    def test_read_builder_version(self):
+        self.assertIsNotNone(android_project.read_builder_version(ROOT))
 
     def test_version_code_invalid_format(self):
         with self.assertRaises(SystemExit):
@@ -81,6 +98,44 @@ class TestAndroidProject(unittest.TestCase):
         self.assertIn('<action android:name="android.intent.action.MAIN" />', xml)
         self.assertIn('<category android:name="android.intent.category.LAUNCHER" />', xml)
 
+    def test_manifest_xml_services(self):
+        meta = {
+            "package": "com.artcraft.testapp",
+            "application": {
+                "label": "Test App",
+                "service": [
+                    {
+                        "name": ".RuntimeService",
+                        "exported": False,
+                        "stop_with_task": True,
+                        "foreground_service_type": "specialUse",
+                        "property": [
+                            {
+                                "name": "android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE",
+                                "value": "Keeps local runtime alive.",
+                            }
+                        ],
+                    },
+                    {
+                        "name": ".SimpleService",
+                        "exported": False,
+                    },
+                ],
+            },
+        }
+        xml = android_project.manifest_xml(meta)
+        self.assertIn(
+            '<service android:name=".RuntimeService" android:foregroundServiceType="specialUse" '
+            'android:exported="false" android:stopWithTask="true">',
+            xml,
+        )
+        self.assertIn(
+            '<property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" '
+            'android:value="Keeps local runtime alive." />',
+            xml,
+        )
+        self.assertIn('<service android:name=".SimpleService" android:exported="false" />', xml)
+
     def test_manifest_xml_escaping(self):
         meta = {
             "application": {
@@ -117,6 +172,25 @@ class TestAndroidProject(unittest.TestCase):
             legacy_packaging=True,
         )
         self.assertIn("useLegacyPackaging = true", gradle_legacy)
+
+    def test_abi_splits_build_separate_apks_without_universal(self):
+        gradle = android_project.build_gradle(
+            namespace="com.artcraft.wordcraft",
+            min_sdk=26,
+            target_sdk=34,
+            code=33554945,
+            version="0.2.1",
+            legacy_packaging=False,
+            abis=["arm64-v8a", "x86_64"],
+        )
+        self.assertIn("splits {", gradle)
+        self.assertIn("abi {", gradle)
+        self.assertIn("enable true", gradle)
+        self.assertIn("include 'arm64-v8a', 'x86_64'", gradle)
+        self.assertIn("universalApk false", gradle)
+        self.assertEqual(android_project.target_abis("both"), ["arm64-v8a", "x86_64"])
+        self.assertEqual(android_project.target_abis("arm64-v8a,x86_64", "rscode"), ["arm64-v8a"])
+        self.assertEqual(android_project.target_abis("x86_64"), ["x86_64"])
 
     def test_settings_gradle_and_constants(self):
         settings = android_project.settings_gradle("wordcraft")

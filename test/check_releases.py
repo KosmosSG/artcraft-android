@@ -18,13 +18,14 @@ import concurrent.futures
 import json
 import os
 import re
-import subprocess
+import shutil
+import subprocess  # nosec B404 - test harness runs trusted local tools, always with shell=False
 import sys
 import urllib.error
 import urllib.request
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import List, Optional, Tuple
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 BUILD_COMMON = ROOT_DIR / "lib" / "build-common.sh"
@@ -64,7 +65,8 @@ FALLBACK_APPS = [
     ("prowave", "ProWave", "https://github.com/fabox-os/Pro-Wave.git", "https://github.com/fabox-os/Pro-Wave", True),
     ("transit", "Transit", "https://github.com/transit-audio/transit.git", "https://github.com/transit-audio/transit", True),
     ("anicraft", "AniCraft", "https://github.com/storytold/AniCraft.git", "https://github.com/storytold/AniCraft", True),
-    ("coimanide", "Coiman IDE", "https://github.com/ManuelCoimbra/coiman-ide.git", "https://github.com/ManuelCoimbra/coiman-ide", False),
+    ("coiman-tablet", "Coiman IDE Tablet", "https://github.com/ManuelCoimbra/coiman-ide.git", "https://github.com/ManuelCoimbra/coiman-ide", False),
+    ("coiman-mobile", "Coiman IDE Mobile", "https://github.com/ManuelCoimbra/coiman-ide.git", "https://github.com/ManuelCoimbra/coiman-ide", False),
 ]
 
 
@@ -143,8 +145,10 @@ def fetch_gh_latest_release(origin: str, timeout: float = 8.0) -> Optional[str]:
     url = f"https://github.com/{org}/{repo}/releases/latest"
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "ArtCraft-Release-Check/1.0"})
-        # Open and extract final redirected URL
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        if urllib.parse.urlparse(url).scheme != "https":
+            return None
+        # Open and extract final redirected URL (url is built from a fixed https://github.com prefix above)
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # nosec B310
             final_url = resp.geturl()
             match = re.search(r"/releases/tag/([^/?#]+)", final_url)
             if match:
@@ -152,16 +156,18 @@ def fetch_gh_latest_release(origin: str, timeout: float = 8.0) -> Optional[str]:
     except urllib.error.HTTPError as e:
         if e.code == 404:
             return None
-    except Exception:
-        pass
+        print(f"  -> best-effort step skipped: {e}")
+        return None
+    except Exception as error:
+        print(f"  -> best-effort step skipped: {error}")
     return None
 
 
 def fetch_raw_git_tags(repo: str) -> List[str]:
     """Fetch raw tags sorted descending by refname using git ls-remote."""
-    cmd = ["git", "ls-remote", "--tags", "--sort=-v:refname", repo]
+    cmd = [shutil.which("git"), "ls-remote", "--tags", "--sort=-v:refname", repo]
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=12)
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=12, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
         if proc.returncode != 0:
             return []
         tags = []
@@ -208,17 +214,15 @@ def inspect_local_source(app: str) -> Tuple[Optional[str], Optional[str]]:
     if not (app_src / ".git").is_dir():
         return None, None
     tag_proc = subprocess.run(
-        ["git", "-C", str(app_src), "describe", "--tags", "--exact-match"],
+        [shutil.which("git"), "-C", str(app_src), "describe", "--tags", "--exact-match"],
         capture_output=True,
-        text=True,
-    )
+        text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
     tag = tag_proc.stdout.strip() if tag_proc.returncode == 0 else None
 
     commit_proc = subprocess.run(
-        ["git", "-C", str(app_src), "rev-parse", "--short", "HEAD"],
+        [shutil.which("git"), "-C", str(app_src), "rev-parse", "--short", "HEAD"],
         capture_output=True,
-        text=True,
-    )
+        text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
     commit = commit_proc.stdout.strip() if commit_proc.returncode == 0 else None
     return tag, commit
 
@@ -403,8 +407,8 @@ def main() -> int:
                 overrides_cnt = sum(1 for r in sorted_results if r.status == "MAIN_OVERRIDE")
                 desyncs_cnt = sum(1 for r in sorted_results if r.status == "DESYNC")
                 f.write(f"\n*Checked {len(sorted_results)} apps: {synced_cnt} in sync, {overrides_cnt} main-overrides, {desyncs_cnt} desynced.*\n\n")
-        except Exception:
-            pass
+        except Exception as error:
+            print(f"  -> best-effort step skipped: {error}")
 
     if desyncs > 0:
         return 1

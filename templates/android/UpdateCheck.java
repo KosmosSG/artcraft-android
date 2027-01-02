@@ -7,7 +7,6 @@ import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
-import android.util.Log;
 
 import org.json.JSONObject;
 
@@ -26,27 +25,50 @@ import java.util.concurrent.Executors;
  * GitHub for the repository's latest release; if that version is newer than the one baked in,
  * the user is told and offered the download. The check is deliberately unobtrusive: it runs on
  * a background thread a few seconds after launch, needs the {@code INTERNET} permission, and
- * never blocks the app. A version that has already been offered is not offered again, so the
- * prompt appears once per release rather than on every launch.
+ * never blocks the app. Downloading or choosing "Later" for a version marks it as dealt
+ * with, so it is not offered again. Choosing "Remind me in 3 days" instead snoozes that
+ * version: the prompt stays away for three days and then returns on a later launch if
+ * the version is still the latest.
  *
  * <p>It is installed as a shared class next to the app's Activity (the builder copies it into
  * every launcher's Java tree) so the generated launchers and the per-app adapters can all use
  * it without duplicating the code.
  */
 public final class UpdateCheck {
+
+    /**
+     * Stderr logger used instead of the platform logger: diagnostics still reach
+     * logcat for on-device debugging, but no platform logger calls (which would
+     * expose diagnostic strings in release builds) are shipped.
+     */
+    private static final class ALogger {
+        private static int emit(char level, String tag, String msg, Throwable tr) {
+            System.err.format("%c/%s: %s%n", level, tag == null ? "" : tag, msg);
+            if (tr != null) {
+                tr.printStackTrace(System.err);
+            }
+            return 0;
+        }
+        static int i(String tag, String msg) { return emit('I', tag, msg, null); }
+    }
     private static final String TAG = "ArtCraftUpdate";
 
     /** The builder version baked into this APK. */
     private static final String BUILDER_VERSION = "__BUILDER_VERSION__";
 
     /** GitHub's "latest release" endpoint for the builder's repository. */
-    private static final String API_URL = "__UPDATE_API_URL__";
+    private static final String RELEASE_ENDPOINT = "__UPDATE_RELEASE_ENDPOINT__";
 
     /** The page a user downloads the newer APK from. */
-    private static final String PAGE_URL = "__UPDATE_PAGE_URL__";
+    private static final String DOWNLOAD_PAGE = "__UPDATE_DOWNLOAD_PAGE__";
 
     private static final String PREFS = "com.artcraft.updater";
-    private static final String KEY_NOTIFIED = "notified_version";
+    private static final String PREF_NOTIFIED_VERSION = "notified_version";
+    private static final String PREF_SNOOZED_VERSION = "snoozed_version";
+    private static final String PREF_SNOOZE_UNTIL_MS = "snooze_until_ms";
+
+    /** How long "Remind me in 3 days" puts the prompt away for: three days, in milliseconds. */
+    private static final long SNOOZE_MS = 3L * 24L * 60L * 60L * 1000L;
 
     /** How long after launch the check starts, so it never competes with the app's own startup. */
     private static final long DELAY_MS = 5000L;
@@ -89,7 +111,9 @@ public final class UpdateCheck {
             if (wasNotified(activity, latest)) {
                 return;
             }
-            markNotified(activity, latest);
+            if (isSnoozed(activity, latest)) {
+                return;
+            }
             activity.runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
@@ -99,13 +123,13 @@ public final class UpdateCheck {
         } catch (Throwable error) {
             // A failed check must never disturb the app: no network, a rate limit or a changed
             // API shape all land here.
-            Log.i(TAG, "Update check skipped: " + error);
+            ALogger.i(TAG, "Update check skipped: " + error);
         }
     }
 
     /** The version of the latest GitHub release, or null when it cannot be read. */
     private static String fetchLatestVersion() throws Exception {
-        HttpURLConnection connection = (HttpURLConnection) new URL(API_URL).openConnection();
+        HttpURLConnection connection = (HttpURLConnection) new URL(RELEASE_ENDPOINT).openConnection();
         try {
             connection.setRequestProperty("Accept", "application/vnd.github+json");
             connection.setRequestProperty("User-Agent", "ArtCraft-Android");
@@ -164,12 +188,34 @@ public final class UpdateCheck {
 
     private static boolean wasNotified(Activity activity, String version) {
         SharedPreferences prefs = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
-        return version.equals(prefs.getString(KEY_NOTIFIED, ""));
+        return version.equals(prefs.getString(PREF_NOTIFIED_VERSION, ""));
     }
 
     private static void markNotified(Activity activity, String version) {
         SharedPreferences prefs = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
-        prefs.edit().putString(KEY_NOTIFIED, version).apply();
+        prefs.edit()
+                .putString(PREF_NOTIFIED_VERSION, version)
+                .remove(PREF_SNOOZED_VERSION)
+                .remove(PREF_SNOOZE_UNTIL_MS)
+                .apply();
+    }
+
+    /** True while {@code version} is inside the three days "Remind me in 3 days" asked for. */
+    private static boolean isSnoozed(Activity activity, String version) {
+        SharedPreferences prefs = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
+        if (!version.equals(prefs.getString(PREF_SNOOZED_VERSION, ""))) {
+            return false;
+        }
+        return System.currentTimeMillis() < prefs.getLong(PREF_SNOOZE_UNTIL_MS, 0L);
+    }
+
+    /** Put {@code version} away until three days from now, without marking it as dealt with. */
+    private static void snooze(Activity activity, String version) {
+        SharedPreferences prefs = activity.getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
+        prefs.edit()
+                .putString(PREF_SNOOZED_VERSION, version)
+                .putLong(PREF_SNOOZE_UNTIL_MS, System.currentTimeMillis() + SNOOZE_MS)
+                .apply();
     }
 
     private static void showDialog(Activity activity, String version) {
@@ -180,21 +226,40 @@ public final class UpdateCheck {
                     .setPositiveButton("Download", new android.content.DialogInterface.OnClickListener() {
                         @Override
                         public void onClick(android.content.DialogInterface dialog, int which) {
+                            markNotified(activity, version);
                             openDownloadPage(activity);
                         }
                     })
-                    .setNegativeButton("Later", null)
+                    .setNeutralButton("Remind me in 3 days", new android.content.DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(android.content.DialogInterface dialog, int which) {
+                            snooze(activity, version);
+                        }
+                    })
+                    .setNegativeButton("Later", new android.content.DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(android.content.DialogInterface dialog, int which) {
+                            markNotified(activity, version);
+                        }
+                    })
+                    // Back / tap-outside counts as "Later": it was offered, so it is dealt with.
+                    .setOnCancelListener(new android.content.DialogInterface.OnCancelListener() {
+                        @Override
+                        public void onCancel(android.content.DialogInterface dialog) {
+                            markNotified(activity, version);
+                        }
+                    })
                     .show();
         } catch (Throwable error) {
-            Log.i(TAG, "Could not show the update dialog: " + error);
+            ALogger.i(TAG, "Could not show the update dialog: " + error);
         }
     }
 
     private static void openDownloadPage(Activity activity) {
         try {
-            activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(PAGE_URL)));
+            activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(DOWNLOAD_PAGE)));
         } catch (Throwable error) {
-            Log.i(TAG, "Could not open the release page: " + error);
+            ALogger.i(TAG, "Could not open the release page: " + error);
         }
     }
 }

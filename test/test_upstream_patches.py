@@ -4,7 +4,8 @@
 import os
 from pathlib import Path
 import py_compile
-import subprocess
+import shutil
+import subprocess  # nosec B404 - test harness runs trusted local tools, always with shell=False
 import sys
 import tempfile
 import unittest
@@ -27,8 +28,7 @@ class TestUpstreamPatches(unittest.TestCase):
         result = subprocess.run(
             [sys.executable, str(PATCHES_SCRIPT)],
             capture_output=True,
-            text=True,
-        )
+            text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
         self.assertEqual(result.returncode, 1)
         self.assertIn("Usage: upstream_patches.py", result.stderr)
 
@@ -42,7 +42,7 @@ class TestUpstreamPatches(unittest.TestCase):
                 "wordcraft",
                 "WordCraft",
             ]
-            result = subprocess.run(cmd, capture_output=True, text=True)
+            result = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
             self.assertEqual(result.returncode, 0)
             self.assertEqual(result.stdout.strip(), "")
 
@@ -66,7 +66,7 @@ class TestUpstreamPatches(unittest.TestCase):
                 "WordCraft",
             ]
             # 1. First run should apply the patch
-            result = subprocess.run(cmd, capture_output=True, text=True)
+            result = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
             self.assertEqual(result.returncode, 0)
             self.assertIn("Repaired upstream compile errors still present in WordCraft", result.stdout)
             self.assertIn("swap_fields pattern", result.stdout)
@@ -75,10 +75,83 @@ class TestUpstreamPatches(unittest.TestCase):
             self.assertIn("let WindowUi { $($(#[$attr])* $field: _),*, .. } = &*$w;", patched_content)
 
             # 2. Second run should be a silent no-op (idempotent)
-            result2 = subprocess.run(cmd, capture_output=True, text=True)
+            result2 = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
             self.assertEqual(result2.returncode, 0)
             self.assertEqual(result2.stdout.strip(), "")
             self.assertEqual(target_file.read_text(), patched_content)
+
+    def test_coimanide_touch_drag_places_cursor_and_selects(self):
+        # A finger dragged over Coiman IDE's editor text must slide the cursor and extend
+        # the selection (like a mouse drag), not scroll the view.
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_src = Path(tmp_dir)
+            target_file = tmp_src / "crates" / "coiman-ide" / "src" / "ui" / "touch.rs"
+            target_file.parent.mkdir(parents=True, exist_ok=True)
+            target_file.write_text(
+                "            (G::Idle, true) | (G::Waiting, true) if f.moved > SLOP => (G::Scrolling, A::Scroll),\n"
+                "    fn a_drag_scrolls_and_never_selects() {\n"
+                "        let acts = run(&[down(0.0, 0.0), down(4.0, 0.05), down(30.0, 0.1), down(200.0, 0.9), UP]);\n"
+                "        assert_eq!(acts, [Action::Nothing, Action::Nothing, Action::Scroll, Action::Scroll, Action::Fling]);\n"
+                "    }\n"
+            )
+            theme_file = tmp_src / "crates" / "coiman-ide" / "src" / "ui" / "theme.rs"
+            theme_file.write_text("        job.left_to_right = true;\n")
+            cmd = [
+                sys.executable,
+                str(PATCHES_SCRIPT),
+                str(tmp_src),
+                "coiman-tablet",
+                "Coiman IDE",
+            ]
+            result = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
+            self.assertEqual(result.returncode, 0)
+            self.assertIn("touch drag on text selects like a mouse", result.stdout)
+            patched = target_file.read_text()
+            self.assertIn("(G::Selecting, A::PlaceCursor)", patched)
+            self.assertNotIn("A::Scroll", patched)
+            self.assertIn("job.halign_min_is_start = false;", theme_file.read_text())
+
+            # Idempotent on a second run.
+            result2 = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
+            self.assertEqual(result2.returncode, 0)
+            self.assertEqual(result2.stdout.strip(), "")
+            self.assertEqual(target_file.read_text(), patched)
+
+    def test_cadcraft_command_line_tap_shows_the_soft_keyboard(self):
+        # #175: the command line owns no focus, so only its own IME request can show the soft
+        # keyboard; a tap on it must request one, not only an active text prompt.
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_src = Path(tmp_dir)
+            target_file = tmp_src / "crates" / "ui-egui" / "src" / "cmdline.rs"
+            target_file.parent.mkdir(parents=True, exist_ok=True)
+            target_file.write_text(
+                "pub fn keyboard(app: &mut CadApp, ctx: &egui::Context) {\n"
+                "    let text_prompt = app.session.current_prompt().is_some();\n"
+                "    if text_prompt {\n"
+                "        enable_ime(app, ctx);\n"
+                "    } else {\n"
+                "        app.cmd.ime_on = false;\n"
+                "    }\n"
+                "}\n"
+                "fn history(app: &mut CadApp, ui: &mut egui::Ui, canvas: Rect, bar: Rect) {\n"
+                "    let z = zones(app, canvas, bar);\n"
+                '    let resp = ui.interact(z.all, ui.scope_id().with("cmdline"), Sense::click_and_drag());\n'
+                "}\n",
+                encoding="utf-8",
+            )
+            cmd = [sys.executable, str(PATCHES_SCRIPT), str(tmp_src), "cadcraft", "CADCraft"]
+            result = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("soft keyboard while typing a command", result.stdout)
+            self.assertIn("tap opens the soft keyboard", result.stdout)
+            patched = target_file.read_text(encoding="utf-8")
+            self.assertIn("if text_prompt || android_typing {", patched)
+            self.assertIn("ui.ctx().data_mut(|d| d.insert_temp(typing, true));", patched)
+
+            result2 = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
+            self.assertEqual(result2.returncode, 0)
+            self.assertEqual(result2.stdout.strip(), "")
+            self.assertEqual(target_file.read_text(encoding="utf-8"), patched)
 
     def test_wordcraft_autosave_save_in_place_patch(self):
         for rel_path, indent in (
@@ -94,7 +167,7 @@ class TestUpstreamPatches(unittest.TestCase):
                     f"{indent}Some(b) if b.save_as_helps() => {{\n"
                 )
                 cmd = [sys.executable, str(PATCHES_SCRIPT), str(tmp_src), "wordcraft", "WordCraft"]
-                result = subprocess.run(cmd, capture_output=True, text=True)
+                result = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
                 self.assertEqual(result.returncode, 0)
                 self.assertIn("AutoSave toggle saves opened file in place", result.stdout)
                 patched = target_file.read_text()
@@ -102,7 +175,7 @@ class TestUpstreamPatches(unittest.TestCase):
                 self.assertIn('app.run("file.save", json!({}))', patched)
 
                 # Idempotent on second run
-                result2 = subprocess.run(cmd, capture_output=True, text=True)
+                result2 = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
                 self.assertEqual(result2.returncode, 0)
                 self.assertEqual(result2.stdout.strip(), "")
                 self.assertEqual(target_file.read_text(), patched)
@@ -138,7 +211,7 @@ class TestUpstreamPatches(unittest.TestCase):
                 "DiagramCraft",
             ]
             # 1. First run applies patch
-            result = subprocess.run(cmd, capture_output=True, text=True)
+            result = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
             self.assertEqual(result.returncode, 0)
             self.assertIn("Repaired upstream compile errors still present in DiagramCraft", result.stdout)
             self.assertIn("system_dict_dirs android fallback", result.stdout)
@@ -147,10 +220,286 @@ class TestUpstreamPatches(unittest.TestCase):
             self.assertIn('#[cfg(target_os = "android")]\n    {\n        Vec::new()\n    }', patched_content)
 
             # 2. Second run is a silent no-op
-            result2 = subprocess.run(cmd, capture_output=True, text=True)
+            result2 = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
             self.assertEqual(result2.returncode, 0)
             self.assertEqual(result2.stdout.strip(), "")
             self.assertEqual(target_file.read_text(), patched_content)
+
+    def test_solidcraft_hlr_thread_stack_patch(self):
+        """HLR scoped workers must use par::kernel_thread (8 MiB KERNEL_STACK)
+        like every other solidcore thread, not the default stack."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_src = Path(tmp_dir)
+            hlr_rs = tmp_src / "crates" / "kernel-solidcore" / "src" / "hlr.rs"
+            hlr_rs.parent.mkdir(parents=True, exist_ok=True)
+            hlr_rs.write_text(
+                "                (0..count).filter_map(|_| std::thread::Builder::new().name(\"solidcraft-hlr\".into()).spawn_scoped(scope, work).ok()).collect();\n"
+            )
+
+            cmd = [sys.executable, str(PATCHES_SCRIPT), str(tmp_src), "solidcraft", "SolidCraft"]
+            result = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
+            self.assertEqual(result.returncode, 0, f"STDOUT: {result.stdout}\nSTDERR: {result.stderr}")
+            self.assertIn("crates/kernel-solidcore/src/hlr.rs (8 MiB stack for HLR scoped workers)", result.stdout)
+            self.assertIn('crate::par::kernel_thread("solidcraft-hlr").spawn_scoped(scope, work)', hlr_rs.read_text())
+
+            result2 = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
+            self.assertEqual(result2.returncode, 0)
+            self.assertNotIn("8 MiB stack for HLR scoped workers", result2.stdout)
+
+    def test_filmcraft_dual_shape_anchors(self):
+        """CI builds the stable tag, local checks build main: the shapes that
+        differ between the two (ExportRenderer struct/constructor, SHARED
+        tuple, plane_texture body, Done-in status) must each have a variant."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_src = Path(tmp_dir)
+            (tmp_src / "crates" / "gpu" / "src").mkdir(parents=True)
+            (tmp_src / "crates" / "export" / "src").mkdir(parents=True)
+            er_rs = tmp_src / "crates" / "gpu" / "src" / "export_renderer.rs"
+            er_rs.write_text(
+                "pub struct ExportRenderer {\n"
+                "    _instance: wgpu::Instance,\n"
+                '    #[expect(dead_code, reason = "kept for future frame-accuracy flows (readback fences)")]\n'
+                "    device: wgpu::Device,\n"
+                '    #[expect(dead_code, reason = "kept for future frame-accuracy flows (readback fences)")]\n'
+                "    queue: wgpu::Queue,\n"
+                "    compositor: GpuCompositor,\n"
+                "}\n"
+                "        static SHARED: std::sync::OnceLock<Option<(wgpu::Instance, wgpu::Device, wgpu::Queue)>> = std::sync::OnceLock::new();\n"
+                "        let (instance, device, queue) = SHARED\n"
+                "                Some((instance, device, queue))\n"
+                "            })\n"
+                "        Some(Self { _instance: instance, device, queue, compositor })\n"
+                "    }\n"
+            )
+            # v0.21.1 stable tag has no plane_uploads counter; no Nv12 arm.
+            gpu_rs = tmp_src / "crates" / "gpu" / "src" / "lib.rs"
+            gpu_rs.write_text(
+                "    fn plane_texture(&mut self, w: u32, h: u32, format: wgpu::TextureFormat, bytes: &[u8], bpp: u32) -> wgpu::TextureView {\n"
+                '        let t = self.device.create_texture(&wgpu::TextureDescriptor {\n'
+                '            label: Some("filmcraft-plane"),\n'
+                '            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },\n'
+                "            mip_level_count: 1,\n"
+                "            sample_count: 1,\n"
+                "            dimension: wgpu::TextureDimension::D2,\n"
+                "            format,\n"
+                "            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,\n"
+                "            view_formats: &[],\n"
+                "        });\n"
+                "        self.queue.write_texture(\n"
+                "            wgpu::TexelCopyTextureInfo { texture: &t, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },\n"
+                "            bytes,\n"
+                "            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * bpp), rows_per_image: Some(h) },\n"
+                "            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },\n"
+                "        );\n"
+                "        self.uploaded_bytes += bytes.len() as u64;\n"
+                "        t.create_view(&Default::default())\n"
+                "    }\n"
+            )
+            job_rs = tmp_src / "crates" / "export" / "src" / "job.rs"
+            job_rs.write_text(
+                '            progress.set_status(format!("Done in {secs:.1}s"));\n'
+            )
+
+            cmd = [sys.executable, str(PATCHES_SCRIPT), str(tmp_src), "filmcraft", "FilmCraft"]
+            result = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
+            self.assertEqual(result.returncode, 0, f"STDOUT: {result.stdout}\nSTDERR: {result.stderr}")
+            for label in (
+                "ExportRenderer surface field",
+                "ExportRenderer shared adapter",
+                "ExportRenderer shared return adapter",
+                "ExportRenderer new with adapter",
+                "GpuCompositor plane_texture pool reuse",
+                "export status HW indicator and log",
+            ):
+                self.assertIn(label, result.stdout)
+            self.assertNotIn("Uploaded textures for resident NV12", result.stdout)
+            # None of the tested variants may be reported missed (other
+            # patches' anchors are absent from this stub by design).
+            self.assertNotIn("no ExportRenderer struct variant", result.stderr)
+            self.assertNotIn("no SHARED tuple variant", result.stderr)
+            self.assertNotIn("no shared-return variant", result.stderr)
+            self.assertNotIn("no ExportRenderer constructor variant", result.stderr)
+            self.assertNotIn("no plane_texture anchor variant", result.stderr)
+            self.assertNotIn("no export-status anchor variant", result.stderr)
+
+            er = er_rs.read_text()
+            self.assertIn("    adapter: wgpu::Adapter,\n", er)
+            self.assertIn("Some((instance, adapter, device, queue))", er)
+            self.assertIn("Some(Self { instance, adapter, device, queue, compositor, surface: None, surface_format: None })", er)
+            self.assertNotIn("shared_with_encoder", er)
+            gpu = gpu_rs.read_text()
+            self.assertIn("fn plane_texture_owned(", gpu)
+            self.assertIn("self.uploaded_bytes += bytes.len() as u64;", gpu)
+            self.assertIn('format!("Done in {secs:.1}s{hw_info}")', job_rs.read_text())
+
+            result2 = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
+            self.assertEqual(result2.returncode, 0)
+            for label in (
+                "ExportRenderer surface field",
+                "GpuCompositor plane_texture pool reuse",
+                "export status HW indicator and log",
+            ):
+                self.assertNotIn(label, result2.stdout)
+
+    def test_filmcraft_export_renderer_surface_anchors(self):
+        """ExportRenderer surface patches must anchor on the current upstream
+        shape (shared_with_encoder field, 5-tuple SHARED with offered flag)."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_src = Path(tmp_dir)
+            er_rs = tmp_src / "crates" / "gpu" / "src" / "export_renderer.rs"
+            er_rs.parent.mkdir(parents=True, exist_ok=True)
+            er_rs.write_text(
+                "pub struct ExportRenderer {\n"
+                "    _instance: wgpu::Instance,\n"
+                "    device: wgpu::Device,\n"
+                "    queue: wgpu::Queue,\n"
+                "    shared_with_encoder: bool,\n"
+                "    compositor: GpuCompositor,\n"
+                "}\n"
+                "        static SHARED: std::sync::OnceLock<Option<(wgpu::Instance, wgpu::Device, wgpu::Queue, bool, bool)>> = std::sync::OnceLock::new();\n"
+                "        let (instance, device, queue, shared_with_encoder, offered) = SHARED\n"
+                "                Some((instance, device, queue, shared_with_encoder, open.is_some()))\n"
+                "            })\n"
+                "        Some(Self { _instance: instance, device, queue, shared_with_encoder, compositor })\n"
+                "    }\n"
+            )
+
+            cmd = [sys.executable, str(PATCHES_SCRIPT), str(tmp_src), "filmcraft", "FilmCraft"]
+            result = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
+            self.assertEqual(result.returncode, 0, f"STDOUT: {result.stdout}\nSTDERR: {result.stderr}")
+            for label in (
+                "ExportRenderer surface field",
+                "ExportRenderer shared adapter",
+                "ExportRenderer shared return adapter",
+                "ExportRenderer new with adapter",
+            ):
+                self.assertIn(label, result.stdout)
+
+            patched = er_rs.read_text()
+            self.assertIn("    adapter: wgpu::Adapter,\n", patched)
+            self.assertIn("    surface: Option<wgpu::Surface<'static>>,\n", patched)
+            self.assertIn("shared_with_encoder: bool,", patched)
+            self.assertIn("(wgpu::Instance, wgpu::Adapter, wgpu::Device, wgpu::Queue, bool, bool)", patched)
+            self.assertIn("Some((instance, adapter, device, queue, shared_with_encoder, open.is_some()))", patched)
+            self.assertIn("Some(Self { instance, adapter, device, queue, shared_with_encoder, compositor, surface: None, surface_format: None })", patched)
+
+            result2 = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
+            self.assertEqual(result2.returncode, 0)
+            self.assertNotIn("ExportRenderer surface field", result2.stdout)
+
+    def test_filmcraft_plane_pool_patch(self):
+        """Re-landed plane_pool: every Uploaded initializer must gain the
+        textures field and plane_texture must delegate to the pooled owned
+        variant. (The first attempt half-applied against v0.21.0: missing
+        initializers and tuple returns at un-updated sites.) Anchor texts
+        mirror crates/gpu/src/lib.rs as verified against upstream main."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_src = Path(tmp_dir)
+            gpu_rs = tmp_src / "crates" / "gpu" / "src" / "lib.rs"
+            gpu_rs.parent.mkdir(parents=True, exist_ok=True)
+            gpu_rs.write_text(
+                "struct Uploaded {\n"
+                "    /// Y, Cb, Cr (or the RGBA texture) and the alpha plane (the dummy texture when there is none).\n"
+                "    views: [wgpu::TextureView; 4],\n"
+                "}\n"
+                "pub struct GpuCompositor {\n"
+                "    uploads: HashMap<(usize, u32, u32), Uploaded>,\n"
+                "}\n"
+                "impl GpuCompositor {\n"
+                "    fn plane_texture(&mut self, w: u32, h: u32, format: wgpu::TextureFormat, bytes: &[u8], bpp: u32) -> wgpu::TextureView {\n"
+                '        let t = self.device.create_texture(&wgpu::TextureDescriptor {\n'
+                '            label: Some("filmcraft-plane"),\n'
+                '            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },\n'
+                "            mip_level_count: 1,\n"
+                "            sample_count: 1,\n"
+                "            dimension: wgpu::TextureDimension::D2,\n"
+                "            format,\n"
+                "            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,\n"
+                "            view_formats: &[],\n"
+                "        });\n"
+                "        self.queue.write_texture(\n"
+                "            wgpu::TexelCopyTextureInfo { texture: &t, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },\n"
+                "            bytes,\n"
+                "            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * bpp), rows_per_image: Some(h) },\n"
+                "            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },\n"
+                "        );\n"
+                "        self.plane_uploads += 1;\n"
+                "        self.uploaded_bytes += bytes.len() as u64;\n"
+                "        t.create_view(&Default::default())\n"
+                "    }\n"
+                "    fn upload(&mut self) {\n"
+                "                    Uploaded {\n"
+                "                        views: [v.y.clone(), v.uv.clone(), dummy(), dummy()],\n"
+                "                let v = self.plane_texture(w, h, wgpu::TextureFormat::Rgba8UnormSrgb, d, 4);\n"
+                "                Uploaded {\n"
+                "                    views: [v, dummy(), dummy(), dummy()],\n"
+                "                let v = self.plane_texture(w, h, wgpu::TextureFormat::Rgba16Float, half, 8);\n"
+                "                Uploaded {\n"
+                "                    views: [v, dummy(), dummy(), dummy()],\n"
+                "                let y = self.plane_texture(w, h, wgpu::TextureFormat::R8Unorm, &planes[0], 1);\n"
+                "                let u = self.plane_texture(cw, ch, wgpu::TextureFormat::R8Unorm, &planes[1], 1);\n"
+                "                let v = self.plane_texture(cw, ch, wgpu::TextureFormat::R8Unorm, &planes[2], 1);\n"
+                "                let a = alpha.as_ref().map(|a| self.plane_texture(w, h, wgpu::TextureFormat::R8Unorm, a, 1));\n"
+                "                let alpha_scale = if a.is_some() { 1.0 } else { 0.0 };\n"
+                "                Uploaded {\n"
+                "                    views: [y, u, v, a.unwrap_or_else(dummy)],\n"
+                "                Uploaded {\n"
+                "                    views: [y, u, v, a.unwrap_or_else(dummy)],\n"
+                "                    kind: 2,\n"
+                "                    code_scale,\n"
+                "    }\n"
+                "    fn evict_uploads(&mut self) {\n"
+                "        if self.uploads.len() > 24 {\n"
+                "            let mut v: Vec<(u64, (usize, u32, u32))> = self.uploads.iter().map(|(k, u)| (u.last_used, *k)).collect();\n"
+                "            v.sort_unstable();\n"
+                "            for (_, k) in v.into_iter().take(self.uploads.len() - 24) {\n"
+                "                self.uploads.remove(&k);\n"
+                "            }\n"
+                "        }\n"
+                "    }\n"
+                "}\n"
+                "fn init() {\n"
+                "        let c = GpuCompositor {\n"
+                "            uploads: HashMap::new(),\n"
+                "        };\n"
+                "}\n"
+            )
+
+            cmd = [sys.executable, str(PATCHES_SCRIPT), str(tmp_src), "filmcraft", "FilmCraft"]
+            result = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
+            self.assertEqual(result.returncode, 0, f"STDOUT: {result.stdout}\nSTDERR: {result.stderr}")
+            for label in (
+                "struct Uploaded textures field",
+                "GpuCompositor plane_pool field",
+                "GpuCompositor plane_pool init",
+                "GpuCompositor plane_texture pool reuse",
+                "Uploaded textures for resident NV12",
+                "Uploaded textures for Rgba8",
+                "Uploaded textures for RgbaF32",
+                "Uploaded textures for Yuv8",
+                "Uploaded textures for Yuv16",
+                "bound texture upload cache and recycle textures into plane_pool",
+            ):
+                self.assertIn(label, result.stdout)
+            # No pool anchor may be reported missed (other patches' anchors are
+            # absent from this stub by design and may warn).
+            self.assertNotIn("plane_pool", result.stderr)
+            self.assertNotIn("Uploaded textures", result.stderr)
+            self.assertNotIn("struct Uploaded", result.stderr)
+
+            patched = gpu_rs.read_text()
+            self.assertIn("textures: [Option<(u32, u32, wgpu::TextureFormat, wgpu::Texture)>; 4],", patched)
+            self.assertIn("plane_pool: Vec::new(),", patched)
+            self.assertIn("fn plane_texture_owned(", patched)
+            self.assertIn("self.plane_pool.push((w, h, fmt, tex, view));", patched)
+            # every Uploaded initializer carries a textures field
+            self.assertEqual(patched.count("textures: ["), 6)
+            self.assertIn("a.as_ref().and_then(|(t, _)| t.clone())", patched)
+
+            # Idempotent on re-run
+            result2 = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
+            self.assertEqual(result2.returncode, 0)
+            self.assertNotIn("plane_pool", result2.stdout)
 
     def test_filmcraft_platform_rayon_ndk_patch(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -172,7 +521,7 @@ class TestUpstreamPatches(unittest.TestCase):
                 "filmcraft",
                 "FilmCraft",
             ]
-            result = subprocess.run(cmd, capture_output=True, text=True)
+            result = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
             self.assertEqual(result.returncode, 0, f"STDOUT: {result.stdout}\nSTDERR: {result.stderr}")
             patched_content = target_cargo.read_text()
             self.assertIn('rayon = { workspace = true }', patched_content)
@@ -263,7 +612,7 @@ class TestUpstreamPatches(unittest.TestCase):
             )
 
             cmd = [sys.executable, str(PATCHES_SCRIPT), str(tmp_src), "photocraft", "PhotoCraft"]
-            result = subprocess.run(cmd, capture_output=True, text=True)
+            result = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
             self.assertEqual(result.returncode, 0, f"STDOUT: {result.stdout}\nSTDERR: {result.stderr}")
             mem_patched = mem_system.read_text()
             self.assertNotIn('#[cfg(target_os = "linux")]', mem_patched)
@@ -277,7 +626,7 @@ class TestUpstreamPatches(unittest.TestCase):
             self.assertIn("pub fn flush_persistence(&mut self)", app_rs.read_text())
 
             # Idempotent on re-run
-            result2 = subprocess.run(cmd, capture_output=True, text=True)
+            result2 = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
             self.assertEqual(result2.returncode, 0)
             self.assertEqual(result2.stdout.strip(), "")
 
@@ -296,7 +645,7 @@ class TestUpstreamPatches(unittest.TestCase):
             )
 
             cmd = [sys.executable, str(PATCHES_SCRIPT), str(tmp_src), "vectorcraft", "VectorCraft"]
-            result = subprocess.run(cmd, capture_output=True, text=True)
+            result = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
             self.assertEqual(result.returncode, 0, f"STDOUT: {result.stdout}\nSTDERR: {result.stderr}")
             self.assertIn("keep modal popups above modal dialog", result.stdout)
             patched = modal_rs.read_text()
@@ -304,7 +653,7 @@ class TestUpstreamPatches(unittest.TestCase):
             self.assertIn("ctx.set_sublayer(dialog_layer, popup_layer);", patched)
 
             # Idempotent on re-run
-            result2 = subprocess.run(cmd, capture_output=True, text=True)
+            result2 = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
             self.assertEqual(result2.returncode, 0)
             self.assertEqual(result2.stdout.strip(), "")
 
@@ -352,8 +701,8 @@ class TestUpstreamPatches(unittest.TestCase):
                 "                } else {\n"
             )
 
-            cmd = ["bash", str(SCROLLING_SCRIPT), str(tmp_src), "vectorcraft", "VectorCraft"]
-            result = subprocess.run(cmd, capture_output=True, text=True)
+            cmd = [shutil.which("bash"), str(SCROLLING_SCRIPT), str(tmp_src), "vectorcraft", "VectorCraft"]
+            result = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
             self.assertEqual(result.returncode, 0, f"STDOUT: {result.stdout}\nSTDERR: {result.stderr}")
             self.assertIn("touch rotation and zoom pivot", result.stdout)
             self.assertIn("touch rotation recognition", result.stdout)
@@ -369,7 +718,7 @@ class TestUpstreamPatches(unittest.TestCase):
             self.assertIn("*source == egui::MouseWheelSource::Trackpad || cfg!(target_os = \"android\")", patched_view)
 
             # Idempotent on re-run
-            result2 = subprocess.run(cmd, capture_output=True, text=True)
+            result2 = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
             self.assertEqual(result2.returncode, 0)
             self.assertEqual(result2.stdout.strip(), "")
     def test_materialcraft_two_finger_pan_scrolling_patch(self):
@@ -399,8 +748,8 @@ class TestUpstreamPatches(unittest.TestCase):
                 "    }\n"
             )
 
-            cmd = ["bash", str(SCROLLING_SCRIPT), str(tmp_src), "materialcraft", "MaterialCraft"]
-            result = subprocess.run(cmd, capture_output=True, text=True)
+            cmd = [shutil.which("bash"), str(SCROLLING_SCRIPT), str(tmp_src), "materialcraft", "MaterialCraft"]
+            result = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
             self.assertEqual(result.returncode, 0, f"STDOUT: {result.stdout}\nSTDERR: {result.stderr}")
             self.assertIn("two-finger pan and touch zoom pivot", result.stdout)
             patched = cam_rs.read_text()
@@ -408,7 +757,7 @@ class TestUpstreamPatches(unittest.TestCase):
             self.assertIn("self.pan -= pan_delta / self.zoom;", patched)
 
             # Idempotent on re-run
-            result2 = subprocess.run(cmd, capture_output=True, text=True)
+            result2 = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
             self.assertEqual(result2.returncode, 0)
             self.assertEqual(result2.stdout.strip(), "")
 
@@ -441,15 +790,15 @@ class TestUpstreamPatches(unittest.TestCase):
                 "}\n"
             )
 
-            cmd = ["bash", str(SCROLLING_SCRIPT), str(tmp_src), "materialcraft", "MaterialCraft"]
-            result = subprocess.run(cmd, capture_output=True, text=True)
+            cmd = [shutil.which("bash"), str(SCROLLING_SCRIPT), str(tmp_src), "materialcraft", "MaterialCraft"]
+            result = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
             self.assertEqual(result.returncode, 0, f"STDOUT: {result.stdout}\nSTDERR: {result.stderr}")
             self.assertIn("two-finger pan and touch zoom pivot, v1", result.stdout)
             self.assertIn("cancel drag on multi-touch/PointerGone", result.stdout)
             self.assertIn("self.pan -= pan_delta / self.zoom;", cam_rs.read_text())
             self.assertIn("egui::Event::PointerGone", gesture_rs.read_text())
 
-            result2 = subprocess.run(cmd, capture_output=True, text=True)
+            result2 = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
             self.assertEqual(result2.returncode, 0)
             self.assertEqual(result2.stdout.strip(), "")
 
@@ -463,14 +812,14 @@ class TestUpstreamPatches(unittest.TestCase):
             )
 
             cmd = [sys.executable, str(PATCHES_SCRIPT), str(tmp_src), "wordcraft", "WordCraft"]
-            result = subprocess.run(cmd, capture_output=True, text=True)
+            result = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
             self.assertEqual(result.returncode, 0)
             self.assertIn("system and user font directories", result.stdout)
             patched = names_rs.read_text()
             self.assertIn("/system/fonts", patched)
             self.assertIn('std::env::var_os("CRAFT_FONT_STORE")', patched)
 
-            result2 = subprocess.run(cmd, capture_output=True, text=True)
+            result2 = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
             self.assertEqual(result2.returncode, 0)
             self.assertEqual(result2.stdout.strip(), "")
 
@@ -493,13 +842,13 @@ class TestUpstreamPatches(unittest.TestCase):
             )
 
             cmd = [sys.executable, str(PATCHES_SCRIPT), str(tmp_src), "figcraft", "FigCraft"]
-            result = subprocess.run(cmd, capture_output=True, text=True)
+            result = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
             self.assertEqual(result.returncode, 0, f"STDOUT: {result.stdout}\nSTDERR: {result.stderr}")
             self.assertIn("Android font_dirs/font_store_dir", result.stdout)
             patched = fontdb_rs.read_text()
             self.assertIn("env.os = craft_font_catalog::Os::Unix;", patched)
 
-            result2 = subprocess.run(cmd, capture_output=True, text=True)
+            result2 = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
             self.assertEqual(result2.returncode, 0)
             self.assertEqual(result2.stdout.strip(), "")
 
@@ -557,7 +906,7 @@ class TestUpstreamPatches(unittest.TestCase):
                 target.write_text(sample)
                 ui_root = tmp_src / ("apps/tracedraw/src" if app == "tracedraw" else "crates/ui-egui/src")
                 (ui_root / "lib.rs").write_text("")
-                res = subprocess.run(["bash", str(script), str(tmp_src), app, title], capture_output=True, text=True)
+                res = subprocess.run([shutil.which("bash"), str(script), str(tmp_src), app, title], capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
                 self.assertEqual(res.returncode, 0, res.stderr)
                 self.assertIn("topbar_modifiers::settings_ui", target.read_text())
                 self.assertTrue((ui_root / "topbar_symbols1.ttf").is_file())
@@ -590,7 +939,7 @@ class TestUpstreamPatches(unittest.TestCase):
             )
 
             cmd = [sys.executable, str(PATCHES_SCRIPT), str(tmp_src), "figcraft", "FigCraft"]
-            result = subprocess.run(cmd, capture_output=True, text=True)
+            result = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
             self.assertEqual(result.returncode, 0, f"STDOUT: {result.stdout}\nSTDERR: {result.stderr}")
             self.assertIn("touch drop onto pages", result.stdout)
             self.assertIn("touch drop in layer hierarchy", result.stdout)
@@ -598,7 +947,7 @@ class TestUpstreamPatches(unittest.TestCase):
             self.assertEqual(patched.count("i.pointer.interact_pos()"), 2)
 
             # Idempotent on re-run
-            result2 = subprocess.run(cmd, capture_output=True, text=True)
+            result2 = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
             self.assertEqual(result2.returncode, 0)
             self.assertEqual(result2.stdout.strip(), "")
 
@@ -617,12 +966,12 @@ class TestUpstreamPatches(unittest.TestCase):
             )
 
             cmd = [sys.executable, str(PATCHES_SCRIPT), str(tmp_src), "transit", "Transit"]
-            res = subprocess.run(cmd, capture_output=True, text=True)
+            res = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertIn('target_os = "android"', rt_toml.read_text())
             self.assertIn("value: c.value as i8", note_rs.read_text())
 
-            res2 = subprocess.run(cmd, capture_output=True, text=True)
+            res2 = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
             self.assertEqual(res2.returncode, 0)
             self.assertEqual(res2.stdout.strip(), "")
 
@@ -682,7 +1031,7 @@ class TestUpstreamPatches(unittest.TestCase):
             )
 
             cmd = [sys.executable, str(PATCHES_SCRIPT), str(tmp_src), "prowave", "ProWave"]
-            res = subprocess.run(cmd, capture_output=True, text=True)
+            res = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertIn("crates/prowave-app/src/main.rs", res.stdout)
             self.assertIn("crates/prowave-app/src/menus.rs", res.stdout)
@@ -698,7 +1047,7 @@ class TestUpstreamPatches(unittest.TestCase):
             self.assertIn("        } else if i == 0 && v.tool == TrackTool::Solo {\n", tracks_rs.read_text())
             self.assertIn("            if v.tool == TrackTool::Marquee {\n                continue;\n            }\n", tracks_rs.read_text())
 
-            res2 = subprocess.run(cmd, capture_output=True, text=True)
+            res2 = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
             self.assertEqual(res2.returncode, 0)
             self.assertEqual(res2.stdout.strip(), "")
 
@@ -715,7 +1064,7 @@ class TestUpstreamPatches(unittest.TestCase):
                 '    Ok(r)\n'
                 '}\n'
             )
-            res = subprocess.run([sys.executable, str(PATCHES_SCRIPT), str(tmp_src), "photocraft", "PhotoCraft"], capture_output=True, text=True)
+            res = subprocess.run([sys.executable, str(PATCHES_SCRIPT), str(tmp_src), "photocraft", "PhotoCraft"], capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertIn("app.services.write.as_mut()", export_dlg.read_text())
 
@@ -727,7 +1076,7 @@ class TestUpstreamPatches(unittest.TestCase):
                 "            ui.set_width(WIDTH);\n"
                 "            for n in [75u16, 100, 125, 150, 175, 200, 250, 300] {\n"
             )
-            res = subprocess.run([sys.executable, str(PATCHES_SCRIPT), str(tmp_src), "cadcraft", "CADCraft"], capture_output=True, text=True)
+            res = subprocess.run([sys.executable, str(PATCHES_SCRIPT), str(tmp_src), "cadcraft", "CADCraft"], capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
             self.assertEqual(res.returncode, 0, res.stderr)
             txt = opt_dlg.read_text()
             self.assertIn("clamp(260.0, WIDTH)", txt)
@@ -750,9 +1099,481 @@ class TestUpstreamPatches(unittest.TestCase):
                 '    });\n'
                 '}\n'
             )
-            res = subprocess.run([sys.executable, str(PATCHES_SCRIPT), str(tmp_src), "gridcraft", "GridCraft"], capture_output=True, text=True)
+            res = subprocess.run([sys.executable, str(PATCHES_SCRIPT), str(tmp_src), "gridcraft", "GridCraft"], capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertIn('view.interfaceScale', gc_opt.read_text())
+
+    def test_deckcraft_wordcraft_effectcraft_v074_patches(self):
+        """Ensure DeckCraft Android fonts, EffectCraft tap-to-apply, and WordCraft narrow export patches apply."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_src = Path(tmp_dir)
+            dc_fontdb = tmp_src / "crates" / "fonts" / "src" / "fontdb.rs"
+            dc_fontdb.parent.mkdir(parents=True, exist_ok=True)
+            dc_fontdb.write_text('        dirs.extend(["/run/host/fonts", "/run/host/local-fonts", "/run/host/user-fonts"].map(Into::into));\n')
+            res = subprocess.run([sys.executable, str(PATCHES_SCRIPT), str(tmp_src), "deckcraft", "DeckCraft"], capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("/system/fonts", dc_fontdb.read_text())
+            self.assertIn("/storage/emulated/0/Fonts", dc_fontdb.read_text())
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_src = Path(tmp_dir)
+            fx = tmp_src / "crates" / "ui-egui" / "src" / "panels" / "effects_presets.rs"
+            fx.parent.mkdir(parents=True, exist_ok=True)
+            fx.write_text(
+                '    if resp.clicked() {\n'
+                '        nav_click(&ctx, app, id);\n'
+                '    }\n'
+                '    if resp.double_clicked() {\n'
+                '        *apply = Some(Apply::Effect(e.id.to_string()));\n'
+                '    }\n'
+                '    if resp.clicked() {\n'
+                '        nav_click(ui.ctx(), app, id);\n'
+                '    }\n'
+                '    if resp.drag_started() {\n'
+                '        egui::DragAndDrop::set_payload(ui.ctx(), DragPayload::Preset { preset: preset.clone(), name: name.to_string() });\n'
+                '    }\n'
+                '    if resp.double_clicked() {\n'
+                '        *apply = Some(Apply::Preset(preset));\n'
+                '    }\n'
+            )
+            res = subprocess.run([sys.executable, str(PATCHES_SCRIPT), str(tmp_src), "effectcraft", "EffectCraft"], capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
+            self.assertEqual(res.returncode, 0, res.stderr)
+            fx_txt = fx.read_text()
+            self.assertIn("if selected {\n            *apply = Some(Apply::Effect(e.id.to_string()));", fx_txt)
+            self.assertIn("if selected {\n            *apply = Some(Apply::Preset(preset.clone()));", fx_txt)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_src = Path(tmp_dir)
+            bs = tmp_src / "crates" / "ui-egui" / "src" / "backstage.rs"
+            pp = tmp_src / "crates" / "ui-egui" / "src" / "print_page.rs"
+            bs.parent.mkdir(parents=True, exist_ok=True)
+            bs.write_text('        let pad = egui::Frame::NONE.inner_margin(egui::Margin::symmetric(40, 0));\n')
+            pp.write_text(
+                '    for &(label, ext) in EXPORT_FORMATS {\n'
+                '        if ui.add(egui::Button::new(egui::RichText::new(tl!(label)).font(medium(13.5))).min_size(vec2(320.0, 34.0))).clicked() {\n'
+                '            app.export_dialog(ext);\n'
+                '        }\n'
+                '        ui.add_space(4.0);\n'
+                '    }\n'
+                '    // Linux and the BSDs (#3535): WordCraft\'s own browser when the system dialog doesn\'t appear.\n'
+                '    #[cfg(all(unix, not(target_os = "macos"), not(target_arch = "wasm32")))]\n'
+            )
+            res = subprocess.run([sys.executable, str(PATCHES_SCRIPT), str(tmp_src), "wordcraft", "WordCraft"], capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("if ui.available_width() < 520.0 { 12 } else { 40 }", bs.read_text())
+            pp_txt = pp.read_text()
+            self.assertIn("320.0_f32.min(ui.available_width())", pp_txt)
+            self.assertIn('not(target_os = "android")', pp_txt)
+    def test_photocraft_android_memory_and_compositor_panic_patches(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_src = Path(tmp_dir)
+            mem_rs = tmp_src / "crates" / "engine" / "src" / "memory.rs"
+            mem_core_rs = tmp_src / "crates" / "engine-core" / "src" / "memory.rs"
+            gpu_canvas_rs = tmp_src / "crates" / "ui-egui" / "src" / "canvas" / "gpu_canvas.rs"
+            for f in (mem_rs, mem_core_rs, gpu_canvas_rs):
+                f.parent.mkdir(parents=True, exist_ok=True)
+
+            mem_rs.write_text(
+                'pub fn detect_physical_memory() -> Option<u64> {\n'
+                '    #[cfg(target_os = "linux")]\n'
+                '    {\n'
+                '        std::fs::read_to_string("/proc/meminfo").ok().map(|_| 1)\n'
+                '    }\n'
+                '    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "freebsd", windows)))]\n'
+                '    {\n'
+                '        None\n'
+                '    }\n'
+                '}\n'
+            )
+            # v0.24+ moved the engine crate to engine-core; the same patch must apply there too.
+            mem_core_rs.write_text(mem_rs.read_text())
+            gpu_canvas_rs.write_text(
+                '        let mut comp = match res.compositor.take() {\n'
+                '            Some(c) => c,\n'
+                '            None => match photocraft_gpu::Compositor::try_new_with_format(device, photocraft_gpu::Compositor::preferred_acc_format(&self.rs.adapter)) {\n'
+                '                Ok(c) => c,\n'
+                '                Err(e) => {\n'
+                '                    // `render_path::note` logs it, once, as this document\'s reason.\n'
+                '                    res.compositor_failed = Some(e.clone());\n'
+                '                    return Err(e);\n'
+                '                }\n'
+                '            },\n'
+                '        };\n'
+            )
+
+            cmd = [sys.executable, str(PATCHES_SCRIPT), str(tmp_src), "photocraft", "PhotoCraft"]
+            result = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
+            self.assertEqual(result.returncode, 0, f"STDOUT: {result.stdout}\nSTDERR: {result.stderr}")
+            self.assertIn("crates/engine/src/memory.rs (Android physical_memory)", result.stdout)
+            self.assertIn("crates/ui-egui/src/canvas/gpu_canvas.rs (catch_unwind compositor init)", result.stdout)
+
+            mem_patched = mem_rs.read_text()
+            self.assertIn('#[cfg(any(target_os = "linux", target_os = "android"))]', mem_patched)
+            self.assertIn('#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "android", target_os = "freebsd", windows)))]', mem_patched)
+            mem_core_patched = mem_core_rs.read_text()
+            self.assertIn('#[cfg(any(target_os = "linux", target_os = "android"))]', mem_core_patched)
+            self.assertIn('#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "android", target_os = "freebsd", windows)))]', mem_core_patched)
+
+            gpu_patched = gpu_canvas_rs.read_text()
+            self.assertIn("std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {", gpu_patched)
+            self.assertIn('photocraft_gpu::Unsupported("building the GPU compositor panicked".into())', gpu_patched)
+
+            # Idempotent on re-run
+            result2 = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
+            self.assertEqual(result2.returncode, 0)
+            self.assertEqual(result2.stdout.strip(), "")
+
+    def test_materialcraft_attach_window_gpu_patch(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_src = Path(tmp_dir)
+            target = tmp_src / "crates" / "ui-egui" / "src" / "material_craft_app.rs"
+            target.parent.mkdir(parents=True)
+            target.write_text(
+                "impl MaterialCraftApp {\n"
+                "    /// Installs the framework runtime on `ctx`: the app's root environment, fonts and window frame. Returns the\n"
+                "    /// installed font stack.\n"
+                "    pub fn install_runtime() {}\n"
+                "}\n"
+                "impl MaterialCraftApp {\n"
+                "    pub fn new(cc: &eframe::CreationContext<'_>) {\n"
+                "        if let Some(display) = &cc.wgpu_render_state {\n"
+                "            let health = app.view3d.attach_gpu(display);\n"
+                "            app.view2d.attach_gpu(display, health.clone());\n"
+                "            app.session.install_blur_factory(move || materialcraft_render::presentation_executor());\n"
+                "        }\n"
+                "    }\n"
+                "    pub fn headless() {}\n"
+                "}\n"
+            )
+            cmd = [sys.executable, str(PATCHES_SCRIPT), str(tmp_src), "materialcraft", "MaterialCraft"]
+            result = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
+            self.assertEqual(result.returncode, 0, f"STDOUT: {result.stdout}\nSTDERR: {result.stderr}")
+            self.assertIn("material_craft_app.rs (attach_window_gpu for launcher)", result.stdout)
+            patched = target.read_text()
+            self.assertIn("pub fn attach_window_gpu(", patched)
+            self.assertIn("self.view3d.attach_gpu(display)", patched)
+            self.assertIn("self.view2d.attach_gpu(display, health.clone())", patched)
+            self.assertIn("materialcraft_render::presentation_executor", patched)
+            result2 = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
+            self.assertEqual(result2.returncode, 0)
+            self.assertEqual(result2.stdout.strip(), "")
+            self.assertEqual(target.read_text(), patched)
+
+    def test_materialcraft_attach_window_gpu_skips_cpu_only_release(self):
+        """MaterialCraft v0.5.0 (current stable tag) has no GPU viewport; the
+        attach patch must not be injected there (it would not compile)."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_src = Path(tmp_dir)
+            target = tmp_src / "crates" / "ui-egui" / "src" / "material_craft_app.rs"
+            target.parent.mkdir(parents=True)
+            original = (
+                "impl MaterialCraftApp {\n"
+                "    /// Installs the framework runtime on `ctx`: the app's root environment, fonts and window frame. Returns the\n"
+                "    /// installed font stack.\n"
+                "    pub fn install_runtime() {}\n"
+                "    pub fn headless() {}\n"
+                "}\n"
+            )
+            target.write_text(original)
+            cmd = [sys.executable, str(PATCHES_SCRIPT), str(tmp_src), "materialcraft", "MaterialCraft"]
+            result = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
+            self.assertEqual(result.returncode, 0, f"STDOUT: {result.stdout}\nSTDERR: {result.stderr}")
+            self.assertEqual(target.read_text(), original)
+            self.assertNotIn("attach_window_gpu", result.stdout)
+
+    def test_lightcraft_android_meminfo_patch_applies(self):
+        """Regression: the LightCraft meminfo fix sat in a second, unreachable
+        `elif app == "lightcraft"` branch, so `gpu_canvas` kept assuming
+        16 GB RAM on Android. It must apply from the live LightCraft branch."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_src = Path(tmp_dir)
+            mem_rs = tmp_src / "crates" / "engine" / "src" / "memory.rs"
+            mem_rs.parent.mkdir(parents=True, exist_ok=True)
+            mem_rs.write_text(
+                '#[cfg(target_os = "linux")]\n'
+                '#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "freebsd")))]\n'
+            )
+
+            cmd = [sys.executable, str(PATCHES_SCRIPT), str(tmp_src), "lightcraft", "LightCraft"]
+            result = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
+            self.assertEqual(result.returncode, 0, f"STDOUT: {result.stdout}\nSTDERR: {result.stderr}")
+            self.assertIn("crates/engine/src/memory.rs (Android meminfo)", result.stdout)
+
+            patched = mem_rs.read_text()
+            self.assertIn('#[cfg(any(target_os = "linux", target_os = "android"))]', patched)
+            self.assertIn('#[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos", target_os = "freebsd")))]', patched)
+
+            # Idempotent on re-run: already-applied is not reported as a miss.
+            result2 = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
+            self.assertEqual(result2.returncode, 0)
+            self.assertEqual(result2.stdout.strip(), "")
+            self.assertNotIn("WARNING", result2.stderr)
+
+    def test_lightcraft_android_meminfo_patch_handles_multi_cfg_and_sysmem(self):
+        """Regression: run 51745016874 failed E0308 in total_ram() because upstream
+        lightcraft now has multiple #[cfg(target_os = "linux")] arms in memory.rs
+        and reads /proc/meminfo inside crates/sysmem/src/limits.rs."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_src = Path(tmp_dir)
+            mem_rs = tmp_src / "crates" / "engine" / "src" / "memory.rs"
+            mem_rs.parent.mkdir(parents=True, exist_ok=True)
+            mem_rs.write_text(
+                "pub(crate) fn total_ram() -> Option<usize> {\n"
+                '    #[cfg(target_os = "linux")]\n'
+                "    { lightcraft_sysmem::effective_total().map(|b| b as usize) }\n"
+                '    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "freebsd")))]\n'
+                "    { None }\n"
+                "}\n"
+                "pub(crate) fn available_ram() -> Option<u64> {\n"
+                '    #[cfg(target_os = "linux")]\n'
+                "    { lightcraft_sysmem::available() }\n"
+                '    #[cfg(not(target_os = "linux"))]\n'
+                "    { None }\n"
+                "}\n"
+            )
+            sysmem_rs = tmp_src / "crates" / "sysmem" / "src" / "limits.rs"
+            sysmem_rs.parent.mkdir(parents=True, exist_ok=True)
+            sysmem_rs.write_text(
+                "pub fn effective_total() -> Option<u64> {\n"
+                '    #[cfg(target_os = "linux")]\n'
+                "    { Some(1) }\n"
+                '    #[cfg(not(target_os = "linux"))]\n'
+                "    { None }\n"
+                "}\n"
+            )
+
+            cmd = [sys.executable, str(PATCHES_SCRIPT), str(tmp_src), "lightcraft", "LightCraft"]
+            result = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
+            self.assertEqual(result.returncode, 0, f"STDOUT: {result.stdout}\nSTDERR: {result.stderr}")
+            self.assertIn("crates/engine/src/memory.rs (Android meminfo)", result.stdout)
+            self.assertIn("crates/sysmem/src/limits.rs (Android meminfo)", result.stdout)
+            self.assertNotIn("memory.rs", result.stderr)
+
+            mem_patched = mem_rs.read_text()
+            self.assertNotIn('#[cfg(target_os = "linux")]', mem_patched)
+            self.assertNotIn('#[cfg(not(target_os = "linux"))]', mem_patched)
+            self.assertIn('#[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos", target_os = "freebsd")))]', mem_patched)
+
+            sysmem_patched = sysmem_rs.read_text()
+            self.assertNotIn('#[cfg(target_os = "linux")]', sysmem_patched)
+            self.assertNotIn('#[cfg(not(target_os = "linux"))]', sysmem_patched)
+
+            # Idempotent on re-run.
+            result2 = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
+            self.assertEqual(result2.returncode, 0)
+            self.assertNotIn("meminfo", result2.stdout)
+
+    def test_patch_anchor_drift_is_reported_and_strict_mode_fails(self):
+        """A patch whose anchor drifted upstream must be reported on stderr
+        (previously fix() failed silently), and ARTCRAFT_PATCH_STRICT=1 must
+        turn that report into a build failure."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_src = Path(tmp_dir)
+            mem_rs = tmp_src / "crates" / "engine" / "src" / "memory.rs"
+            mem_rs.parent.mkdir(parents=True, exist_ok=True)
+            mem_rs.write_text("// upstream refactored memory detection; no cfg anchors here\n")
+
+            cmd = [sys.executable, str(PATCHES_SCRIPT), str(tmp_src), "lightcraft", "LightCraft"]
+            result = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
+            self.assertEqual(result.returncode, 0, f"STDOUT: {result.stdout}\nSTDERR: {result.stderr}")
+            self.assertIn("did not apply", result.stderr)
+            self.assertIn("crates/engine/src/memory.rs", result.stderr)
+            self.assertNotIn("Android meminfo)", result.stdout)
+
+            strict_env = {**os.environ, "ARTCRAFT_PATCH_STRICT": "1"}
+            strict_result = subprocess.run(cmd, capture_output=True, text=True, shell=False, env=strict_env)  # nosec B603 -- trusted local tool, argv list, no shell
+            self.assertEqual(strict_result.returncode, 1, f"STDOUT: {strict_result.stdout}\nSTDERR: {strict_result.stderr}")
+            self.assertIn("did not apply", strict_result.stderr)
+
+    def test_effectcraft_model_download_without_curl_patch(self):
+        """EffectCraft downloads Roto Brush / Face Tracking models in-process on Android (#30)."""
+        import tomllib
+
+        curl_block = (
+            '        let tmp = dir.join(format!("{}.part", m.file_name));\n'
+            '        let out = std::process::Command::new("curl")\n'
+            '            .args(["-fsSL", "--retry", "2", "--connect-timeout", "20", "-o"])\n'
+            '            .arg(&tmp)\n'
+            '            .arg(m.url)\n'
+            '            .output()\n'
+            '            .map_err(|e| format!("downloading needs curl ({e}); or download {} in a browser and use Install from File", m.url))?;\n'
+            '        if !out.status.success() {\n'
+            '            let _ = std::fs::remove_file(&tmp);\n'
+            '            return Err(format!("download failed: {}", String::from_utf8_lossy(&out.stderr).trim()));\n'
+            '        }\n'
+            '        let bytes = std::fs::read(&tmp).map_err(|e| format!("cannot read the download: {e}"))?;\n'
+        )
+        engine_toml_text = (
+            '[target.\'cfg(not(target_arch = "wasm32"))\'.dependencies]\n'
+            'effectcraft-sam2 = { workspace = true }\n'
+        )
+        android_cfg = 'cfg(target_os = "android")'
+
+        def run_patch(tmp_src, models_text, toml_text):
+            models = tmp_src / "crates" / "engine" / "src" / "analysis" / "models.rs"
+            engine_toml = tmp_src / "crates" / "engine" / "Cargo.toml"
+            models.parent.mkdir(parents=True, exist_ok=True)
+            models.write_text(models_text)
+            engine_toml.write_text(toml_text)
+            cmd = [sys.executable, str(PATCHES_SCRIPT), str(tmp_src), "effectcraft", "EffectCraft"]
+            res = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
+            self.assertEqual(res.returncode, 0, res.stderr)
+            return cmd, models, engine_toml, res.stdout
+
+        def android_ureq(toml):
+            return tomllib.loads(toml).get("target", {}).get(android_cfg, {}).get("dependencies", {}).get("ureq")
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            cmd, models, engine_toml, out = run_patch(Path(tmp_dir), curl_block, engine_toml_text)
+            self.assertIn("download models without curl on Android", out)
+            txt = models.read_text()
+            # Android fetches with ureq; desktop keeps the curl call, unchanged but cfg-gated.
+            self.assertEqual(txt.count('#[cfg(target_os = "android")]'), 1)
+            self.assertIn("ureq::Agent::config_builder()", txt)
+            self.assertIn("RootCerts::PlatformVerifier", txt)
+            # A stalled server is a (retried) time-out, not a worker blocked forever.
+            self.assertIn(".timeout_recv_response(Some(Duration::from_secs(60)))", txt)
+            self.assertIn(".timeout_per_read(Some(Duration::from_secs(30)))", txt)
+            self.assertIn("fetch(&agent, m.url, &tmp, m.size + 1)", txt)
+            # Errors writing the file are not retried; the final error keeps upstream's browser hint.
+            self.assertIn("file.write_all(&buf[..n]).map_err(cannot_write)?", txt)
+            self.assertIn('return Err(format!("download failed: {why}; or download {} in a browser and use Install from File", m.url));', txt)
+            self.assertIn('        #[cfg(not(target_os = "android"))]\n        {\n            let out = std::process::Command::new("curl")\n', txt)
+            self.assertEqual(txt.count('Command::new("curl")'), 1)
+            self.assertTrue(txt.endswith('let bytes = std::fs::read(&tmp).map_err(|e| format!("cannot read the download: {e}"))?;\n'))
+            toml = engine_toml.read_text()
+            self.assertTrue(toml.startswith(engine_toml_text))
+            self.assertIn("[target.'cfg(target_os = \"android\")'.dependencies.ureq]\nversion = \"3.5\"\ndefault-features = false\n", toml)
+            self.assertEqual(android_ureq(toml)["features"], ["rustls-no-provider", "_ring", "gzip", "platform-verifier"])
+
+            # Idempotent on re-run.
+            res2 = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
+            self.assertEqual(res2.returncode, 0, res2.stderr)
+            self.assertEqual(res2.stdout.strip(), "")
+            self.assertEqual(models.read_text(), txt)
+            self.assertEqual(engine_toml.read_text(), toml)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # An existing Android dependency table stays one table: ureq is a valid sub-table of it.
+            _, _, engine_toml, _ = run_patch(Path(tmp_dir), curl_block, engine_toml_text + f"\n[target.'{android_cfg}'.dependencies]\nndk = \"0.9\"\n")
+            toml = engine_toml.read_text()
+            deps = tomllib.loads(toml)["target"][android_cfg]["dependencies"]
+            self.assertEqual(deps["ndk"], "0.9")
+            self.assertEqual(deps["ureq"]["version"], "3.5")
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # A ureq dev-dependency, or one for every target but Android, does not stand in for it.
+            other_ureq = engine_toml_text + '\n[dev-dependencies]\nureq = "3"\n\n[target.\'cfg(not(target_os = "android"))\'.dependencies]\nureq = "3"\n'
+            _, _, engine_toml, _ = run_patch(Path(tmp_dir), curl_block, other_ureq)
+            toml = engine_toml.read_text()
+            self.assertTrue(toml.startswith(other_ureq))
+            self.assertEqual(android_ureq(toml)["version"], "3.5")
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # An Android ureq the crate already declares, however its cfg is spelled, is kept as is.
+            own_ureq = engine_toml_text + '\n[target.\'cfg(any(target_os="android", target_os="linux"))\'.dependencies]\nureq = "3"\n'
+            _, models, engine_toml, _ = run_patch(Path(tmp_dir), curl_block, own_ureq)
+            self.assertIn("ureq::Agent::config_builder()", models.read_text())
+            self.assertEqual(engine_toml.read_text(), own_ureq)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # A changed upstream curl call is left alone, with a note, and no dependency is added.
+            tmp_src = Path(tmp_dir)
+            models = tmp_src / "crates" / "engine" / "src" / "analysis" / "models.rs"
+            engine_toml = tmp_src / "crates" / "engine" / "Cargo.toml"
+            models.parent.mkdir(parents=True, exist_ok=True)
+            changed = curl_block.replace('"--retry", "2"', '"--retry", "3"')
+            models.write_text(changed)
+            engine_toml.write_text(engine_toml_text)
+            res = subprocess.run([sys.executable, str(PATCHES_SCRIPT), str(tmp_src), "effectcraft", "EffectCraft"], capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("skipped the Android no-curl download patch", res.stdout)
+            self.assertEqual(models.read_text(), changed)
+            self.assertEqual(engine_toml.read_text(), engine_toml_text)
+
+    def test_effectcraft_plugin_library_download_without_curl_patch(self):
+        """EffectCraft downloads plug-ins in-process on Android, keeping the host allowlist checks."""
+        library_curl = (
+            '            let out = std::process::Command::new("curl")\n'
+            '                .args([\n'
+            '                    "-q",\n'
+            '                    "--globoff",\n'
+            '                    "-fsSL",\n'
+            '                    "--proto",\n'
+            '                    "=https",\n'
+            '                    "--proto-redir",\n'
+            '                    "=https",\n'
+            '                    "--max-redirs",\n'
+            '                    "5",\n'
+            '                    "-w",\n'
+            '                    "%{url_effective}",\n'
+            '                    "--retry",\n'
+            '                    "2",\n'
+            '                    "--connect-timeout",\n'
+            '                    "20",\n'
+            '                    "--max-time",\n'
+            '                    "900",\n'
+            '                ])\n'
+            '                .args(["--max-filesize", &max.to_string(), "-o"])\n'
+            '                .arg(&tmp)\n'
+            '                .arg(url)\n'
+            '                .output()\n'
+            '                .map_err(|e| format!("downloading needs curl ({e})"))?;\n'
+            "            // The size is checked before reading: `--max-filesize` can't stop a stream of unknown length.\n"
+            '            let too_big = std::fs::metadata(&tmp).is_ok_and(|m| m.len() > max);\n'
+            '            let bytes = if too_big {\n'
+            '                Err(format!("the download is larger than {} MB", max >> 20))\n'
+            '            } else if out.status.success() {\n'
+            '                // Redirects are followed, so check where the download ended up.\n'
+            '                let end = String::from_utf8_lossy(&out.stdout).trim().to_string();\n'
+            '                match source(&end, None) {\n'
+            '                    Ok(Source::Https(_)) => std::fs::read(&tmp).map_err(|e| format!("cannot read the download: {e}")),\n'
+            '                    _ => Err(format!("`{url}` redirected to `{end}`, which isn\'t on GitHub")),\n'
+            '                }\n'
+            '            } else {\n'
+            '                Err(format!("download failed: {}", String::from_utf8_lossy(&out.stderr).trim()))\n'
+            '            };\n'
+        )
+        library_text = (
+            'fn fetch(url: &str, tmp: &Path, max: u64) -> Result<Vec<u8>, String> {\n'
+            + library_curl
+            + '            let _ = std::fs::remove_file(&tmp);\n'
+            + '}\n'
+        )
+        engine_toml_text = (
+            '[target.\'cfg(not(target_arch = "wasm32"))\'.dependencies]\n'
+            'effectcraft-sam2 = { workspace = true }\n'
+        )
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_src = Path(tmp_dir)
+            library = tmp_src / "crates" / "engine" / "src" / "system" / "library.rs"
+            engine_toml = tmp_src / "crates" / "engine" / "Cargo.toml"
+            library.parent.mkdir(parents=True, exist_ok=True)
+            library.write_text(library_text)
+            engine_toml.write_text(engine_toml_text)
+            cmd = [sys.executable, str(PATCHES_SCRIPT), str(tmp_src), "effectcraft", "EffectCraft"]
+            res = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("download plug-ins without curl on Android", res.stdout)
+            txt = library.read_text()
+            # Android fetches with ureq (https-only, capped reads); desktop keeps curl, cfg-gated.
+            self.assertIn("download plug-ins with ureq (rustls) instead.", txt)
+            self.assertIn(".https_only(true)", txt)
+            self.assertIn(".max_redirects(5)", txt)
+            self.assertIn(".timeout_global(Some(std::time::Duration::from_secs(900)))", txt)
+            self.assertIn("fetch(&agent, url, &tmp, max + 1)", txt)
+            self.assertIn("resp.get_uri().to_string()", txt)
+            self.assertIn("use ureq::ResponseExt as _;", txt)
+            self.assertIn("Ok(Source::Https(_)) => std::fs::read(&tmp).map_err(|e| format!(\"cannot read the download: {e}\")),", txt)
+            self.assertEqual(txt.count('Command::new("curl")'), 1)
+            self.assertIn('#[cfg(not(target_os = "android"))]\n        let bytes = {\n                let out = std::process::Command::new("curl")\n', txt)
+            # The Android ureq dependency table is added even when models.rs is absent.
+            self.assertIn("[target.'cfg(target_os = \"android\")'.dependencies.ureq]", engine_toml.read_text())
+            # Idempotent on re-run.
+            res2 = subprocess.run(cmd, capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
+            self.assertEqual(res2.returncode, 0, res2.stderr)
+            self.assertEqual(res2.stdout.strip(), "")
+            self.assertEqual(library.read_text(), txt)
 
 if __name__ == "__main__":
     unittest.main()

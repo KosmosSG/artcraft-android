@@ -26,7 +26,13 @@ resolve_latest_stable_tag() {
         local effective_url
         effective_url="$(curl -sIL -o /dev/null -w '%{url_effective}' --connect-timeout 5 --max-time 10 "$latest_url" 2>/dev/null || true)"
         if [[ "$effective_url" =~ /releases/tag/([^/?#]+) ]]; then
-            tag="${BASH_REMATCH[1]}"
+            local candidate="${BASH_REMATCH[1]}"
+            # A project can mark an unfinished build as its latest release (BIMCraft did
+            # with v1.0.0-pre.1): a stable build must not follow it. Fall through to the
+            # tag list, which already leaves pre-releases out.
+            if [[ ! "${candidate,,}" =~ -(pre|alpha|beta|rc|nightly|dev|snapshot)([.-]|$) ]]; then
+                tag="$candidate"
+            fi
         fi
     fi
 
@@ -77,6 +83,7 @@ checkout_app_source() {
         if [[ "$UPDATE_SOURCE" == "true" ]]; then
             echo "Checking for upstream source updates for $TITLE ($REPO)..."
             local latest_ref=""
+            local target_branch=""
             if [[ "$BUILD_SOURCE" == "stable" ]]; then
                 local latest_tag
                 latest_tag="$(resolve_latest_stable_tag "$APP_ORIGIN" "$REPO")"
@@ -98,7 +105,11 @@ checkout_app_source() {
                 fi
             else
                 local remote_head
-                remote_head="$(git ls-remote "$REPO" HEAD 2>/dev/null | awk '{print $1}')"
+                local remote_ref="HEAD"
+                if [[ -n "$target_branch" ]]; then
+                    remote_ref="refs/heads/$target_branch"
+                fi
+                remote_head="$(git ls-remote "$REPO" "$remote_ref" 2>/dev/null | awk '{print $1}')"
                 if [[ -n "$remote_head" && "$current_commit" != "$remote_head" ]]; then
                     is_outdated=true
                     latest_ref="$remote_head"
@@ -107,7 +118,11 @@ checkout_app_source() {
 
             if [[ "$is_outdated" == "true" ]]; then
                 echo "Current source (${current_tag:-${current_commit:0:7}}) is outdated compared to upstream ($latest_ref). Updating..."
-                git -c filter.lfs.smudge= -c filter.lfs.required=false -c filter.lfs.clean= -C "$ROOT/$SRC" fetch --tags origin >/dev/null 2>&1 || git -c filter.lfs.smudge= -c filter.lfs.required=false -c filter.lfs.clean= -C "$ROOT/$SRC" fetch origin >/dev/null 2>&1
+                if [[ -n "$target_branch" ]]; then
+                    git -c filter.lfs.smudge= -c filter.lfs.required=false -c filter.lfs.clean= -C "$ROOT/$SRC" fetch --depth 1 origin "$target_branch" >/dev/null 2>&1 || true
+                else
+                    git -c filter.lfs.smudge= -c filter.lfs.required=false -c filter.lfs.clean= -C "$ROOT/$SRC" fetch --tags origin >/dev/null 2>&1 || git -c filter.lfs.smudge= -c filter.lfs.required=false -c filter.lfs.clean= -C "$ROOT/$SRC" fetch origin >/dev/null 2>&1
+                fi
                 if git -C "$ROOT/$SRC" checkout -f "$latest_ref" >/dev/null 2>&1; then
                     rm -rf "$ROOT/$SRC/apps/$APP-android"
                     echo "Successfully updated $TITLE source to $latest_ref ($(git -C "$ROOT/$SRC" rev-parse --short HEAD 2>/dev/null || true))."
@@ -133,7 +148,12 @@ checkout_app_source() {
         fi
 
         local target_ref=""
-        if [[ "$BUILD_SOURCE" == "stable" ]]; then
+        local target_branch=""
+        if [[ "$BUILD_SOURCE" == "main" || "$BUILD_SOURCE" == "master" ]]; then
+            target_branch="$BUILD_SOURCE"
+            target_ref="$target_branch"
+            echo "Building the latest upstream $target_branch branch."
+        elif [[ "$BUILD_SOURCE" == "stable" ]]; then
             echo "Looking up latest stable release tag for $TITLE ($REPO)..."
             local latest_tag
             latest_tag="$(resolve_latest_stable_tag "$APP_ORIGIN" "$REPO")"
@@ -169,7 +189,7 @@ checkout_app_source() {
     # Export upstream release commit SHA and build date for the app being built.
     APP_COMMIT_SHA="$(git -C "$ROOT/$SRC" rev-parse HEAD 2>/dev/null || true)"
     BUILD_DATE="$(date -u +%Y-%m-%d)"
-    APP_UPPER="$(echo "$APP" | tr '[:lower:]' '[:upper:]')"
+    APP_UPPER="$(echo "$APP" | tr '[:lower:]' '[:upper:]' | tr '-' '_')"
     if [[ "$MODE" == "release" && -n "$APP_COMMIT_SHA" ]]; then
         export "${APP_UPPER}_BUILD_SHA"="$APP_COMMIT_SHA"
         export "${APP_UPPER}_BUILD_DATE"="$BUILD_DATE"

@@ -1,5 +1,96 @@
 # Changelog
 
+## v0.8.25 — 2026-12-25
+
+**Improved**: Virtual trackpad gestures across WordCraft, PhotoCraft, VectorCraft, DesignCraft, GridCraft, and DeckCraft:
+- Normal 1-finger dragging now moves the cursor freely without forcing the primary button down
+- 2-finger tap right-clicks, 3-finger tap middle-clicks, and 2-finger drag scrolls smoothly (`MouseWheel`)
+- Stationary 1-finger hold (420 ms) or double-tap-and-drag activates drag/select mode (`Selecting` indicator)
+- Brief on-pad click feedback (`Left click` / `Right click` / `Middle click`)
+**Changed**: Builder `versionCode` now encodes `BUILDER_VERSION` (`0.8.25` → `132,5xx,xxx`) ahead of the upstream app semver, so ArtCraft Launcher cleanly offers updates for all 40 apps even when upstream’s version number did not change
+**Changed**: ArtCraft Launcher updated to `0.15.9 (2000009)` — also displays the ArtCraft release tag (e.g. `(v0.8.25)`) beside app versions
+**Fixed**: Touch-dragging videos on/onto the timeline in FilmCraft — `craft_touch_scroll` no longer steals or cancels active drag sessions (`drag::running`), touches on timeline clips/trims/transitions/playhead/markers/value lines (`shapes_at`), or sideways/diagonal drags inside collections (MediaBin)
+**Fixed**: RSCode Android UI resize alignment:
+- Always sync `WgpuRenderer` swapchain size whenever `ANativeWindow` dimensions change (both in `update_size()` and immediately in `draw()`)
+- Guard against zero-sized transient windows during freeform resize
+- Align GPUI and native WebView overlay density using Activity `DisplayMetrics.densityDpi`, eliminating override-density mismatches (e.g. `204 dpi` vs `240 dpi`)
+- Apply WebView frame, clip, and render scale atomically in a single UI-thread call (`webviewSetFrameWithScale`)
+- Poll safe/IME insets immediately on `InsetsChanged`, `WindowResized`, `ContentRectChanged`, and `ConfigChanged`
+- Offset rounded-clip mask bounds by `viewport_origin` so rounded clips stay aligned when `safe_inset_top > 0`
+
+---
+
+## v0.8.2 — 2026-12-24
+
+**Added**: Brand-new native **ArtCraft Launcher** (rebranded Droid-ify fork, GPL-3.0-or-later with upstream credit) featuring a clean editorial UI with navy/dark-blue accents, bundled icons, Official/Community tabs, and custom F-Droid repository support
+**Changed**: **Split ABI APKs** replace universal APKs — apps now build as separate `arm64-v8a` and `x86_64` APKs via Gradle ABI splits (`universalApk false`) so downloads are roughly half the size; **RSCode** remains `arm64-v8a`-only (**80** release APK assets: 39 apps × 2 ABIs + RSCode `arm64-v8a` + ArtCraft Launcher; **41** workflow artifacts)
+**Changed**: F-Droid repo generator groups both ABI assets under one app entry with per-ABI release records (`nativecode`, `apkName`, `hash`, `size`), and ArtCraft Launcher automatically downloads the APK matching the device’s detected ABI (`Android.platforms` / `primaryPlatform`)
+**Changed**: Updated builder version number to `0.8.2` (previously `0.7.45`) in `lib/build-common.sh` and SolidCraft's `UpdateCheck.java`
+**Fixed**: RSCode UI and WebView overlays now stay aligned and re-scale immediately on window resize or UI-scale changes
+
+---
+
+## v0.8.1 — 2026-12-24
+
+**Added**: Virtual trackpad support expanded to PhotoCraft, VectorCraft, DesignCraft, GridCraft, and DeckCraft (joining WordCraft, #285)
+**Changed**: The virtual trackpad (`TP` floating button) is now **off by default** across all six apps (WordCraft, PhotoCraft, VectorCraft, DesignCraft, GridCraft, and DeckCraft) and controlled by a persisted toggle inside each app's native Settings / Preferences dialog
+
+---
+
+## v0.8.0 — 2026-12-23
+
+**Added**: **RSCode** on Android — VS Code rebuilt in Rust, with built-in Android shell backends, first-run Termux/proot setup and a Linux distro installer (Alpine, Arch, Debian, Fedora), Python support, settings search, WebView compatibility fixes, and improved keyboard, mouse, terminal and extension reliability
+**Added**: Universal APKs for both `arm64-v8a` and `x86_64` devices (#272), plus a virtual trackpad in WordCraft (#285)
+**Improved**: Major UI and rendering performance boost across the 16 official Storytold apps — desktop-grade release optimizations (`-O3`, ThinLTO, single codegen unit) and lower per-frame Android overhead make scrolling, typing and previews noticeably smoother. In testing on Snapdragon 695 (`SM_X216B`), PhotoCraft’s steady-state interface pass was about **3× faster** (`54–61 ms → ~17 ms`) with fewer slow-frame bursts and less background CPU use
+**Improved**: Smoother touch and canvas interaction across the official apps — less idle work, faster menu/ribbon updates, lower CPU use while browsing or editing, and reduced battery drain
+**Fixed**: Performance fixes across the official apps and Android shell:
+- Skipped unnecessary AccessKit bookkeeping and replay journaling (~780+ entries/frame) while AccessKit is off on Android, with fallback support for older `craft-libs` pins
+- Backported idle Ribbon transform-layer skipping (`craft-libs#4285`) so settled ribbons stay cached instead of rebuilding every frame
+- Fixed drifted `craft-libs` anchors for `pass_state::hold`, lazy AccessKit activation, and Android `MotionMode::Off`, with build-time drift warnings so future updates don’t silently regress performance
+- Eliminated per-container touch-event `Vec` clones and redundant state writes in `craft_touch_scroll`, and throttled stationary touch hold-to-right-click polling (`16 ms → 50 ms`)
+- Removed VectorCraft’s periodic UI-thread recovery/`wait_all()` stall (full flush kept on focus loss and exit), deferred PhotoCraft/VectorCraft periodic saves while input is active (`2 s → 5 s`, up to `15 s`), and throttled staged-file pruning to every `2 s`
+- Added a lock-free fast path in the mobile text-selection bar, dirty-checked topbar width caching, and kept `desired_maximum_frame_latency = Some(1)` across official adapters and generated shells
+- Revived LightCraft’s Android memory detection patch, re-enabled FilmCraft `plane_pool` texture recycling, used adapter texture limits in generated shells, and switched SolidCraft IME to wake-driven updates without a 16 ms repaint poll
+**Fixed**: GPU features in the 16 official Storytold apps — Vulkan is now preferred with an automatic OpenGL ES fallback if a driver fails; removed a driver extension that could hang Adreno devices; restored the desktop GPU setup for FilmCraft, TextureCraft and MaterialCraft (when supported upstream); large documents are no longer capped at 8192 px on the GPU canvas; and PhotoCraft keeps its full GPU feature set
+**Fixed**: Release APK checks now verify all three Android signing schemes (v1, v2 and v3), so unsigned or partially signed builds are caught before shipping (#301)
+**Fixed**: PDFCraft copy, cut and paste now work with the Android clipboard (#303)
+**Fixed**: Opening shared files no longer leaves empty 0 B documents (#294)
+**Fixed**: File pickers now work in PaperCraft and Ferrite (#290)
+**Fixed**: WordCraft soft-keyboard paste (#286), FilmCraft and EffectCraft media browser access to shared storage (#284), NoteCraft picture picking and storage (#271), and font-picker sizing (#283, #275)
+**Fixed**: Build compatibility with the latest RustGIS, DiagramCraft, DesignCraft and EffectCraft upstream updates
+
+---
+
+## v0.7.5 — 2026-12-12
+
+**Changed**: Consolidated stack from #249 — WordCraft pickers/theme, Desktop-Mode/Exit, settings persistence, EffectCraft downloads, PhotoCraft build, launcher signing and IME latency
+**Fixed**: Stop PhotoCraft's RAW sidecar from overwriting the original raw file (#262)
+
+---
+
+## v0.7.45 — 2026-12-07
+
+**Fixed**: Backported scrollable context menu behavior for `craft::ui` apps (restored standard vertical scrollbars instead of hover-only scroll strips and enabled touch drag-to-scroll inside popup menus)
+**Fixed**: Coiman IDE terminal failing with `coiman-*.pty.sh: No such file or directory` due to literal quotes in the generated `pty_script`/`fifo` path
+**Fixed**: Sidebar and panel divider resizing on touchscreens by widening divider grab reach and removing half-bar edge clipping in `craft::ui`
+**Fixed**: Long-press right-click on the canvas with brush/drawing tools in `craft::ui` apps (cancels the pending dab and opens the canvas context/brush menu)
+**Fixed**: Restored Topbar Buttons settings under Preferences > Workspace in PhotoCraft v0.24+
+
+---
+
+## v0.7.4 — 2026-12-06
+
+**Fixed**: PDFCraft settings not persisting across restarts, ignoring Android system light/dark mode, lagging when idle due to eager system-font loading, and missing Cyrillic UI fallback glyphs
+**Fixed**: PDFCraft Search bar (and CADCraft command line) failing to reopen the Android soft keyboard when tapped after dismissing it
+**Fixed**: GridCraft first Save after opening a file opening "Save As" instead of overwriting the opened file
+**Fixed**: `ArtCraftIme.wake()` failing JNI native method lookup (`No implementation found`) across apps
+**Fixed**: WordCraft updated to v0.20.1 (`craft::ui` + `rfd`) with responsive narrow-window Export/Backstage layout, hidden desktop-only file browser button, and DeX window `X` close-button save confirmation prompt
+**Fixed**: DeckCraft not discovering Android system and user fonts
+**Fixed**: EffectCraft Effects and Animation Presets not applying on touchscreens (tapping an already-selected row now applies it)
+**Fixed**: Removed desktop window decorations (close, minimize, maximize/restore buttons and their reserved space) in PDFCraft and Ferrite
+
+---
+
 ## v0.7.3 — 2026-12-03
 
 **Added**: Interface scale selector (`File` > `Options` > `Interface size`) in GridCraft

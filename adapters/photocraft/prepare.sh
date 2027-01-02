@@ -35,23 +35,68 @@ upstream = src / "apps" / "photocraft" / "src" / "control_server.rs"
 target = dest / "src" / "control_server.rs"
 
 if not upstream.is_file():
-    raise SystemExit(
-        f"photocraft: upstream no longer has {upstream}; the Android control server has to be "
-        "adapted by hand"
-    )
+    root_toml = src / "Cargo.toml"
+    if root_toml.is_file() and re.search(r'(?m)^craft\s*=', root_toml.read_text()):
+        dest_toml = dest / "Cargo.toml"
+        toml_text = dest_toml.read_text()
+        if not (src / "crates" / "codecs").is_dir():
+            toml_text = toml_text.replace(
+                'photocraft-codecs = { path = "../../crates/codecs" }',
+                'photocraft-codecs = { workspace = true }',
+            )
+        if not re.search(r'(?m)^craft\s*=', toml_text):
+            toml_text = toml_text.replace(
+                "[dependencies]\n",
+                '[dependencies]\ncraft = { workspace = true, features = ["ui", "control-agents"] }\n',
+                1,
+            )
+        dest_toml.write_text(toml_text)
+        target.write_text(
+            """use std::net::TcpListener;
+use std::sync::mpsc::Receiver;
 
-text = upstream.read_text()
+pub fn start(
+    listener: TcpListener,
+    token: String,
+    ctx: egui::Context,
+) -> Receiver<craft::automation::control::ControlRequest> {
+    let host = craft::ui::runtime::windows::WindowHost::of(&ctx);
+    let (requests, server) = craft::automation::server::serve(listener, token, host)
+        .expect("photocraft control server");
+    std::mem::forget(server);
+    requests
+}
+"""
+        )
+        print("photocraft: synthesized control_server.rs via craft::automation::server::serve")
+    else:
+        raise SystemExit(
+            f"photocraft: upstream no longer has {upstream}; the Android control server has to be "
+            "adapted by hand"
+        )
+else:
+    text = upstream.read_text()
 
-# The desktop logs to stderr; on Android the records go to logcat through the `log` crate.
-text = text.replace("eprintln!(", "log::info!(")
+    # The desktop logs to stderr; on Android the records go to logcat through the `log` crate.
+    text = text.replace("eprintln!(", "log::info!(")
 
-# The tests need the desktop crate's test-only dependencies; the Android launcher has none.
-marker = "#[cfg(test)]\nmod tests {"
-if marker in text:
-    text = text[: text.index(marker)].rstrip() + "\n"
+    # The tests need the desktop crate's test-only dependencies; the Android launcher has none.
+    marker = "#[cfg(test)]\nmod tests {"
+    if marker in text:
+        text = text[: text.index(marker)].rstrip() + "\n"
 
-target.write_text(text)
-print(f"photocraft: the control server follows upstream ({upstream.name})")
+    target.write_text(text)
+    print(f"photocraft: the control server follows upstream ({upstream.name})")
+
+# v0.24+ moved Session::sync_preset_store() to photocraft_engine::preset_store::PresetStoreExt.
+root_toml = src / "Cargo.toml"
+if root_toml.is_file() and re.search(r'(?m)^craft\s*=', root_toml.read_text()):
+    imp = "use photocraft_engine::preset_store::PresetStoreExt;\n"
+    app_rs = src / "crates" / "ui-egui" / "src" / "app.rs"
+    if app_rs.is_file():
+        rs_text = app_rs.read_text()
+        if "PresetStoreExt" not in rs_text:
+            app_rs.write_text(imp + rs_text)
 PY
 
 # Apply mobile dialog and popup scaling adaptations to upstream ui-egui crates
@@ -269,6 +314,7 @@ PY
 cp -f "$ROOT/templates/android/system_fonts.rs" "$DEST/src/system_fonts.rs"
 cp -f "$ROOT/templates/android/mobile_text_bar.rs" "$DEST/src/mobile_text_bar.rs"
 cp -f "$ROOT/templates/android/touch_gestures.rs" "$DEST/src/touch_gestures.rs"
+cp -f "$ROOT/templates/android/virtual_trackpad.rs" "$DEST/src/virtual_trackpad.rs"
 # The soft keyboard uses android-activity's native IME (the launcher polls `text_input_state`);
 # there is no ime_bridge module to copy.
 # Launcher icons: density mipmaps plus the API 26+ adaptive layers, from the same shared module

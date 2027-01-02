@@ -8,7 +8,7 @@ command -v say >/dev/null 2>&1 || say() { echo "==> $*"; }
 # Apps whose launcher (adapter or builder-generated) ships a Java Storage Access Framework Activity.
 # Kept here in addition to the manifest check below so bridge verification covers the very first
 # build too, before the launcher has been generated. Keep in sync with SAF_RECIPES in this file.
-SAF_APPS=" designcraft deckcraft gridcraft wordcraft lightcraft effectcraft filmcraft cadcraft soundcraft pdfcraft figcraft subcraft solidcraft materialcraft texturecraft notecraft diagramcraft paintcraft bimcraft tracedraw picassosuite capsulecraft humanmotioncraft rustgis earthcraft mapcraft prowave transit anicraft coimanide pcbcraft fieldcraft papercraft ferrite pixelcraft clothcraft "
+SAF_APPS=" designcraft deckcraft gridcraft wordcraft lightcraft effectcraft filmcraft cadcraft soundcraft pdfcraft figcraft subcraft solidcraft materialcraft texturecraft notecraft diagramcraft paintcraft bimcraft tracedraw picassosuite capsulecraft humanmotioncraft rustgis earthcraft mapcraft prowave transit anicraft coiman-tablet coiman-mobile rscode pcbcraft fieldcraft papercraft ferrite pixelcraft clothcraft "
 needs_saf() {
     [[ " $SAF_APPS " == *" $1 "* ]]
 }
@@ -77,7 +77,7 @@ bootstrap_gradle_jdk() {
         fi
     fi
     if [[ -n "$expected_sha256" ]]; then
-        echo "$expected_sha256  $tmp/jdk.tar.gz" | sha256sum -c - \
+        echo "$expected_sha256  $tmp/jdk.tar.gz" | sha256sum -c - >&2 \
             || { rm -rf "$tmp"; fail "Cryptographic SHA-256 checksum verification failed for downloaded JDK."; }
     fi
     tar -xzf "$tmp/jdk.tar.gz" -C "$tmp" || { rm -rf "$tmp"; fail "The downloaded JDK archive could not be extracted."; }
@@ -98,13 +98,29 @@ verify_apk_signature() {
         echo "  -> apksigner not found; skipping the APK signature check" >&2
         return 0
     fi
-    certs="$(apksigner verify --print-certs "$apk" 2>&1)" || {
+    # apksigner verifies only the schemes that apply at the APK's own minSdk: for minSdk 28
+    # it reports v1/v2 as false and verifies v3 alone even when the APK carries all three
+    # signatures. Force min-sdk-version 21 so v1 (<24), v2 (24-27) and v3 (28+) are all
+    # verified (#301).
+    certs="$(apksigner verify --verbose --min-sdk-version 21 --print-certs "$apk" 2>&1)" || {
         fail "The built APK $apk is not signed (apksigner: $certs). Check the signing key and ARTCRAFT_KEYSTORE_PASSWORD."
     }
     if ! grep -Eq 'Signer #1|V[0-9.]+ Signer:' <<<"$certs"; then
         fail "The built APK $apk has no signing certificate. Check the signing key and ARTCRAFT_KEYSTORE_PASSWORD."
     fi
+    # Enable all three schemes in Gradle (a v3-only APK is rejected by some Android installers,
+    # #301): fail the build if one of them was silently left off again.
+    local missing_schemes=""
+    for scheme in "v1 scheme (JAR signing)" "v2 scheme (APK Signature Scheme v2)" "v3 scheme (APK Signature Scheme v3)"; do
+        if ! grep -q "Verified using $scheme: true" <<<"$certs"; then
+            missing_schemes="${missing_schemes:+$missing_schemes, }$scheme"
+        fi
+    done
+    if [[ -n "$missing_schemes" ]]; then
+        fail "The built APK $apk is missing required signing scheme(s): $missing_schemes. Check enableV1Signing = true / enableV2Signing = true / enableV3Signing = true in the generated build.gradle."
+    fi
     echo "Verified the APK signature: $(grep -Em1 'Signer #1|V[0-9.]+ Signer:' <<<"$certs" | sed 's/^[[:space:]]*//')"
+    echo "  schemes: v1, v2, v3 verified"
 }
 
 # Prove the packaged APK really carries the Android file bridge the adapter declares. The
@@ -262,6 +278,31 @@ PY
 }
 
 
+# RSCode's libghostty-vt-sys build script shells out to zig (0.17.x). Fetch it once into
+# the builder cache when the app needs it.
+ensure_zig_for_rscode() {
+    local dir="$ROOT/.cache/zig-0.17.1" url="https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz"
+    if [[ ! -x "$dir/zig" ]]; then
+        echo "Fetching Zig 0.17.1 (libghostty-vt build)..."
+        mkdir -p "$ROOT/.cache"
+        local tmp="$ROOT/.cache/zig-dl"
+        rm -rf "$tmp"; mkdir -p "$tmp"
+        curl -fsSL "$url" -o "$tmp/zig.tar.xz" || fail "could not download Zig 0.17.1 from $url"
+        tar -xJf "$tmp/zig.tar.xz" -C "$tmp" || fail "could not extract Zig 0.17.1"
+        rm -rf "$dir"; mv "$tmp/zig-x86_64-linux-0.17.1" "$dir"
+    fi
+    export PATH="$dir:$PATH"
+    echo "Zig: $(zig version)"
+}
+
+artcraft_rust_target_for_abi() {
+    case "${1:-}" in
+        arm64-v8a) printf '%s\n' "aarch64-linux-android" ;;
+        x86_64) printf '%s\n' "x86_64-linux-android" ;;
+        *) return 1 ;;
+    esac
+}
+
 init_toolchain() {
     check_cargo_ndk
     say 2 "Finding Android SDK and NDK (the builder's own SDK lives in $ROOT/android-sdk)..."
@@ -289,25 +330,71 @@ init_toolchain() {
     NDK_TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
     [[ -d "$NDK_TOOLCHAIN" ]] || NDK_TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
     export PATH="$NDK_TOOLCHAIN:$SDK/platform-tools:$SDK/build-tools/$BUILD_TOOLS:$PATH"
+    local raw_abis="${ARTCRAFT_ABIS:-arm64-v8a}"
+    raw_abis="${raw_abis//,/ }"
+    local abi rust_target
+    local abis=()
+    for abi in $raw_abis; do
+        case "$abi" in
+            arm64-v8a) rust_target="aarch64-linux-android" ;;
+            x86_64) rust_target="x86_64-linux-android" ;;
+            *) fail "Unsupported Android ABI in ARTCRAFT_ABIS: $abi (use arm64-v8a and/or x86_64)" ;;
+        esac
+        abis+=("$abi")
+    done
+    [[ ${#abis[@]} -gt 0 ]] || fail "ARTCRAFT_ABIS is empty; use arm64-v8a and/or x86_64"
+    local check_abis=("${abis[@]}")
+    case "$APP" in
+        rscode) check_abis=("arm64-v8a") ;;
+    esac
+    if [[ " ${check_abis[*]} " == *" x86_64 "* ]]; then
+        export ARTCRAFT_TERMUX_X86_64=1
+    else
+        unset ARTCRAFT_TERMUX_X86_64
+    fi
+    if [[ "$APP" == "rscode" ]]; then
+        ensure_zig_for_rscode
+        # RSCode's rust-toolchain.toml pins 1.100.0 (gpui_macros trim_prefix, gpui's
+        # DropGuard): the default stable may be older. Install/select it explicitly.
+        if command -v rustup >/dev/null 2>&1; then
+            if ! rustup toolchain list 2>/dev/null | grep -q '^1\.100\.0'; then
+                echo "Installing Rust 1.100.0 toolchain for RSCode..."
+                rustup toolchain install 1.100.0 --profile minimal --target aarch64-linux-android || fail "could not install Rust 1.100.0 toolchain"
+            fi
+            export RUSTUP_TOOLCHAIN="1.100.0"
+            echo "Rust toolchain: $(rustc --version)"
+        fi
+    fi
     echo "SDK: $SDK"
     echo "Platform: android-$TARGET_SDK"
     echo "Build Tools: $BUILD_TOOLS"
     echo "NDK: $NDK"
-    if command -v rustup >/dev/null 2>&1 && ! rustup target list --installed | grep -qx 'aarch64-linux-android'; then
-        fail "Rust target is missing. Install it once with: rustup target add aarch64-linux-android"
+    if command -v rustup >/dev/null 2>&1; then
+        for abi in "${check_abis[@]}"; do
+            rust_target="$(artcraft_rust_target_for_abi "$abi")"
+            if ! rustup target list --installed | grep -qx "$rust_target"; then
+                fail "Rust target $rust_target is missing. Install it once with: rustup target add $rust_target"
+            fi
+        done
     fi
     
-    # Compilation profile optimizations: fast builds, low memory consumption on 2-vCPU / 4GB RAM machines,
-    # and stripping leftover debug symbols to keep APK sizes minimal without slow link-time optimization (ThinLTO).
-    export CARGO_PROFILE_RELEASE_CODEGEN_UNITS="${CARGO_PROFILE_RELEASE_CODEGEN_UNITS:-16}"
-    export CARGO_PROFILE_RELEASE_LTO="${CARGO_PROFILE_RELEASE_LTO:-off}"
-    export CARGO_PROFILE_RELEASE_OPT_LEVEL="${CARGO_PROFILE_RELEASE_OPT_LEVEL:-2}"
+    # Enable cross-crate inlining (ThinLTO, -O3, cgu=1) so craft-ui's generic runtime
+    # helpers across ~10 crates inline on ARM64; matches upstream PhotoCraft Cargo.toml.
+    # Callers on low-RAM machines can still override via env vars.
+    export CARGO_PROFILE_RELEASE_CODEGEN_UNITS="${CARGO_PROFILE_RELEASE_CODEGEN_UNITS:-1}"
+    export CARGO_PROFILE_RELEASE_LTO="${CARGO_PROFILE_RELEASE_LTO:-thin}"
+    export CARGO_PROFILE_RELEASE_OPT_LEVEL="${CARGO_PROFILE_RELEASE_OPT_LEVEL:-3}"
     export CARGO_PROFILE_RELEASE_STRIP="${CARGO_PROFILE_RELEASE_STRIP:-true}"
     export CARGO_PROFILE_RELEASE_DEBUG="${CARGO_PROFILE_RELEASE_DEBUG:-false}"
     
     # Avoid downloading large LFS assets that may be missing upstream (e.g. NoteCraft's 404 Large Desktop.one).
     export GIT_LFS_SKIP_SMUDGE=1
     git config --global core.quotePath false 2>/dev/null || true
-    # Ensure bindgen and clang use versioned target triples on NDK 27+ / 30+.
-    export BINDGEN_EXTRA_CLANG_ARGS="--target=aarch64-linux-android28 ${BINDGEN_EXTRA_CLANG_ARGS:-}"
+    # Ensure bindgen and clang use versioned target triples on NDK 27+ / 30+. For multi-ABI
+    # builds, packaging.sh sets the right target before each cargo-ndk invocation.
+    if [[ ${#check_abis[@]} -eq 1 ]]; then
+        export BINDGEN_EXTRA_CLANG_ARGS="--target=$(artcraft_rust_target_for_abi "${check_abis[0]}")28 ${BINDGEN_EXTRA_CLANG_ARGS:-}"
+    else
+        unset BINDGEN_EXTRA_CLANG_ARGS
+    fi
 }

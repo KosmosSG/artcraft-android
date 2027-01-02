@@ -37,13 +37,15 @@ resolve_app_catalog() {
         prowave) TITLE="ProWave" ;;
         transit) TITLE="Transit" ;;
         anicraft) TITLE="AniCraft" ;;
-        coimanide) TITLE="Coiman IDE" ;;
+        coiman-tablet) TITLE="Coiman IDE Tablet" ;;
+        coiman-mobile) TITLE="Coiman IDE Mobile" ;;
         pcbcraft) TITLE="PCBCraft" ;;
         fieldcraft) TITLE="FieldCraft" ;;
         papercraft) TITLE="PaperCraft" ;;
         ferrite) TITLE="Ferrite" ;;
         pixelcraft) TITLE="PixelCraft" ;;
         clothcraft) TITLE="ClothCraft" ;;
+        rscode) TITLE="RSCode" ;;
         *) echo "Unsupported app: $app" >&2; usage; exit 2 ;;
     esac
 
@@ -100,9 +102,12 @@ resolve_app_catalog() {
     elif [[ "$app" == "anicraft" ]]; then
         REPO="https://github.com/storytold/AniCraft.git"
         APP_ORIGIN="https://github.com/storytold/AniCraft"
-    elif [[ "$app" == "coimanide" ]]; then
+    elif [[ "$app" == "coiman-tablet" || "$app" == "coiman-mobile" ]]; then
         REPO="https://github.com/ManuelCoimbra/coiman-ide.git"
         APP_ORIGIN="https://github.com/ManuelCoimbra/coiman-ide"
+    elif [[ "$app" == "rscode" ]]; then
+        REPO="https://github.com/rokartur/rscode.git"
+        APP_ORIGIN="https://github.com/rokartur/rscode"
     elif [[ "$app" == "pcbcraft" ]]; then
         REPO="https://github.com/tangency-labs/pcbcraft.git"
         APP_ORIGIN="https://github.com/tangency-labs/pcbcraft"
@@ -125,14 +130,20 @@ resolve_app_catalog() {
 
     # Repositories whose releases either lack tags or require specific branches
     case "$app" in
-        earthcraft|prowave|transit|rustgis|mapcraft|anicraft|solidcraft|pcbcraft|ferrite)
+        earthcraft|prowave|transit|rustgis|mapcraft|anicraft|solidcraft|pcbcraft)
             if [[ "$BUILD_SOURCE" == "stable" ]]; then
                 BUILD_SOURCE="main"
             fi
             ;;
+        ferrite)
+            # OlaProeis/Ferrite has no main branch; its default (and only release) branch is master.
+            if [[ "$BUILD_SOURCE" == "stable" || "$BUILD_SOURCE" == "main" ]]; then
+                BUILD_SOURCE="master"
+            fi
+            ;;
         fieldcraft)
             if [[ "$BUILD_SOURCE" == "stable" ]]; then
-                BUILD_SOURCE="v0.8.1"
+                BUILD_SOURCE="v0.10.1"
             fi
             ;;
         papercraft)
@@ -142,12 +153,12 @@ resolve_app_catalog() {
             ;;
         pixelcraft)
             if [[ "$BUILD_SOURCE" == "stable" ]]; then
-                BUILD_SOURCE="v0.11.0"
+                BUILD_SOURCE="v0.12.0"
             fi
             ;;
         vectorcraft)
             if [[ "$BUILD_SOURCE" == "stable" ]]; then
-                BUILD_SOURCE="v0.24.1"
+                BUILD_SOURCE="v0.25.3"
             fi
             ;;
     esac

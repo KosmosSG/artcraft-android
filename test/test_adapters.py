@@ -4,7 +4,8 @@
 import os
 from pathlib import Path
 import re
-import subprocess
+import shutil
+import subprocess  # nosec B404 - test harness runs trusted local tools, always with shell=False
 import sys
 import tomllib
 import unittest
@@ -25,7 +26,7 @@ class TestAdapters(unittest.TestCase):
         for adapter in self.adapters:
             prep = adapter / "prepare.sh"
             if prep.is_file():
-                res = subprocess.run(["bash", "-n", str(prep)], capture_output=True, text=True)
+                res = subprocess.run([shutil.which("bash"), "-n", str(prep)], capture_output=True, text=True, shell=False)  # nosec B603 -- trusted local tool, argv list, no shell
                 self.assertEqual(
                     res.returncode,
                     0,
@@ -171,8 +172,192 @@ class TestAdapters(unittest.TestCase):
         ):
             self.assertIn(symbol, pc_java, f"Missing {symbol} in PhotoCraftActivity.java")
 
+    def test_bimcraft_keeps_settings_and_recent_files(self):
+        """Verify BIMCraft wires the desktop's settings/recent/templates files beside the favorites (#220)."""
+        lib_rs = (ADAPTERS_DIR / "bimcraft" / "src" / "lib.rs").read_text()
+        prepare_sh = (ADAPTERS_DIR / "bimcraft" / "prepare.sh").read_text()
+
+        self.assertIn("bimcraft_core::favorites::default_path()", lib_rs)
+        self.assertIn("bimcraft_ui_egui::settings::beside", lib_rs)
+        self.assertIn("bimcraft_ui_egui::settings::language_in", lib_rs)
+        self.assertIn("app.use_settings(path);", lib_rs)
+        self.assertIn("app.keep_recent_in(bimcraft_ui_egui::recent::beside(path));", lib_rs)
+        # The settings path must be handed over after the start page is set up, as the desktop does.
+        self.assertLess(lib_rs.index("app.show_start_page();"), lib_rs.index("app.use_settings(path);"))
+        # XDG_CONFIG_HOME (where default_path() looks on Android) must point at persistent storage.
+        self.assertIn('std::env::set_var("XDG_CONFIG_HOME", &config);', lib_rs)
+        # The blank project starts in the interface's language, as on the desktop.
+        self.assertIn('session.execute("new", &serde_json::json!({ "language": language.project().code() }))', lib_rs)
+        self.assertIn("session.reset(model, path);", lib_rs)
+        # A project reopened from Open Recent in a later run must be watched for saves too.
+        self.assertIn("self.state.mirror.track(0, &path.to_string_lossy());", lib_rs)
+
+        # keep_templates_in only exists after v0.12.0: enabled by prepare.sh, guarded on the upstream API.
+        self.assertIn("// ARTCRAFT_BIMCRAFT_PROJECT_TEMPLATES ", lib_rs)
+        self.assertNotIn("app.keep_templates_in(", lib_rs)
+        self.assertIn('grep -qs "pub fn keep_templates_in"', prepare_sh)
+        sed = re.search(r"sed -i '(s\|// ARTCRAFT_BIMCRAFT_PROJECT_TEMPLATES [^']*)'", prepare_sh)
+        self.assertIsNotNone(sed, "prepare.sh must enable the templates marker with sed")
+        try:
+            gnu_sed = "GNU" in subprocess.run([shutil.which("sed"), "--version"], capture_output=True, text=True, shell=False).stdout  # nosec B603 -- trusted local tool, argv list, no shell
+        except OSError:
+            gnu_sed = False
+        if not gnu_sed:
+            self.skipTest("GNU sed is not available to run the prepare.sh templates step")
+        out = subprocess.run(
+            [shutil.which("sed"), sed.group(1)], input=lib_rs, capture_output=True, text=True, check=True, shell=False).stdout  # nosec B603 -- trusted local tool, argv list, no shell
+        self.assertIn(
+            "                app.keep_templates_in(bimcraft_ui_egui::project_templates::beside(path));\n",
+            out,
+        )
+        self.assertNotIn("ARTCRAFT_BIMCRAFT_PROJECT_TEMPLATES", out)
+
+    def test_transit_keeps_prefs_between_runs(self):
+        """Verify Transit loads its UiState prefs at startup and saves them periodically/on exit."""
+        lib_rs = (ADAPTERS_DIR / "transit" / "src" / "lib.rs").read_text()
+
+        # Startup: saved prefs replace the default UiState, autosave mirrors the desktop wiring.
+        self.assertIn("if let Some(ui) = transit_load_prefs(&dir) {", lib_rs)
+        self.assertIn("app.ui = ui;", lib_rs)
+        self.assertIn('app.autosave_dir = Some(dir.join("Autosave"));', lib_rs)
+        self.assertIn("app.apply_middle_c();", lib_rs)
+        # Saving: periodic poll in logic() and a final save in on_exit(), before shutdown.
+        self.assertEqual(lib_rs.count("transit_save_prefs(&dir, &self.inner.ui);"), 2)
+        self.assertLess(lib_rs.index("transit_save_prefs(&dir, &self.inner.ui);"), lib_rs.index("self.inner.shut_down();"))
+        # The prefs folder is the persistent XDG config dir the adapter installs at startup.
+        self.assertIn('std::env::set_var("XDG_CONFIG_HOME", &config);', lib_rs)
+        self.assertIn('var_os("XDG_CONFIG_HOME")', lib_rs)
+    def test_ferrite_applies_saved_language_on_startup(self):
+        """Verify Ferrite applies its saved interface language at startup, as the desktop main does."""
+        lib_rs = (ADAPTERS_DIR / "ferrite" / "src" / "lib.rs").read_text()
+
+        self.assertIn("let settings = ferrite::config::load_config();", lib_rs)
+        self.assertIn("rust_i18n::set_locale(settings.language.locale_code());", lib_rs)
+        self.assertLess(
+            lib_rs.index("rust_i18n::set_locale(settings.language.locale_code());"),
+            lib_rs.index("let inner = FerriteApp::new(cc, false);"),
+        )
+
+    def test_rustgis_wires_prefs_services(self):
+        """Verify RustGIS hands the app the desktop prefs services (load/save/update) on Android."""
+        lib_rs = (ADAPTERS_DIR / "rustgis" / "src" / "lib.rs").read_text()
+
+        self.assertIn("let mut app = app.with_services(services);", lib_rs)
+        self.assertIn("rustgis_engine::prefs::pending(key)", lib_rs)
+        self.assertIn("rustgis_engine::prefs::write(key, value)", lib_rs)
+        self.assertIn("rustgis_engine::prefs::update(key, value)", lib_rs)
+        self.assertIn("app.start(&rustgis_ui_egui::Start::default())", lib_rs)
+
+    def test_adapter_saf_activity_template_sync_is_scoped(self):
+        """Verify build-common syncs the SAF Activity template only for unmodified-copy adapters."""
+        build_common = (ROOT / "lib" / "build-common.sh").read_text()
+
+        self.assertIn('templates/android/__CLASS__.java', build_common)
+        self.assertIn("synced $saf_cls.java from the SAF template", build_common)
+        self.assertIn("templates/android/saf_bridge.rs", build_common)
+        self.assertIn("synced {dst.name} from the SAF bridge template", build_common)
+        self.assertIn("adapter-specific bridge methods", build_common)
+        for app in ("anicraft", "earthcraft", "ferrite", "fieldcraft", "mapcraft", "papercraft", "pcbcraft", "pixelcraft", "prowave", "rustgis", "solidcraft", "transit"):
+            self.assertIn(f'*" {app} "*', build_common)
+        # Customized Activities are not overwritten by the template sync.
+        self.assertNotIn('*" photocraft "*', build_common)
+        self.assertNotIn('*" vectorcraft "*', build_common)
+        self.assertNotIn('*" subcraft "*', build_common)
+
+    def test_every_saf_bridge_adapter_wires_its_picker(self):
+        """Verify every adapter that creates the SAF bridge also wires its pickers.
+
+        A shell that builds a saf::Bridge but never installs an rfd launcher
+        (artcraft_saf::install / install_blocking) or calls the bridge's pickers
+        directly leaves every file dialog resolving to "cancelled": the app
+        launches but its Save / Open silently do nothing (issue #288: PaperCraft;
+        Ferrite had the same gap until its launcher was installed).
+        """
+        checked = 0
+        for adapter in self.adapters:
+            lib_rs = adapter / "src" / "lib.rs"
+            if not lib_rs.is_file():
+                continue
+            text = lib_rs.read_text()
+            if "saf::Bridge::new" not in text:
+                continue
+            checked += 1
+            wired = (
+                "artcraft_saf::install" in text
+                or "pick_blocking(" in text
+                or "pick_open_blocking(" in text
+                or "pick_folder_blocking(" in text
+            )
+            self.assertTrue(
+                wired,
+                f"{adapter.name} creates a saf::Bridge but never wires its pickers: install an "
+                "rfd launcher (artcraft_saf::install_blocking) or call the bridge's "
+                "pick_*_blocking directly, else every file dialog resolves to 'cancelled' "
+                "(issue #288).",
+            )
+        self.assertGreaterEqual(checked, 20, "Expected at least 20 adapters with a SAF bridge")
+
+    def test_prowave_loads_saved_recent_projects(self):
+        """Verify ProWave's synthesized create_app loads the saved recent list, as desktop main does."""
+        prepare_sh = (ADAPTERS_DIR / "prowave" / "prepare.sh").read_text()
+
+        self.assertIn("app.ui.recent = recent_files::Recent::load();", prepare_sh)
+
+    def test_notecraft_insert_picture_uses_the_saf_picker(self):
+        """#271: Insert › Picture/File/Printout must not send Android to the in-app folder browser."""
+        prepare_sh = (ADAPTERS_DIR / "notecraft" / "prepare.sh").read_text(encoding="utf-8")
+        blocks = re.findall(r"<<\s*['\"]?PY['\"]?\n(.*?\n)PY", prepare_sh, re.DOTALL)
+        patch = next((b for b in blocks if "SAF picker (#271)" in b), None)
+        self.assertIsNotNone(patch, "notecraft/prepare.sh lost its #271 picker patch")
+
+        upstream = '''
+            ribbon::Act::AddPrintout => {
+                if cfg!(target_os = "android") {
+                    let documents = ["pdf", "doc"];
+                    self.browse(title, want, None, Picked::Printout { dir });
+                    return;
+                }
+            }
+            ribbon::Act::AddFile | ribbon::Act::AddPicture => {
+                if cfg!(target_os = "android") {
+                    let (title, want) = if matches!(act, ribbon::Act::AddPicture) {
+                        (a, b)
+                    } else {
+                        (c, d)
+                    };
+                    self.browse(title, want, None, Picked::Attach { dir });
+                    return;
+                }
+            }
+            crate::codeview::FileAction::AddFile => {
+                if cfg!(target_os = "android")
+                    && let Some(dir) = self.editor.as_ref().map(|ed| ed.dir.clone())
+                {
+                    self.browse(crate::tl_id!("ui.add_file_to_this_page"), want, None, Picked::Attach { dir });
+                }
+            }
+            // Unrelated Android branches stay as they are.
+            if cfg!(target_os = "android") { keep(); }
+        '''
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            app_rs = Path(tmp) / "app.rs"
+            app_rs.write_text(upstream, encoding="utf-8")
+            script = Path(tmp) / "patch.py"
+            script.write_text(patch, encoding="utf-8")
+            for _ in range(2):  # the second run must be a no-op
+                res = subprocess.run(  # nosec B603 -- trusted local interpreter, argv list, no shell
+                    [sys.executable, str(script), str(app_rs)],
+                    capture_output=True, text=True, shell=False,
+                )
+                self.assertEqual(res.returncode, 0, res.stderr)
+            patched = app_rs.read_text(encoding="utf-8")
+        self.assertEqual(patched.count("if false /* artcraft-android: SAF picker (#271) */"), 3, patched)
+        self.assertEqual(patched.count('if cfg!(target_os = "android")'), 1, "only the unrelated branch may remain")
+
     def test_vectorcraft_saf_folder_picker_and_save_export(self):
-        """Verify VectorCraft wires PickRequest::Folder and handles SAF save filename suffixes."""
+        """Verify VectorCraft wires PickKind::Folder and handles SAF save filename suffixes."""
         vc_lib = (ADAPTERS_DIR / "vectorcraft" / "src" / "lib.rs").read_text()
         vc_java = (
             ADAPTERS_DIR
@@ -185,9 +370,9 @@ class TestAdapters(unittest.TestCase):
         ).read_text()
 
         # Folder picker must be wired to vcRequestFolder instead of returning None
-        self.assertIn("PickRequest::Folder =>", vc_lib)
+        self.assertIn("PickKind::Folder =>", vc_lib)
         self.assertIn('jni_str!("vcRequestFolder")', vc_lib)
-        self.assertNotIn("PickRequest::Folder => return None", vc_lib)
+        self.assertNotIn("PickKind::Folder => return None", vc_lib)
 
         # Save requests must never pass wildcard */* to ACTION_CREATE_DOCUMENT
         self.assertIn('"*/*".equals(mime)', vc_java)
@@ -245,41 +430,20 @@ class TestAdapters(unittest.TestCase):
 
         self.assertEqual(checked_text_editors, 25, f"Expected exactly 25 activities checked, got {checked_text_editors}")
 
-        # ArtCraft Launcher input view & activity checks
-        launcher_input = (
-            ROOT
-            / "launcher"
-            / "apps"
-            / "artcraft-launcher-android"
-            / "android"
-            / "app"
-            / "src"
-            / "main"
-            / "java"
-            / "com"
-            / "artcraft"
-            / "launcher"
-            / "ArtCraftInputView.java"
-        ).read_text()
-        self.assertNotIn("isFocused() && getVisibility()", launcher_input)
-        self.assertIn("return getVisibility() == VISIBLE;", launcher_input)
-
-        launcher_activity = (
-            ROOT
-            / "launcher"
-            / "apps"
-            / "artcraft-launcher-android"
-            / "android"
-            / "app"
-            / "src"
-            / "main"
-            / "java"
-            / "com"
-            / "artcraft"
-            / "launcher"
-            / "ArtCraftLauncherActivity.java"
-        ).read_text()
-        self.assertIn("imm.showSoftInput(inputView, 0);", launcher_activity)
+        # The legacy Rust launcher was replaced by the native Android fork (launcher/), so its
+        # egui input view is no longer part of the build. Keep the checks only if that legacy
+        # tree exists (e.g. when running this suite on an older branch).
+        legacy_launcher = ROOT / "launcher/apps/artcraft-launcher-android"
+        if legacy_launcher.is_dir():
+            launcher_input = (
+                legacy_launcher / "android/app/src/main/java/com/artcraft/launcher/ArtCraftInputView.java"
+            ).read_text()
+            self.assertNotIn("isFocused() && getVisibility()", launcher_input)
+            self.assertIn("return getVisibility() == VISIBLE;", launcher_input)
+            launcher_activity = (
+                legacy_launcher / "android/app/src/main/java/com/artcraft/launcher/ArtCraftLauncherActivity.java"
+            ).read_text()
+            self.assertIn("imm.showSoftInput(inputView, 0);", launcher_activity)
 
     def test_ime_not_hidden_when_android_window_unfocused(self):
         """Ensure egui-winit and poll_ime do not call imeHide/set_ime_allowed(false) while window focus is lost."""
@@ -289,7 +453,12 @@ class TestAdapters(unittest.TestCase):
             "vendor/egui-winit-0.34/src/lib.rs",
             "launcher/vendor-egui-winit-0.37/src/lib.rs",
         ):
-            text = (ROOT / rel).read_text()
+            path = ROOT / rel
+            if not path.exists():
+                # The legacy Rust launcher (and its vendored egui-winit) was replaced by the
+                # native Android fork; the remaining app runtimes are still checked.
+                continue
+            text = path.read_text()
             self.assertIn(
                 "!self.egui_input.focused",
                 text,
@@ -340,8 +509,8 @@ class TestAdapters(unittest.TestCase):
 
         self.assertEqual(checked, 26, f"Expected 26 Java files with SAF openOutputStream checked, got {checked}")
 
-    def test_copy_uri_to_file_falls_back_when_channel_size_is_zero(self):
-        """Ensure copyUriToFile never returns 0B silently when FileChannel.size() is 0 or incomplete."""
+    def test_copy_uri_to_file_streams_and_rejects_empty_copies(self):
+        """Ensure copyUriToFile streams descriptors to EOF (no size reliance) and rejects 0-byte copies (#294)."""
         java_files = list((ROOT / "adapters").glob("*/java/**/*.java"))
         java_files.append(ROOT / "templates" / "android" / "SafActivity.java")
         java_files.append(ROOT / "templates" / "android" / "__CLASS__.java")
@@ -349,35 +518,37 @@ class TestAdapters(unittest.TestCase):
         checked = 0
         for f in java_files:
             text = f.read_text()
-            if "outChannel.transferFrom" not in text:
+            if "private void copyUriToFile(" not in text:
                 continue
             rel = f.relative_to(ROOT)
+            self.assertIn("copyStreamBytes(in, out)", text, f"{rel} must stream the descriptor to EOF")
             self.assertIn(
-                "if (size > 0 && transferred == size)",
+                "Android document provider returned 0 bytes for ",
                 text,
-                f"{rel} must verify size > 0 && transferred == size before skipping InputStream fallback",
+                f"{rel} must refuse to hand a zero-byte copy to the app",
             )
+            self.assertNotIn("inChannel.size()", text, f"{rel} must not rely on the descriptor's reported size")
             checked += 1
 
-        self.assertGreaterEqual(checked, 23)
+        self.assertEqual(checked, 25, f"Expected 25 Java files with copyUriToFile, got {checked}")
 
     def test_coiman_spawn_args_and_shim_use_pty(self):
         """Ensure Coiman IDE Run-button spawn_args requests a PTY in termux_shim.c."""
-        pty_rs = (ROOT / "adapters" / "coimanide" / "patches" / "pty_android.rs").read_text()
+        pty_rs = (ROOT / "adapters" / "coiman-tablet" / "patches" / "pty_android.rs").read_text()
         self.assertIn('cmd.env("COIMAN_TERMUX_PTY", "1");', pty_rs)
-        shim_c = (ROOT / "adapters" / "coimanide" / "shim" / "termux_shim.c").read_text()
+        shim_c = (ROOT / "adapters" / "coiman-tablet" / "shim" / "termux_shim.c").read_text()
         self.assertIn('getenv("COIMAN_TERMUX_PTY")', shim_c)
         self.assertIn("bool use_pty = is_terminal ||", shim_c)
 
-    def test_photocraft_targets_stable_v023_apis(self):
-        """Ensure PhotoCraft adapter matches stable v0.23.x APIs (FileDialog, ThemeKind, control_server)."""
+    def test_photocraft_targets_v024_apis(self):
+        """Ensure PhotoCraft adapter matches v0.24.1 APIs (craft::host::Files, AppTheme, SettingsStore)."""
         cargo = (ROOT / "adapters" / "photocraft" / "Cargo.toml").read_text()
-        self.assertNotIn("craft = ", cargo)
+        self.assertIn("craft = ", cargo)
         lib_rs = (ROOT / "adapters" / "photocraft" / "src" / "lib.rs").read_text()
-        self.assertIn("FileDialogRequest", lib_rs)
-        self.assertIn("ThemeKind::ProLight", lib_rs)
+        self.assertIn("craft::host::Files", lib_rs)
+        self.assertIn("AppTheme::pro_light()", lib_rs)
         self.assertIn("mod control_server;", lib_rs)
-        self.assertIn("load_prefs:", lib_rs)
+        self.assertIn("settings,", lib_rs)
         prepare_sh = (ROOT / "adapters" / "photocraft" / "prepare.sh").read_text()
         self.assertIn("control_server.rs", prepare_sh)
 
@@ -385,12 +556,215 @@ class TestAdapters(unittest.TestCase):
         """Ensure PDFCraft uses cc.egui_ctx + craft embed::install, and CADCraft wires scaling hooks."""
         gen = (ROOT / "lib" / "launcher_generator.py").read_text()
         self.assertIn('"construct_expr": "PdfCraftApp::new(&cc.egui_ctx)"', gen)
-        self.assertIn('craft = { workspace = true, features = ["ui", "window"] }', gen)
+        self.assertIn('craft = { workspace = true, features = ["ui", "window", "platform"] }', gen)
         self.assertIn("craft::ui::shell::embed::install(", gen)
         self.assertIn("cadcraft_ui_egui::framework::install_headless(&cc.egui_ctx);", gen)
         self.assertIn("self.inner.close_path(ctx);", gen)
         self.assertIn("cadcraft_ui_egui::framework::before_ui(ui.ctx(), frame);", gen)
         self.assertIn("self.inner.before_input(ctx);", gen)
+
+    def test_v074_launcher_ime_and_font_fixes(self):
+        """Ensure v0.7.4 fixes for GridCraft, PDFCraft, DeX close guard, Cyrillic, IME, and keyboard reopen are wired."""
+        gen = (ROOT / "lib" / "launcher_generator.py").read_text()
+        self.assertIn("state.mirror.track(id, &path);", gen)
+        self.assertIn("open_async: None,", gen)
+        self.assertIn("inner.apply_settings(settings.get());", gen)
+        self.assertIn("SystemReader::unwatched()", gen)
+        self.assertIn("ViewportCommand::CancelClose", gen)
+        self.assertIn("PdfCraft manages its own on-demand font stack", gen)
+
+        sys_fonts = (ROOT / "templates" / "android" / "system_fonts.rs").read_text()
+        self.assertIn('"artcraft-cyrillic"', sys_fonts)
+
+        aa_mod = (ROOT / "vendor" / "android-activity" / "src" / "native_activity" / "mod.rs").read_text()
+        self.assertIn("register_ime_natives(env, jni_activity);", aa_mod)
+
+        for ew in ("egui-winit", "egui-winit-0.36"):
+            ew_lib = (ROOT / "vendor" / ew / "src" / "lib.rs").read_text()
+            self.assertIn("tapped_ime_rect", ew_lib)
+
+    def test_patch_craft_libs_menu_scrolling(self):
+        """Ensure patch_craft_libs replaces hover-only menu strips with scrollbars and touch drag-to-scroll."""
+        import cargo_patches
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            checkout = base / "git" / "checkouts" / "craft-libs-abc" / "rev1"
+            popup_rs = checkout / "crates" / "ui-widgets" / "src" / "menu" / "popup.rs"
+            scroll_rs = checkout / "crates" / "ui-contract" / "src" / "contract" / "body" / "scroll.rs"
+            hooks_rs = checkout / "crates" / "ui-contract" / "src" / "contract" / "items" / "hooks.rs"
+            targets_rs = checkout / "crates" / "ui-panels" / "src" / "docking" / "targets.rs"
+            divider_rs = checkout / "crates" / "ui-panels" / "src" / "docking" / "divider.rs"
+            tool_host_rs = checkout / "crates" / "ui-canvas" / "src" / "canvas" / "tool_host.rs"
+            popup_rs.parent.mkdir(parents=True)
+            scroll_rs.parent.mkdir(parents=True)
+            hooks_rs.parent.mkdir(parents=True)
+            targets_rs.parent.mkdir(parents=True)
+            tool_host_rs.parent.mkdir(parents=True)
+            popup_rs.write_text("let p = ContainerProps::new().scroll(Scroll::vertical().strips());\n")
+            scroll_rs.write_text(
+                "        if let Some(range) = core.scroll_moved(SCROLL_Y) {\n"
+                "            offset.y = range.start;\n"
+                "        }\n"
+            )
+            hooks_rs.write_text(
+                "    if let Some(range) = core.scroll_moved(SCROLL) {\n"
+                "        offset = range.start;\n"
+                "    }\n"
+            )
+            targets_rs.write_text("            reach: size.hit.target,\n")
+            divider_rs.write_text(
+                "    pub(crate) fn column_edge(rect: Rect, edge: DockEdge, (least, most): (f32, f32), reach: f32) -> Self {\n"
+                "        divider.bar = divider.bar.intersect(rect);\n"
+            )
+            tool_host_rs.write_text(
+                "        if let Some(at) = press.context {\n"
+                "            self.response.context = Some(ContextRequest { at, mods: press.mods, momentary: self.momentary, source: ContextSource::Pointer });\n"
+                "        }\n"
+                "            PressPhase::Down { start, .. } => {\n"
+                "                self.state.spent = false;\n"
+                "                self.begin(press_pointer(start, start.origin, start.time, press, self.kind));\n"
+                "                self.every_move(start, press);\n"
+                "            }\n"
+                "            PressPhase::Held { start, .. } => {\n"
+                "                self.every_move(start, press);\n"
+                "            }\n"
+                "            PressPhase::DragStart { start, pos, .. } | PressPhase::Drag { start, pos, .. } => {\n"
+            )
+            cargo_patches.patch_craft_libs(cargo_home=base)
+            self.assertIn(".scroll(Scroll::vertical())", popup_rs.read_text())
+            self.assertNotIn(".strips()", popup_rs.read_text())
+            self.assertIn("craft_touch_scroll", scroll_rs.read_text())
+            self.assertIn("std::sync::Arc<[(egui::TouchId, egui::TouchPhase, egui::Pos2)]>", scroll_rs.read_text())
+            self.assertIn("if st != prev_st", scroll_rs.read_text())
+            self.assertIn("crate::runtime::drag::running(&ctx)", scroll_rs.read_text())
+            self.assertIn("on_timeline_drag", scroll_rs.read_text())
+            self.assertIn("craft_touch_scroll", hooks_rs.read_text())
+            self.assertIn("std::sync::Arc<[(egui::TouchId, egui::TouchPhase, egui::Pos2)]>", hooks_rs.read_text())
+            self.assertIn("if st != prev_st", hooks_rs.read_text())
+            self.assertIn("crate::runtime::drag::running(&core.ctx)", hooks_rs.read_text())
+            self.assertIn("on_timeline_drag", hooks_rs.read_text())
+            self.assertIn("abs_y > 6.0 && abs_y >= abs_x", hooks_rs.read_text())
+            self.assertIn("reach: size.hit.target.max(44.0),", targets_rs.read_text())
+            self.assertIn("divider.bar = divider.bar.intersect(rect);", divider_rs.read_text())
+            self.assertIn("column reach clamped", divider_rs.read_text())
+            self.assertIn("PressPhase::DragStart", tool_host_rs.read_text())
+
+    def test_patch_craft_libs_warns_on_perf_anchor_drift(self):
+        """Ensure patch_craft_libs reports stderr warnings when critical perf anchors drift."""
+        import cargo_patches
+        import contextlib
+        import io
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            checkout = base / "git" / "checkouts" / "craft-libs-def" / "rev2"
+            server_rs = checkout / "crates" / "automation" / "src" / "server.rs"
+            control_rs = checkout / "crates" / "automation" / "src" / "control.rs"
+            frame_rs = checkout / "crates" / "ui-contract" / "src" / "runtime" / "frame.rs"
+            env_rs = checkout / "crates" / "ui-contract" / "src" / "runtime" / "env.rs"
+            access_rs = checkout / "crates" / "ui-contract" / "src" / "runtime" / "egui" / "access.rs"
+            for p in (server_rs, control_rs, frame_rs, env_rs, access_rs):
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text("// drifted upstream file\n")
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr):
+                cargo_patches.patch_craft_libs(cargo_home=base)
+            err = stderr.getvalue()
+            self.assertIn("lazy AccessKit server", err)
+            self.assertIn("lazy AccessKit poll_input", err)
+            self.assertIn("pass_state::hold hoist", err)
+            self.assertIn("Android motion-off", err)
+            self.assertIn("skip AccessKit when off", err)
+
+    def test_patch_craft_libs_accesskit_ribbon_motion_and_legacy_hold(self):
+        """Verify skip-AccessKit-when-off, idle ribbon transform skip (#4285), let mut motion, and legacy hold hoist."""
+        import cargo_patches
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            checkout = base / "git" / "checkouts" / "craft-libs-ghi" / "rev3"
+            access_rs = checkout / "crates" / "ui-contract" / "src" / "runtime" / "egui" / "access.rs"
+            ribbon_rs = checkout / "crates" / "menu" / "src" / "ribbon.rs"
+            env_rs = checkout / "crates" / "ui-contract" / "src" / "runtime" / "env.rs"
+            frame_rs = checkout / "crates" / "ui-contract" / "src" / "runtime" / "frame.rs"
+            for p in (access_rs, ribbon_rs, env_rs, frame_rs):
+                p.parent.mkdir(parents=True, exist_ok=True)
+
+            access_rs.write_text(
+                "pub(crate) fn builds_nodes(ctx: &Context) -> bool {\n    ctx.with_accesskit_parents(|_| ()).is_some()\n}\n"
+                "pub(crate) fn create_node(ctx: &Context, id: Id) -> bool {\n    emit(ctx, id);\n    true\n}\n"
+                "fn emit(ctx: &Context, id: Id) {\n}\n"
+                "pub(crate) fn note_written(ctx: &Context, id: Id) {\n}\n"
+                "pub(crate) fn note_clip(ctx: &Context, id: Id, clip: egui::Rect) {\n}\n"
+                "fn note_folded(ctx: &Context, widget: Id, owner: Id) {\n}\n"
+                "pub(crate) fn hide(ctx: &Context, id: Id) {\n}\n"
+                "pub(crate) fn pass_through(ctx: &Context, id: Id) {\n}\n"
+                "pub(crate) fn offer_context_menu(ctx: &Context, id: Id) {\n}\n"
+                "pub(crate) fn offer_part_context_menu(ctx: &Context, owner: Id, node: Id) {\n}\n"
+                "pub(crate) fn offers_context_menu(ctx: &Context, id: Id) -> bool {\n    false\n}\n"
+            )
+            ribbon_rs.write_text(
+                "    fn slide(lead: f32) -> Self {\n"
+                "        let props = ContainerProps::new().sizing(Sizing::FillWidth).transform(CanvasTransform::new(1.0, vec2(lead, 0.0)));\n"
+                "        Region { common: Common::new(), props, senses: false }\n"
+                "    }\n"
+            )
+            env_rs.write_text(
+                "        let mut motion = MotionPolicy::new(motion_mode(ctx, resolved.motion), tokens.tokens().motion);\n"
+                "        fn motion_mode(ctx: &Context, motion: MotionMode) -> MotionMode { motion.lowered_by(MotionMode::Off) }\n"
+            )
+            frame_rs.write_text(
+                "pub(crate) fn begin_pass(ui: &mut Ui) {\n"
+                "    let ctx = ui.ctx().clone();\n"
+                "    // The pass this hook begins is not on the running stack yet.\n"
+                "    pass_state::hold(&ctx);\n"
+                "    if root_pass.is_some() && pass::first_of_frame(&ctx) {\n"
+            )
+            cargo_patches.patch_craft_libs(cargo_home=base)
+            access_out = access_rs.read_text()
+            self.assertEqual(access_out.count("android_skip_accesskit_when_off"), 10)
+            self.assertIn("if lead != 0.0 {", ribbon_rs.read_text())
+            self.assertIn("let mut motion = MotionPolicy::new(", env_rs.read_text())
+            self.assertIn("MotionMode::Off", env_rs.read_text())
+            frame_out = frame_rs.read_text()
+            self.assertEqual(frame_out.count("pass_state::hold(&ctx);"), 1)
+            self.assertIn("let ctx = ui.ctx().clone();\n    pass_state::hold(&ctx);\n", frame_out)
+
+            # Legacy access.rs without `fn builds_nodes` (8fa4db64a / a4db79956 / 9888a5855)
+            legacy = base / "git" / "checkouts" / "craft-libs-legacy" / "rev4"
+            legacy_access = legacy / "crates" / "ui-contract" / "src" / "runtime" / "egui" / "access.rs"
+            legacy_access.parent.mkdir(parents=True, exist_ok=True)
+            legacy_access.write_text(
+                "pub(crate) fn check_parents_acyclic(ctx: &Context) {\n    let _ = ctx.with_accesskit_parents(|_| ());\n}\n"
+                "pub(crate) fn create_node(ctx: &Context, id: Id) -> bool {\n    emit(ctx, id);\n    true\n}\n"
+                "fn emit(ctx: &Context, id: Id) {\n}\n"
+            )
+            cargo_patches.patch_craft_libs(cargo_home=base)
+            legacy_out = legacy_access.read_text()
+            self.assertNotIn("builds_nodes(", legacy_out)
+            self.assertEqual(legacy_out.count("ctx.with_accesskit_parents(|_| ()).is_some()"), 2)
+    def test_photocraft_starts_gpu_compositor_and_checks_rw_permissions(self):
+        """Ensure PhotoCraft starts the GPU compositor asynchronously and checks both R/W storage permissions."""
+        lib_rs = (ROOT / "adapters" / "photocraft" / "src" / "lib.rs").read_text()
+        set_idx = lib_rs.find("app.set_wgpu(rs);")
+        self.assertNotEqual(set_idx, -1, "adapters/photocraft/src/lib.rs must call app.set_wgpu(rs)")
+        start_idx = lib_rs.find("app.start_compositor(&cc.egui_ctx);", set_idx)
+        self.assertNotEqual(
+            start_idx,
+            -1,
+            "adapters/photocraft/src/lib.rs must call app.start_compositor(&cc.egui_ctx) after app.set_wgpu(rs)",
+        )
+
+        activity_java = (
+            ROOT / "adapters" / "photocraft" / "java" / "com" / "artcraft" / "photocraft" / "PhotoCraftActivity.java"
+        ).read_text()
+        self.assertIn("boolean hasRead = checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE)", activity_java)
+        self.assertIn("boolean hasWrite = checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)", activity_java)
+        self.assertIn("if (hasRead && hasWrite) return;", activity_java)
 
 if __name__ == "__main__":
     unittest.main()

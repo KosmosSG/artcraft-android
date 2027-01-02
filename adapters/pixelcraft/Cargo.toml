@@ -8,7 +8,7 @@ license = "MIT"
 crate-type = ["cdylib"]
 
 [dependencies]
-pixelcraft = { path = "../.." }
+pixelcraft-desktop = { path = "../../crates/pixelcraft-desktop" }
 eframe = { version = "0.36.2", default-features = false, features = ["glow", "persistence"] }
 egui = "0.36"
 egui-winit = "0.36"
@@ -25,7 +25,7 @@ android_logger = "0.15"
 [package.metadata.android]
 package = "com.artcraft.pixelcraft"
 apk_name = "pixelcraft-0.11.0"
-build_targets = ["aarch64-linux-android"]
+build_targets = ["aarch64-linux-android", "x86_64-linux-android"]
 resources = "res"
 java_sources = "java"
 

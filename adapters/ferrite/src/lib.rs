@@ -3,7 +3,8 @@
 use android_activity::AndroidApp;
 use ferrite::FerriteApp;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 mod system_fonts;
 mod mobile_text_bar;
@@ -121,15 +122,76 @@ fn apply_immersive_fullscreen(app: &AndroidApp) {
     }));
 }
 
+#[derive(Default)]
+struct SafState {
+    next_id: AtomicU64,
+    mirror: saf::SaveMirror,
+}
+
+impl SafState {
+    fn next_id(&self) -> u64 {
+        self.next_id.fetch_add(1, Ordering::Relaxed).wrapping_add(1)
+    }
+}
+
+/// Route Ferrite's `rfd::FileDialog` calls (workspace open, save, export) through the system SAF
+/// pickers via the generated Activity. Without this the vendored rfd stub resolves every dialog
+/// to "cancelled", so opening and saving silently do nothing. The chosen destination is staged in
+/// app-private storage and tracked by the mirror, which [`FerriteAndroidApp::update`] pushes back
+/// to the real SAF URI on every frame.
+fn install_saf_launcher(bridge: saf::Bridge, state: Arc<SafState>) {
+    let picker_bridge = bridge.clone_ref();
+    let picker_state = Arc::clone(&state);
+    rfd::artcraft_saf::install_blocking(Arc::new(move |kind| {
+        let id = picker_state.next_id();
+        let answer = match kind {
+            rfd::artcraft_saf::Kind::Open { multiple } => {
+                let answer = picker_bridge.pick_open_blocking(id, multiple, saf::PICK_TIMEOUT);
+                if let Ok(saf::PickAnswer::Paths(ref paths)) = answer {
+                    for path in paths {
+                        picker_state.mirror.track(id, path);
+                    }
+                }
+                answer
+            }
+            rfd::artcraft_saf::Kind::Save(ref name) => {
+                let answer = picker_bridge.pick_blocking(id, Some(name), saf::PICK_TIMEOUT);
+                if let Ok(saf::PickAnswer::Paths(ref paths)) = answer {
+                    if let Some(path) = paths.first() {
+                        picker_state.mirror.track(id, path);
+                    }
+                }
+                answer
+            }
+            rfd::artcraft_saf::Kind::Folder => {
+                picker_bridge.pick_folder_blocking(id, saf::PICK_TIMEOUT)
+            }
+        };
+        match answer {
+            Ok(saf::PickAnswer::Paths(paths)) => Some(paths.into_iter().map(PathBuf::from).collect()),
+            Ok(saf::PickAnswer::Cancelled) => None,
+            Err(error) => {
+                log::error!("Ferrite Android file picker: {error}");
+                None
+            }
+        }
+    }));
+}
+
 struct FerriteAndroidApp {
     inner: FerriteApp,
-    _bridge: saf::Bridge,
+    bridge: saf::Bridge,
+    state: Arc<SafState>,
     _mcp: Option<mcp_http::Endpoint>,
 }
 
 impl eframe::App for FerriteAndroidApp {
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         system_fonts::install_system_fonts(ctx);
+        // Push any settled changes to a tracked save destination back to its real SAF URI.
+        if self.state.mirror.sync(&self.bridge) {
+            ctx.request_repaint_after(std::time::Duration::from_millis(220));
+        }
         self.inner.update(ctx, frame);
         mobile_text_bar::show_text_bar(ctx);
     }
@@ -197,6 +259,8 @@ fn android_main(android_app: AndroidApp) {
 
     let bridge = saf::Bridge::new(&android_app);
     bridge.request_storage_permission();
+    let state = Arc::new(SafState::default());
+    install_saf_launcher(bridge.clone_ref(), Arc::clone(&state));
 
     let native = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -207,6 +271,7 @@ fn android_main(android_app: AndroidApp) {
     };
 
     let app_bridge = bridge.clone_ref();
+    let app_state = Arc::clone(&state);
     let result = eframe::run_native(
         "Ferrite",
         native,
@@ -214,15 +279,35 @@ fn android_main(android_app: AndroidApp) {
             if device_is_high_density(app_bridge.android_app()) == Some(true) {
                 cc.egui_ctx.set_zoom_factor(0.75);
             }
+            // First Android launch: follow the system theme instead of the desktop Light
+            // default, once (marker beside the config), so a user's own later choice in
+            // Settings is kept.
+            if let Some(config_dir) = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from) {
+                let marker = config_dir.join("ferrite_system_theme");
+                if !marker.exists() {
+                    let mut settings = ferrite::config::load_config();
+                    settings.theme = ferrite::config::Theme::System;
+                    if ferrite::config::save_config_silent(&settings) {
+                        let _ = std::fs::write(&marker, b"system");
+                    }
+                }
+            }
+            // The desktop loads the saved config before creating the app so the saved
+            // interface language is the locale the UI starts in; FerriteApp::new loads
+            // the same settings again for its own state.
+            let settings = ferrite::config::load_config();
+            rust_i18n::set_locale(settings.language.locale_code());
             let inner = FerriteApp::new(cc, false);
             let _mcp = mcp_http::start_mcp_service(
                 "Ferrite".to_string(),
                 "0.3.1".to_string(),
                 std::sync::Arc::new(|| ALIVE.load(Ordering::Relaxed)),
+                app_bridge.android_app().external_data_path().map(|p| std::path::PathBuf::from(p.to_string_lossy().replace("/Android/data/", "/Android/media/"))),
             );
             Ok(Box::new(FerriteAndroidApp {
                 inner,
-                _bridge: app_bridge,
+                bridge: app_bridge,
+                state: app_state,
                 _mcp,
             }))
         }),

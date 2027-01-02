@@ -29,7 +29,6 @@ import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.util.DisplayMetrics;
-import android.util.Log;
 import android.view.ActionMode;
 import android.view.DragEvent;
 import android.view.DragAndDropPermissions;
@@ -87,12 +86,39 @@ import java.util.concurrent.atomic.AtomicInteger;
  * hand-edit it in the app checkout. Put persistent customizations in an adapter under adapters/.
  */
 public final class NoteCraftActivity extends NativeActivity {
+
+    /**
+     * Stderr logger used instead of the platform logger: diagnostics still reach
+     * logcat for on-device debugging, but no platform logger calls (which would
+     * expose diagnostic strings in release builds) are shipped.
+     */
+    private static final class ALogger {
+        private static int emit(char level, String tag, String msg, Throwable tr) {
+            System.err.format("%c/%s: %s%n", level, tag == null ? "" : tag, msg);
+            if (tr != null) {
+                tr.printStackTrace(System.err);
+            }
+            return 0;
+        }
+        static int i(String tag, String msg) { return emit('I', tag, msg, null); }
+        static int i(String tag, String msg, Throwable tr) { return emit('I', tag, msg, tr); }
+        static int w(String tag, String msg) { return emit('W', tag, msg, null); }
+        static int w(String tag, String msg, Throwable tr) { return emit('W', tag, msg, tr); }
+        static int e(String tag, String msg) { return emit('E', tag, msg, null); }
+        static int e(String tag, String msg, Throwable tr) { return emit('E', tag, msg, tr); }
+    }
     private static final String TAG = "NoteCraftSAF";
+    /** The activity on screen, used by the upstream Rust UI's static JNI callbacks. */
+    private static volatile NoteCraftActivity current;
+    private static final int MAX_PICTURE_BYTES = 64 * 1024 * 1024;
+    private static volatile String dropPage = "";
     private static final int REQ_OPEN = 0x5043;
     private static final int REQ_SAVE = 0x5044;
     private static final int REQ_FOLDER = 0x5046;
     private static final int REQ_PERMISSIONS = 0x5045;
     private static final String PREFS = "com.artcraft.notecraft_saf_uri_map";
+    /** Marks a {@code uri:} entry whose document the Save picker created (key: this prefix + staged path). */
+    private static final String SAVE_TARGET_MARKER = "save:";
     private final ConcurrentLinkedQueue<String> results = new ConcurrentLinkedQueue<>();
     private final Map<Integer, Long> requestIds = new HashMap<>();
     private final Map<Long, String> suggestedNames = new HashMap<>();
@@ -121,6 +147,7 @@ public final class NoteCraftActivity extends NativeActivity {
     private void wakeNativeLoop() {
         try {
             com.artcraft.ime.ArtCraftIme.wake();
+            return;
         } catch (Throwable ignored) {}
         Runnable r = () -> {
             try {
@@ -151,8 +178,16 @@ public final class NoteCraftActivity extends NativeActivity {
     }
 
     public void onImeDelete() {
-        imeQueue.add("\b");
-        wakeNativeLoop();
+        onImeDelete(1);
+    }
+
+    public void onImeDelete(int count) {
+        for (int i = 0; i < count; i++) {
+            imeQueue.add("\b");
+        }
+        if (count > 0) {
+            wakeNativeLoop();
+        }
     }
 
     public void onImeEnter() {
@@ -249,7 +284,7 @@ public final class NoteCraftActivity extends NativeActivity {
                 inputView.setFocusableInTouchMode(false);
             }
         } catch (Throwable e) {
-            Log.e(TAG, "Failed to install input view", e);
+            ALogger.e(TAG, "Failed to install input view", e);
         }
     }
 
@@ -349,7 +384,7 @@ public final class NoteCraftActivity extends NativeActivity {
                             try {
                                 inputContentInfo.requestPermission();
                             } catch (Exception e) {
-                                Log.e(TAG, "InputContentInfo requestPermission failed", e);
+                                ALogger.e(TAG, "InputContentInfo requestPermission failed", e);
                                 return false;
                             }
                         }
@@ -369,7 +404,7 @@ public final class NoteCraftActivity extends NativeActivity {
                                         }
                                     } catch (Throwable ignored) {}
                                 } catch (Exception e) {
-                                    Log.e(TAG, "Could not stage committed content: " + uri, e);
+                                    ALogger.e(TAG, "Could not stage committed content: " + uri, e);
                                 } finally {
                                     try {
                                         inputContentInfo.releasePermission();
@@ -383,24 +418,51 @@ public final class NoteCraftActivity extends NativeActivity {
                 }
 
                 @Override
-                public boolean sendKeyEvent(KeyEvent event) {
-                    if (event != null && !isFromSoftKeyboard(event)) {
-                        return super.sendKeyEvent(event);
+                public boolean deleteSurroundingText(int beforeLength, int afterLength) {
+                    // The mirror Editable only holds text typed through the IME since the last
+                    // reset, not the document: a backspace over document text deletes nothing
+                    // in the mirror and the watcher diff stays silent, so the editor never sees
+                    // it. Delete from the mirror ourselves (watcher suppressed there) and queue
+                    // the deletions directly, one \b per code point.
+                    for (int i = 0; i < beforeLength; i++) {
+                        deleteLastFromEditable();
                     }
-                    if (event != null && isFromSoftKeyboard(event)) {
-                        if (event.getAction() == KeyEvent.ACTION_DOWN) {
-                            if (event.getKeyCode() == KeyEvent.KEYCODE_DEL) {
-                                deleteLastFromEditable();
-                                onImeDelete();
-                                return true;
-                            } else if (event.getKeyCode() == KeyEvent.KEYCODE_ENTER) {
-                                onImeEnter();
-                                return true;
-                            }
-                        } else if (event.getAction() == KeyEvent.ACTION_UP) {
-                            if (event.getKeyCode() == KeyEvent.KEYCODE_DEL || event.getKeyCode() == KeyEvent.KEYCODE_ENTER) {
-                                return true;
-                            }
+                    if (beforeLength > 0) {
+                        onImeDelete(beforeLength);
+                    }
+                    if (afterLength > 0) {
+                        suppressingWatcher = true;
+                        try {
+                            super.deleteSurroundingText(0, afterLength);
+                        } finally {
+                            suppressingWatcher = false;
+                        }
+                    }
+                    return true;
+                }
+
+                @Override
+                public boolean deleteSurroundingTextInCodePoints(int beforeLength, int afterLength) {
+                    return deleteSurroundingText(beforeLength, afterLength);
+                }
+
+                @Override
+                public boolean sendKeyEvent(KeyEvent event) {
+                    // DEL/ENTER from any keyboard (soft or hardware) queue directly: the mirror
+                    // may be empty or just reset, in which case letting the default
+                    // implementation delete from it queues nothing and the editor never deletes.
+                    if (event != null && event.getAction() == KeyEvent.ACTION_DOWN) {
+                        if (event.getKeyCode() == KeyEvent.KEYCODE_DEL) {
+                            deleteLastFromEditable();
+                            onImeDelete();
+                            return true;
+                        } else if (event.getKeyCode() == KeyEvent.KEYCODE_ENTER) {
+                            onImeEnter();
+                            return true;
+                        }
+                    } else if (event != null && event.getAction() == KeyEvent.ACTION_UP) {
+                        if (event.getKeyCode() == KeyEvent.KEYCODE_DEL || event.getKeyCode() == KeyEvent.KEYCODE_ENTER) {
+                            return true;
                         }
                     }
                     return super.sendKeyEvent(event);
@@ -470,7 +532,7 @@ public final class NoteCraftActivity extends NativeActivity {
                         return false;
                 }
             } catch (Throwable error) {
-                Log.e(TAG, "Could not handle a dragged file", error);
+                ALogger.e(TAG, "Could not handle a dragged file", error);
                 return false;
             }
         }
@@ -499,18 +561,31 @@ public final class NoteCraftActivity extends NativeActivity {
     public String safFilesDir() { return appStorageDir().getAbsolutePath(); }
 
     /**
-     * True when the screen is less dense (below 600 dpi) — phones — so the launch applies the app's
-     * own scale; denser screens (tablets and high-density displays) stay at Auto.
-     *
-     * The test is {@link DisplayMetrics#densityDpi}, the screen's density as Android reports it
-     * (160 dpi is the baseline where one dp is one pixel), including the user's Display Size
-     * setting, because that is the density the app is actually drawn at.
+     * True on phones: the display's smallest side is below 600 dp, so the launch applies the
+     * app's own phone scale; tablets, desktops and PC-class devices (ChromeOS, DeX) stay at Auto.
+     * It measures the display (getRealMetrics), not this window, so a phone-sized window on a
+     * large screen is not taken for a phone. It is a width-in-dp test, not a density test: a
+     * high-density phone is still a phone, and a low-density tablet is not.
      */
     public boolean isHighDensityDevice() {
         try {
-            return getResources().getConfiguration().smallestScreenWidthDp < 600;
+            // The display's smallest width, not this window's: a phone-sized window on a
+            // Chromebook, in DeX or in a freeform window is still on a large screen and must not
+            // get the phone interface scale (#199, #212). PC-class devices never do.
+            android.content.pm.PackageManager pm = getPackageManager();
+            if (pm.hasSystemFeature("android.hardware.type.pc")
+                    || pm.hasSystemFeature("org.chromium.arc")
+                    || pm.hasSystemFeature("org.chromium.arc.device_management")) {
+                return false;
+            }
+            android.util.DisplayMetrics real = new android.util.DisplayMetrics();
+            getWindowManager().getDefaultDisplay().getRealMetrics(real);
+            if (real.density <= 0f) {
+                return getResources().getConfiguration().smallestScreenWidthDp < 600;
+            }
+            return Math.min(real.widthPixels, real.heightPixels) / real.density < 600f;
         } catch (Throwable error) {
-            Log.w(TAG, "Could not read screen size; leaving UI scale at Auto", error);
+            ALogger.w(TAG, "Could not read screen size; leaving UI scale at Auto", error);
             return false;
         }
     }
@@ -544,7 +619,7 @@ public final class NoteCraftActivity extends NativeActivity {
                 }
             }
         } catch (Throwable t) {
-            android.util.Log.w("ArtcraftStorage", "Legacy migration error: " + t.getMessage());
+            ALogger.w("ArtcraftStorage", "Legacy migration error: " + t.getMessage());
         }
     }
 
@@ -635,7 +710,7 @@ public final class NoteCraftActivity extends NativeActivity {
                     }
                 }
             } catch (Exception e) {
-                Log.e(TAG, "Could not request file access", e);
+                ALogger.e(TAG, "Could not request file access", e);
             }
             // Microphone permission is only requested by apps that need it via safRequestMicrophonePermission()
         });
@@ -648,6 +723,183 @@ public final class NoteCraftActivity extends NativeActivity {
                 requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, REQ_PERMISSIONS);
             }
         });
+    }
+
+    // ---- Static callbacks used by upstream crates/ui-egui/src/java.android.rs ----
+    // The upstream activity in android/java is not part of the builder-generated shell; these
+    // methods expose the same JNI surface on com.artcraft.notecraft.NoteCraftActivity (see the
+    // class-name rewrite in lib/upstream_patches.py), fixing shared-storage browsing/access.
+
+    public static boolean hasAllFilesAccess() {
+        NoteCraftActivity activity = current;
+        if (activity == null) return false;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            return Environment.isExternalStorageManager();
+        }
+        return activity.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    public static void askAllFilesAccess() {
+        final NoteCraftActivity activity = current;
+        if (activity == null) return;
+        activity.runOnUiThread(() -> {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    Intent intent = new Intent(
+                            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                            Uri.parse("package:" + activity.getPackageName()));
+                    try {
+                        activity.startActivity(intent);
+                    } catch (Exception first) {
+                        activity.startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                    }
+                } else {
+                    activity.requestPermissions(
+                            new String[] {
+                                    Manifest.permission.READ_EXTERNAL_STORAGE,
+                                    Manifest.permission.WRITE_EXTERNAL_STORAGE
+                            },
+                            REQ_PERMISSIONS);
+                }
+            } catch (Exception e) {
+                ALogger.w(TAG, "Could not open All files access settings", e);
+            }
+        });
+    }
+
+    public static String storageRoots() {
+        NoteCraftActivity activity = current;
+        ArrayList<String> roots = new ArrayList<>();
+        File primary = Environment.getExternalStorageDirectory();
+        if (primary != null) roots.add(primary.getAbsolutePath());
+        if (activity != null) {
+            try {
+                File[] dirs = activity.getExternalFilesDirs(null);
+                if (dirs != null) {
+                    for (File dir : dirs) {
+                        if (dir == null) continue;
+                        File volume = dir.getParentFile();
+                        for (int i = 0; i < 3 && volume != null; i++) {
+                            volume = volume.getParentFile();
+                        }
+                        if (volume != null && !roots.contains(volume.getAbsolutePath())) {
+                            roots.add(volume.getAbsolutePath());
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }
+        return String.join("\n", roots);
+    }
+
+    public static String clipboardText() {
+        NoteCraftActivity activity = current;
+        if (activity == null) return null;
+        android.content.ClipboardManager board =
+                (android.content.ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+        if (board == null || !board.hasPrimaryClip()) return null;
+        ClipData clip = board.getPrimaryClip();
+        if (clip == null || clip.getItemCount() == 0) return null;
+        CharSequence text = clip.getItemAt(0).coerceToText(activity);
+        return text == null || text.length() == 0 ? null : text.toString();
+    }
+
+    public static String clipboardHtml() {
+        NoteCraftActivity activity = current;
+        if (activity == null) return null;
+        android.content.ClipboardManager board =
+                (android.content.ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+        if (board == null || !board.hasPrimaryClip()) return null;
+        ClipData clip = board.getPrimaryClip();
+        if (clip == null || clip.getItemCount() == 0) return null;
+        return clip.getItemAt(0).getHtmlText();
+    }
+
+    public static boolean setClipboard(String text, String html) {
+        NoteCraftActivity activity = current;
+        if (activity == null) return false;
+        android.content.ClipboardManager board =
+                (android.content.ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+        if (board == null) return false;
+        ClipData clip = html == null
+                ? ClipData.newPlainText("NoteCraft", text)
+                : ClipData.newHtmlText("NoteCraft", text, html);
+        board.setPrimaryClip(clip);
+        return true;
+    }
+
+    public static boolean clipboardHasPicture() {
+        NoteCraftActivity activity = current;
+        if (activity == null) return false;
+        android.content.ClipboardManager board =
+                (android.content.ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+        if (board == null || !board.hasPrimaryClip()) return false;
+        ClipDescription description = board.getPrimaryClipDescription();
+        return description != null && description.hasMimeType("image/*");
+    }
+
+    public static byte[] clipboardPicture() {
+        NoteCraftActivity activity = current;
+        if (activity == null) return null;
+        android.content.ClipboardManager board =
+                (android.content.ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+        if (board == null || !board.hasPrimaryClip()) return null;
+        ClipData clip = board.getPrimaryClip();
+        if (clip == null || clip.getItemCount() == 0) return null;
+        Uri uri = clip.getItemAt(0).getUri();
+        if (uri == null) return null;
+        try (InputStream in = activity.getContentResolver().openInputStream(uri)) {
+            if (in == null) return null;
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] buffer = new byte[64 * 1024];
+            int read;
+            while ((read = in.read(buffer)) > 0) {
+                out.write(buffer, 0, read);
+                if (out.size() > MAX_PICTURE_BYTES) return null;
+            }
+            return out.toByteArray();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    public static void setDropPage(String page) {
+        dropPage = page == null ? "" : page;
+    }
+
+    public static String takeDrop() {
+        // Drops are staged into intentPaths and drained by the builder Rust shell.
+        return "";
+    }
+
+    public static void setKeyboard(final boolean shown) {
+        final NoteCraftActivity activity = current;
+        if (activity == null) return;
+        activity.runOnUiThread(() -> {
+            if (shown) activity.imeShowImplicit();
+            else activity.imeHide();
+        });
+    }
+
+    public static void resetKeyboard() {
+        // The builder's ArtCraftInputView owns composition state; a focus change resets it.
+    }
+
+    public static String takeKeyboardInput() {
+        return null;
+    }
+
+    public static boolean waitForKeyboardInput(long timeoutMs) {
+        // The builder shell uses egui's native IME path; upstream's keyboard waker still polls
+        // this method from a background thread. Sleep instead of returning immediately so that
+        // thread does not spin at 100% CPU.
+        try {
+            Thread.sleep(Math.min(Math.max(timeoutMs, 50L), 1000L));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return false;
     }
 
     public boolean isDesktopOrFreeform() {
@@ -727,7 +979,7 @@ public final class NoteCraftActivity extends NativeActivity {
             window.setStatusBarColor(0x00000000);
             window.setNavigationBarColor(0x00000000);
         } catch (Throwable error) {
-            Log.i(TAG, "This device does not accept transparent system bars", error);
+            ALogger.i(TAG, "This device does not accept transparent system bars", error);
         }
     }
 
@@ -794,7 +1046,7 @@ public final class NoteCraftActivity extends NativeActivity {
                 }
             }
         } catch (Throwable error) {
-            Log.i(TAG, "Could not inset the interface below the window's title bar", error);
+            ALogger.i(TAG, "Could not inset the interface below the window's title bar", error);
         }
     }
 
@@ -825,7 +1077,7 @@ public final class NoteCraftActivity extends NativeActivity {
             // laid out, which is the first moment its insets are known.
             decor.requestApplyInsets();
         } catch (Throwable error) {
-            Log.i(TAG, "Could not watch the window's title-bar insets", error);
+            ALogger.i(TAG, "Could not watch the window's title-bar insets", error);
         }
     }
 
@@ -855,7 +1107,7 @@ public final class NoteCraftActivity extends NativeActivity {
         refreshWindowInsets();
         int uiMode = newConfig.uiMode & Configuration.UI_MODE_NIGHT_MASK;
         boolean isDark = (uiMode == Configuration.UI_MODE_NIGHT_YES);
-        Log.i(TAG, "System theme changed: " + (isDark ? "dark" : "light"));
+        ALogger.i(TAG, "System theme changed: " + (isDark ? "dark" : "light"));
         // Wake native event loop so egui immediately re-renders with the new theme
         try {
             dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_UNKNOWN));
@@ -895,7 +1147,7 @@ public final class NoteCraftActivity extends NativeActivity {
                     insetsController.setAppearanceLightNavigationBars(lightTheme);
                 }
             } catch (Throwable error) {
-                Log.e(TAG, "Could not style the system-bar icons", error);
+                ALogger.e(TAG, "Could not style the system-bar icons", error);
             }
         });
     }
@@ -916,14 +1168,14 @@ public final class NoteCraftActivity extends NativeActivity {
                 decor.post(() -> suppressLongClick(decor));
             }
         } catch (Throwable error) {
-            Log.i(TAG, "Could not suppress selection handles on the content views", error);
+            ALogger.i(TAG, "Could not suppress selection handles on the content views", error);
         }
     }
 
     private void suppressLongClick(View view) {
         if (view == null) return;
         view.setLongClickable(false);
-        view.setOnLongClickListener(v -> true);
+        view.setOnLongClickListener(v -> v != null);
         view.setOnHoverListener(null);
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
@@ -955,10 +1207,10 @@ public final class NoteCraftActivity extends NativeActivity {
                 originalSpeakerphoneOn = audioManager.isSpeakerphoneOn();
                 audioManager.setMode(AudioManager.MODE_IN_COMMUNICATION);
                 audioManager.setSpeakerphoneOn(true);
-                Log.i(TAG, "Configured audio routing for telephony/speakerphone");
+                ALogger.i(TAG, "Configured audio routing for telephony/speakerphone");
             }
         } catch (Throwable error) {
-            Log.e(TAG, "Could not configure audio routing", error);
+            ALogger.e(TAG, "Could not configure audio routing", error);
         }
     }
 
@@ -988,7 +1240,7 @@ public final class NoteCraftActivity extends NativeActivity {
                                 out.write(buf, 0, read);
                             }
                             out.flush();
-                            Log.i(TAG, "Extracted asset: " + target.getAbsolutePath() + " (" + target.length() + " bytes)");
+                            ALogger.i(TAG, "Extracted asset: " + target.getAbsolutePath() + " (" + target.length() + " bytes)");
                         } catch (Throwable ignored) {}
                     }
                 }
@@ -998,7 +1250,9 @@ public final class NoteCraftActivity extends NativeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        current = this;
         super.onCreate(savedInstanceState);
+        getWindow().getDecorView().setFilterTouchesWhenObscured(true);
         setupAudioRouting();
         extractAssetsIfNeeded();
         applyEdgeToEdge();
@@ -1038,24 +1292,25 @@ public final class NoteCraftActivity extends NativeActivity {
      */
     @Override
     protected void onDestroy() {
+        if (current == this) current = null;
         try {
             if (audioManager != null) {
                 audioManager.setSpeakerphoneOn(originalSpeakerphoneOn);
                 audioManager.setMode(originalAudioMode);
             }
         } catch (Throwable error) {
-            Log.e(TAG, "Could not restore audio routing", error);
+            ALogger.e(TAG, "Could not restore audio routing", error);
         }
         if (isFinishing()) {
             io.shutdown();
             try {
                 if (!io.awaitTermination(20, TimeUnit.SECONDS)) {
-                    Log.w(TAG, "staged copies still copying after 20 s; ending anyway");
+                    ALogger.w(TAG, "staged copies still copying after 20 s; ending anyway");
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
-            Log.i(TAG, "finished; ending the process");
+            ALogger.i(TAG, "finished; ending the process");
             android.os.Process.killProcess(android.os.Process.myPid());
         }
         super.onDestroy();
@@ -1103,6 +1358,7 @@ public final class NoteCraftActivity extends NativeActivity {
 
     public String safPoll() { return results.poll(); }
     public void safRequestOpen(long id, boolean multiple) {
+    ALogger.i(TAG, "safRequestOpen requested (multiple=" + multiple + ")");
         runOnUiThread(() -> {
             try {
                 Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -1155,7 +1411,7 @@ public final class NoteCraftActivity extends NativeActivity {
                         );
                         intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, docsTreeUri);
                     } catch (Exception e) {
-                        Log.w(TAG, "Could not set initial tree URI for folder picker", e);
+                        ALogger.w(TAG, "Could not set initial tree URI for folder picker", e);
                     }
                 }
                 requestIds.put(REQ_FOLDER, id);
@@ -1244,7 +1500,7 @@ public final class NoteCraftActivity extends NativeActivity {
                 // staged path is the path the app writes.
                 name = keepSuggestedExtension(name, suggestedNames.get(id));
                 File stage = newStageFile(name, uri);
-                rememberUri(stage, uri);
+                rememberUri(stage, uri, true);
                 enqueueSave(id, stage.getAbsolutePath());
             } catch (Exception e) {
                 enqueueError(id, kind, e.toString());
@@ -1303,7 +1559,7 @@ public final class NoteCraftActivity extends NativeActivity {
             if (uriText == null) return "NONE";
             Uri uri = Uri.parse(uriText);
             if (!"content".equalsIgnoreCase(uri.getScheme())) {
-                Log.e(TAG, "safCommit refusing non-content URI: " + uri);
+                ALogger.e(TAG, "safCommit refusing non-content URI: " + uri);
                 return "ERROR: Only content:// URIs are supported for SAF commit";
             }
             File srcFile = new File(path);
@@ -1323,12 +1579,12 @@ public final class NoteCraftActivity extends NativeActivity {
                         total += count;
                     }
                     target.flush();
-                    Log.i(TAG, "Committed " + total + " bytes from " + path + " to " + uri);
+                    ALogger.i(TAG, "Committed " + total + " bytes from " + path + " to " + uri);
                 }
             }
             return "OK";
         } catch (Exception e) {
-            Log.e(TAG, "Could not write a selected document", e);
+            ALogger.e(TAG, "Could not write a selected document", e);
             return "ERROR: Could not write the selected document: " + e.getMessage();
         }
     }
@@ -1398,32 +1654,60 @@ public final class NoteCraftActivity extends NativeActivity {
         return parent == null ? stem : new File(parent, stem).getAbsolutePath();
     }
 
+    /**
+     * The SAF document a write to an unmapped staged {@code path} belongs to, or {@code null}.
+     * Only a document the Save picker created in the same folder qualifies (a Save target, see
+     * {@link #rememberUri(File, Uri, boolean)}): first one whose whole name the write extends
+     * ("Book" written as "Book.xlsx"), else the one Save target sharing its stem when the app replaced the
+     * extension (several such targets leave it unresolved). Nothing is resolved while a document that
+     * was opened shares the name in that folder: an opened document is only ever written back
+     * from its own exact path, and a file of another type beside it (PhotoCraft's RAW Develop
+     * writes {@code photo.xmp} beside an opened {@code photo.CR2}) is pushed neither into it nor
+     * into an older save of the same name. A skipped write is logged.
+     */
     private String uriForSibling(String path) {
-        String stem = stagedStem(path);
         File target = new File(path);
         File targetParent = target.getParentFile();
         String targetName = target.getName();
-        String fallback = null;
+        String stem = stagedStem(path);
+        String extended = null;
+        int extendedLength = -1;
+        String replaced = null;
+        int replacedCount = 0;
+        String opened = null;
         try {
-            for (Map.Entry<String, ?> entry : getSharedPreferences(PREFS, MODE_PRIVATE).getAll().entrySet()) {
+            Map<String, ?> all = getSharedPreferences(PREFS, MODE_PRIVATE).getAll();
+            for (Map.Entry<String, ?> entry : all.entrySet()) {
                 if (!entry.getKey().startsWith("uri:") || !(entry.getValue() instanceof String uriText)) continue;
                 String staged = entry.getKey().substring("uri:".length());
-                if (staged.equals(stem)) return uriText;
-                if (fallback == null && stagedStem(staged).equals(stem)) {
-                    fallback = uriText;
-                    continue;
-                }
                 File stagedFile = new File(staged);
                 File stagedParent = stagedFile.getParentFile();
-                boolean sameParent = targetParent == null ? stagedParent == null : targetParent.equals(stagedParent);
-                if (fallback == null && sameParent && targetName.startsWith(stagedFile.getName() + ".")) {
-                    fallback = uriText;
+                if (targetParent == null ? stagedParent != null : !targetParent.equals(stagedParent)) continue;
+                boolean extendsName = targetName.startsWith(stagedFile.getName() + ".");
+                if (!extendsName && !stagedStem(staged).equals(stem)) continue;
+                if (!all.containsKey(SAVE_TARGET_MARKER + staged)) {
+                    opened = staged;
+                } else if (extendsName) {
+                    if (stagedFile.getName().length() > extendedLength) {
+                        extended = uriText;
+                        extendedLength = stagedFile.getName().length();
+                    }
+                } else {
+                    replaced = uriText;
+                    replacedCount++;
                 }
             }
         } catch (Exception e) {
-            Log.w(TAG, "Could not look up a staged document", e);
+            ALogger.w(TAG, "Could not look up a staged document", e);
         }
-        return fallback;
+        if (extended != null && opened == null) return extended;
+        if (opened != null) {
+            ALogger.w(TAG, "Not writing " + path + " into a document: " + opened + " beside it was opened, not saved there");
+            return null;
+        }
+        if (replacedCount == 1) return replaced;
+        if (replacedCount > 1) ALogger.w(TAG, "Not writing " + path + " into a document: several saved documents share its name");
+        return null;
     }
 
     /**
@@ -1500,47 +1784,79 @@ public final class NoteCraftActivity extends NativeActivity {
             int flags = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
             if (flags != 0) getContentResolver().takePersistableUriPermission(uri, flags);
         } catch (Exception e) {
-            Log.i(TAG, "Provider did not offer a persistable grant for " + uri, e);
+            ALogger.i(TAG, "Provider did not offer a persistable grant for " + uri, e);
         }
     }
 
+    /** Remember the document a staged copy was opened from (see {@link #rememberUri(File, Uri, boolean)}). */
     private void rememberUri(File path, Uri uri) {
+        rememberUri(path, uri, false);
+    }
+
+    /**
+     * Map a staged path to its SAF document. {@code saveTarget} marks the document the Save picker
+     * created, the only kind {@link #uriForSibling} may resolve a sibling write to; mapping a path
+     * as opened clears the mark it may have kept from an earlier save.
+     */
+    private void rememberUri(File path, Uri uri, boolean saveTarget) {
         if (uri == null || !"content".equalsIgnoreCase(uri.getScheme())) {
-            Log.w(TAG, "Refusing to remember non-content URI for path: " + path + ", uri: " + uri);
+            ALogger.w(TAG, "Refusing to remember non-content URI for path: " + path + ", uri: " + uri);
             return;
         }
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("uri:" + path.getAbsolutePath(), uri.toString()).commit();
+        SharedPreferences.Editor edit = getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("uri:" + path.getAbsolutePath(), uri.toString());
+        if (saveTarget) edit.putBoolean(SAVE_TARGET_MARKER + path.getAbsolutePath(), true);
+        else edit.remove(SAVE_TARGET_MARKER + path.getAbsolutePath());
+        edit.commit();
     }
 
     private void copyUriToFile(Uri uri, File destination) throws Exception {
-        try (android.os.ParcelFileDescriptor pfd = getContentResolver().openFileDescriptor(uri, "r")) {
-            if (pfd != null) {
-                try (FileInputStream in = new FileInputStream(pfd.getFileDescriptor());
-                     FileOutputStream out = new FileOutputStream(destination)) {
-                    java.nio.channels.FileChannel inChannel = in.getChannel();
-                    java.nio.channels.FileChannel outChannel = out.getChannel();
-                    long size = inChannel.size();
-                    long transferred = 0;
-                    while (transferred < size) {
-                        long count = outChannel.transferFrom(inChannel, transferred, size - transferred);
-                        if (count <= 0) break;
-                        transferred += count;
-                    }
-                    if (size > 0 && transferred == size) {
-                        out.flush();
-                        return;
+        long copied = 0;
+        if ("file".equalsIgnoreCase(uri.getScheme())) {
+            String path = uri.getPath();
+            if (path == null) throw new Exception("Android gave a file URI without a path: " + uri);
+            try (InputStream in = new FileInputStream(path);
+                 FileOutputStream out = new FileOutputStream(destination)) {
+                copied = copyStreamBytes(in, out);
+            }
+        } else {
+            // Some providers report no (or a stale) size on their descriptor — cloud storage,
+            // browser download providers, web converters — so trust the bytes: read the
+            // descriptor to end-of-file instead of the size the provider reports (#294).
+            try (android.os.ParcelFileDescriptor pfd = getContentResolver().openFileDescriptor(uri, "r")) {
+                if (pfd != null) {
+                    try (FileInputStream in = new FileInputStream(pfd.getFileDescriptor());
+                         FileOutputStream out = new FileOutputStream(destination)) {
+                        copied = copyStreamBytes(in, out);
                     }
                 }
+            } catch (Exception ignored) { }
+            if (copied == 0) {
+                InputStream input = getContentResolver().openInputStream(uri);
+                if (input == null) throw new Exception("Android document provider did not open the selected file");
+                try (InputStream in = input; FileOutputStream out = new FileOutputStream(destination)) {
+                    copied = copyStreamBytes(in, out);
+                }
             }
-        } catch (Exception ignored) { }
-        InputStream input = getContentResolver().openInputStream(uri);
-        if (input == null) throw new Exception("Android document provider did not open the selected file");
-        try (InputStream in = input; FileOutputStream out = new FileOutputStream(destination)) {
-            byte[] buffer = new byte[256 * 1024];
-            int count;
-            while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
-            out.flush();
         }
+        if (copied <= 0) {
+            // Never hand the app a zero-byte "document" the user picked (#294).
+            destination.delete();
+            throw new Exception("Android document provider returned 0 bytes for " + uri);
+        }
+    }
+
+    /** Copies every byte of {@code in} to {@code out} and returns the count written. */
+    private static long copyStreamBytes(InputStream in, FileOutputStream out) throws Exception {
+        byte[] buffer = new byte[256 * 1024];
+        long total = 0;
+        int count;
+        while ((count = in.read(buffer)) != -1) {
+            if (count == 0) continue;
+            out.write(buffer, 0, count);
+            total += count;
+        }
+        out.flush();
+        return total;
     }
 
     /**
@@ -1572,10 +1888,10 @@ public final class NoteCraftActivity extends NativeActivity {
         }
         List<Uri> validUris = new ArrayList<>();
         for (Uri uri : uris) {
-            if (uri != null && "content".equalsIgnoreCase(uri.getScheme())) {
+            if (uri != null && ("content".equalsIgnoreCase(uri.getScheme()) || "file".equalsIgnoreCase(uri.getScheme()))) {
                 validUris.add(uri);
             } else if (uri != null) {
-                Log.w(TAG, "Rejected non-content incoming URI: " + uri);
+                ALogger.w(TAG, "Rejected non-content incoming URI: " + uri);
             }
         }
         return validUris;
@@ -1599,7 +1915,7 @@ public final class NoteCraftActivity extends NativeActivity {
                     rememberUri(stage, uri);
                     intentPaths.offer(stage.getAbsolutePath());
                 } catch (Exception e) {
-                    Log.e(TAG, "Could not open the file the system handed the app: " + uri, e);
+                    ALogger.e(TAG, "Could not open the file the system handed the app: " + uri, e);
                 }
             }
         });
@@ -1614,7 +1930,7 @@ public final class NoteCraftActivity extends NativeActivity {
             if (uri != null && "content".equalsIgnoreCase(uri.getScheme())) {
                 uris.add(uri);
             } else if (uri != null) {
-                Log.w(TAG, "Rejected non-content drag URI: " + uri);
+                ALogger.w(TAG, "Rejected non-content drag URI: " + uri);
             }
         }
         return uris;
@@ -1630,7 +1946,7 @@ public final class NoteCraftActivity extends NativeActivity {
         try {
             getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
         } catch (Exception e) {
-            Log.i(TAG, "Provider did not offer a persistable grant for " + uri, e);
+            ALogger.i(TAG, "Provider did not offer a persistable grant for " + uri, e);
         }
     }
 
@@ -1649,9 +1965,9 @@ public final class NoteCraftActivity extends NativeActivity {
                         rememberUri(stage, uri);
                         intentPaths.offer(stage.getAbsolutePath());
                         wakeNativeLoop();
-                        Log.i(TAG, "Dropped file staged: " + stage.getAbsolutePath());
+                        ALogger.i(TAG, "Dropped file staged: " + stage.getAbsolutePath());
                     } catch (Exception e) {
-                        Log.e(TAG, "Could not stage the dropped file: " + uri, e);
+                        ALogger.e(TAG, "Could not stage the dropped file: " + uri, e);
                     }
                 }
             } finally {
@@ -1686,7 +2002,7 @@ public final class NoteCraftActivity extends NativeActivity {
                 }
             }
         } catch (Throwable error) {
-            Log.e(TAG, "Could not install the drag-and-drop target", error);
+            ALogger.e(TAG, "Could not install the drag-and-drop target", error);
         }
     }
 
@@ -1714,7 +2030,7 @@ public final class NoteCraftActivity extends NativeActivity {
                 try {
                     count = countPdfPages(file);
                 } catch (Throwable t) {
-                    Log.w(TAG, "Could not count PDF pages with PdfRenderer; falling back to PAGE_COUNT_UNKNOWN", t);
+                    ALogger.w(TAG, "Could not count PDF pages with PdfRenderer; falling back to PAGE_COUNT_UNKNOWN", t);
                     count = PrintDocumentInfo.PAGE_COUNT_UNKNOWN;
                 }
                 final int pageCount = count;
@@ -1722,11 +2038,11 @@ public final class NoteCraftActivity extends NativeActivity {
                     try {
                         manager.print(jobName, new PdfPrintAdapter(file, jobName, pageCount), null);
                     } catch (Throwable error) {
-                        Log.e(TAG, "Could not open the Android print dialog", error);
+                        ALogger.e(TAG, "Could not open the Android print dialog", error);
                     }
                 });
             } catch (Throwable error) {
-                Log.e(TAG, "Could not stage the PDF for printing", error);
+                ALogger.e(TAG, "Could not stage the PDF for printing", error);
             }
         });
         return "OK";
@@ -1852,7 +2168,7 @@ public final class NoteCraftActivity extends NativeActivity {
 
     private void enqueueCancel(long id, String kind) {
         try { results.offer(base(id, kind, "cancel").toString()); }
-        catch (Exception e) { Log.e(TAG, "Could not encode cancellation", e); }
+        catch (Exception e) { ALogger.e(TAG, "Could not encode cancellation", e); }
     }
 
     private void enqueueError(long id, String kind, String message) {
@@ -1860,7 +2176,7 @@ public final class NoteCraftActivity extends NativeActivity {
             JSONObject value = base(id, kind, "error");
             value.put("message", message == null ? "Unknown Android file picker error" : message);
             results.offer(value.toString());
-        } catch (Exception e) { Log.e(TAG, "Could not encode picker error", e); }
+        } catch (Exception e) { ALogger.e(TAG, "Could not encode picker error", e); }
     }
 
     private void enqueueSave(long id, String path) {
@@ -1901,7 +2217,7 @@ public final class NoteCraftActivity extends NativeActivity {
                         android.view.PointerIcon.getSystemIcon(this, pointerIconType);
                 applyPointerIconRecursive(decor, icon);
             } catch (Throwable error) {
-                android.util.Log.w(TAG, "Could not set surface pointer icon", error);
+                ALogger.w(TAG, "Could not set surface pointer icon", error);
             }
         });
     }

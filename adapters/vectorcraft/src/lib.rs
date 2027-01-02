@@ -6,10 +6,9 @@
 //! writes bytes to them, and copies them back through ContentResolver. The upstream VectorCraft
 //! crates remain unchanged.
 //!
-//! VectorCraft shows its file dialogs off the UI thread through [`Services::start_pick`]: a command
-//! (or a dialog's OK) runs as an entry, asking returns no path for now, and when the picker answers
-//! the entry runs again with the picked path. The picker is launched through JNI and its answer is
-//! delivered into the receiver each frame by [`poll_answers`].
+//! VectorCraft asks its host's [`craft::host::Files`] service for a picker; the Android
+//! implementation launches the system picker through JNI and polls its answer each frame, then
+//! writes Save bytes to the staged path and commits them through the picked document's URI.
 //!
 //! ARTCRAFT_VECTORCRAFT_SAF_BRIDGE_V1
 
@@ -22,11 +21,9 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use vectorcraft_engine::Session;
-use vectorcraft_ui_egui::picks::PickRequest;
-use vectorcraft_ui_egui::{FilePick, Inbox, Services, VectorcraftApp};
+use vectorcraft_ui_egui::{Inbox, Services, VectorcraftApp};
 
 // Shared with the generated launchers: brings the device's own system fonts into the egui fallback
 // chain and makes them visible to the app's own font scanners (see templates/android/system_fonts.rs).
@@ -35,6 +32,7 @@ mod gpu_fallback;
 mod mcp_http;
 mod mobile_text_bar;
 mod touch_gestures;
+mod virtual_trackpad;
 
 pub static CONTROL_TX: std::sync::Mutex<Option<std::sync::mpsc::Sender<vectorcraft_ui_egui::ControlRequest>>> = std::sync::Mutex::new(None);
 pub static EGUI_CTX: std::sync::Mutex<Option<egui::Context>> = std::sync::Mutex::new(None);
@@ -340,49 +338,213 @@ impl AndroidFileBridge {
     }
 }
 
-/// The picker requests in flight: their answer receivers, keyed by request id.
-#[derive(Default)]
-struct PickState {
-    next_id: AtomicU64,
-    senders: Mutex<HashMap<u64, Sender<Vec<String>>>>,
+/// The picker requests in flight and the answers Android has sent back.
+struct PickWait {
+    request: craft::host::PickRequest,
+    bytes: Option<Vec<u8>>,
+    answer: Option<craft::host::Picked>,
 }
 
-impl PickState {
-    fn next_id(&self) -> u64 {
-        self.next_id.fetch_add(1, Ordering::Relaxed).wrapping_add(1)
+/// The Android Storage Access Framework as the app's [`craft::host::Files`] service: reads and
+/// writes go to the staged paths in app-private storage, and picks show the system's own pickers.
+struct SafFiles {
+    bridge: AndroidFileBridge,
+    next: AtomicU64,
+    waiting: Mutex<std::collections::BTreeMap<craft::host::PickId, PickWait>>,
+    last_folders: Mutex<HashMap<String, PathBuf>>,
+}
+
+impl SafFiles {
+    fn new(bridge: AndroidFileBridge) -> Self {
+        Self {
+            bridge,
+            next: AtomicU64::new(0),
+            waiting: Mutex::new(std::collections::BTreeMap::new()),
+            last_folders: Mutex::new(HashMap::new()),
+        }
     }
 
-    fn insert(&self, id: u64, sender: Sender<Vec<String>>) {
-        self.senders
+    fn launch(&self, request: craft::host::PickRequest, bytes: Option<Vec<u8>>) -> craft::host::PickId {
+        let id = craft::host::PickId(self.next.fetch_add(1, Ordering::Relaxed).wrapping_add(1));
+        let mime = request
+            .filters
+            .first()
+            .and_then(|filter| filter.extensions.first())
+            .map(|ext| mime_for_extension(ext))
+            .unwrap_or_else(|| "*/*".to_string());
+        let launched = match request.kind {
+            craft::host::PickKind::Open => self.bridge.request_open(id.0, false, &mime),
+            craft::host::PickKind::OpenMany => self.bridge.request_open(id.0, true, "*/*"),
+            craft::host::PickKind::Save => {
+                let name = request
+                    .file_name
+                    .clone()
+                    .filter(|name| !name.trim().is_empty())
+                    .unwrap_or_else(|| "Untitled.svg".to_string());
+                let mime = save_mime_for_name(&name);
+                self.bridge.request_save(id.0, &name, &mime)
+            }
+            craft::host::PickKind::Folder => self.bridge.request_folder(id.0),
+        };
+        let answer = launched.err().map(craft::host::Picked::Failed);
+        self.waiting
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(id, sender);
+            .unwrap_or_else(|error| error.into_inner())
+            .insert(id, PickWait { request, bytes, answer });
+        id
     }
 
-    fn remove(&self, id: u64) -> Option<Sender<Vec<String>>> {
-        self.senders
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&id)
-    }
-
-    fn is_empty(&self) -> bool {
-        self.senders
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .is_empty()
+    /// Take every answer Android queued: a Save writes its staged bytes before it answers.
+    fn poll(&self) {
+        for _ in 0..8 {
+            let raw = match self.bridge.poll_result() {
+                Ok(Some(raw)) => raw,
+                Ok(None) => break,
+                Err(error) => {
+                    log::error!("Android file picker polling failed: {error}");
+                    break;
+                }
+            };
+            let value: serde_json::Value = match serde_json::from_str(&raw) {
+                Ok(value) => value,
+                Err(error) => {
+                    log::error!("Invalid Android picker result: {error}: {raw}");
+                    continue;
+                }
+            };
+            let Some(id) = value.get("id").and_then(serde_json::Value::as_u64) else {
+                log::error!("Android picker result has no request id: {raw}");
+                continue;
+            };
+            let id = craft::host::PickId(id);
+            let mut waiting = self.waiting.lock().unwrap_or_else(|error| error.into_inner());
+            let Some(wait) = waiting.get_mut(&id) else {
+                log::warn!("Ignoring stale Android picker reply {}", id.0);
+                continue;
+            };
+            let status = value
+                .get("status")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("error");
+            let paths: Vec<PathBuf> = value
+                .get("paths")
+                .and_then(serde_json::Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(serde_json::Value::as_str)
+                .map(PathBuf::from)
+                .collect();
+            let picked = match status {
+                "cancel" => craft::host::Picked::Cancelled,
+                "ok" => {
+                    if let Some(path) = paths.first() {
+                        if let Some(parent) = path.parent() {
+                            self.last_folders
+                                .lock()
+                                .unwrap_or_else(|error| error.into_inner())
+                                .insert(wait.request.purpose.clone(), parent.to_path_buf());
+                        }
+                    }
+                    if let Some(bytes) = wait.bytes.take() {
+                        match paths.first() {
+                            Some(path) => match write_mobile(&self.bridge, &path.to_string_lossy(), &bytes) {
+                                Ok(()) => craft::host::Picked::Saved { path: path.clone(), file_type: None },
+                                Err(error) => craft::host::Picked::Failed(error),
+                            },
+                            None => craft::host::Picked::Cancelled,
+                        }
+                    } else if matches!(wait.request.kind, craft::host::PickKind::Save) {
+                        // A path-only Save pick (the save/export flows): the host contract answers
+                        // Saved for every Save pick, and the flows read anything else as a
+                        // cancellation — the picked 0-byte document would stay empty.
+                        match paths.first() {
+                            Some(path) => craft::host::Picked::Saved { path: path.clone(), file_type: None },
+                            None => craft::host::Picked::Cancelled,
+                        }
+                    } else {
+                        craft::host::Picked::Paths(paths)
+                    }
+                }
+                _ => craft::host::Picked::Failed(
+                    value
+                        .get("message")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("the Android file picker failed")
+                        .to_string(),
+                ),
+            };
+            wait.answer = Some(picked);
+        }
     }
 }
 
-/// A MIME type for an open dialog, from its first file-type filter (every file when it has none).
-fn mime_for_filters(pick: &FilePick) -> String {
-    pick.filters
-        .first()
-        .and_then(|(_, exts)| exts.first().map(|s| s.as_str()))
-        .map(mime_for_extension)
-        .unwrap_or_else(|| "*/*".to_string())
+impl craft::host::Files for SafFiles {
+    fn pick(&self, request: craft::host::PickRequest) -> craft::host::PickId {
+        self.launch(request, None)
+    }
+
+    fn save(&self, request: craft::host::PickRequest, bytes: Vec<u8>) -> craft::host::PickId {
+        self.launch(request, Some(bytes))
+    }
+
+    fn take_answer(&self, id: craft::host::PickId) -> Option<craft::host::Picked> {
+        self.poll();
+        let mut waiting = self.waiting.lock().unwrap_or_else(|error| error.into_inner());
+        if waiting.get(&id).is_some_and(|wait| wait.answer.is_some()) {
+            waiting.remove(&id).and_then(|wait| wait.answer)
+        } else {
+            None
+        }
+    }
+
+    fn forget(&self, id: craft::host::PickId) {
+        self.waiting
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .remove(&id);
+    }
+
+    fn pending_pick(&self) -> Option<craft::host::PendingPick> {
+        self.waiting
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .values()
+            .find(|wait| wait.answer.is_none())
+            .map(|wait| craft::host::PendingPick { request: wait.request.clone(), sheet: false })
+    }
+
+    fn read(&self, path: &Path) -> Result<Vec<u8>, craft::host::FileError> {
+        fs::read(path).map_err(craft::host::FileError::from)
+    }
+
+    fn write(&self, path: &Path, bytes: &[u8], _intent: craft::host::WriteIntent) -> Result<bool, craft::host::FileError> {
+        write_mobile(&self.bridge, &path.to_string_lossy(), bytes)
+            .map(|()| false)
+            .map_err(craft::host::FileError::Other)
+    }
+
+    fn exists(&self, path: &Path) -> bool {
+        path.exists()
+    }
+
+    fn last_folder(&self, purpose: &str) -> Option<PathBuf> {
+        self.last_folders
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .get(purpose)
+            .cloned()
+    }
+
+    fn can_pick(&self) -> bool {
+        true
+    }
+
+    fn browser_saves(&self) -> bool {
+        false
+    }
 }
 
+/// The MIME type for an extension, for the Android file pickers.
 fn mime_for_name(name: &str) -> String {
     let ext = Path::new(name)
         .extension()
@@ -418,108 +580,6 @@ fn save_mime_for_name(name: &str) -> String {
         "application/octet-stream".to_string()
     } else {
         mime
-    }
-}
-
-/// Show `request`'s Android picker off the UI thread; the answer arrives on the receiver. `None`
-/// when launching the picker fails: the request is then dropped as cancelled.
-fn start_pick(
-    state: &Arc<PickState>,
-    bridge: &AndroidFileBridge,
-    request: PickRequest,
-) -> Option<Receiver<Vec<String>>> {
-    let id = state.next_id();
-    let (tx, rx) = mpsc::channel();
-    let launch = match request {
-        PickRequest::Open(pick) => {
-            let mime = mime_for_filters(&pick);
-            state.insert(id, tx);
-            bridge.request_open(id, false, &mime)
-        }
-        PickRequest::OpenMany => {
-            state.insert(id, tx);
-            bridge.request_open(id, true, "*/*")
-        }
-        PickRequest::Save(pick) => {
-            let name = if pick.name.trim().is_empty() {
-                "Untitled.svg".to_string()
-            } else {
-                pick.name.clone()
-            };
-            let mime = save_mime_for_name(&name);
-            state.insert(id, tx);
-            bridge.request_save(id, &name, &mime)
-        }
-        PickRequest::Folder => {
-            state.insert(id, tx);
-            bridge.request_folder(id)
-        }
-    };
-    if let Err(error) = launch {
-        state.remove(id);
-        log::error!("Could not start the Android file picker: {error}");
-        return None;
-    }
-    Some(rx)
-}
-
-/// Each frame: read every picker answer Android queued and send it to the request that asked.
-fn poll_answers(state: &Arc<PickState>, bridge: &AndroidFileBridge, ctx: &egui::Context) {
-    // Each answer is one short JSON object queued by VectorCraftActivity after picker I/O ends.
-    for _ in 0..8 {
-        let raw = match bridge.poll_result() {
-            Ok(Some(raw)) => raw,
-            Ok(None) => break,
-            Err(error) => {
-                log::error!("Android file picker polling failed: {error}");
-                break;
-            }
-        };
-        let value: serde_json::Value = match serde_json::from_str(&raw) {
-            Ok(value) => value,
-            Err(error) => {
-                log::error!("Invalid Android picker result: {error}: {raw}");
-                continue;
-            }
-        };
-        let Some(id) = value.get("id").and_then(serde_json::Value::as_u64) else {
-            log::error!("Android picker result has no request id: {raw}");
-            continue;
-        };
-        let Some(sender) = state.remove(id) else {
-            log::warn!("Ignoring stale Android picker reply {id}");
-            continue;
-        };
-        let status = value
-            .get("status")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("error");
-        let paths: Vec<String> = match status {
-            "cancel" => Vec::new(),
-            "ok" => value
-                .get("paths")
-                .and_then(serde_json::Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(serde_json::Value::as_str)
-                .map(str::to_owned)
-                .collect(),
-            _ => {
-                log::error!(
-                    "Android file picker failed: {}",
-                    value
-                        .get("message")
-                        .and_then(serde_json::Value::as_str)
-                        .unwrap_or("unknown error")
-                );
-                Vec::new()
-            }
-        };
-        let _ = sender.send(paths);
-        ctx.request_repaint();
-    }
-    if !state.is_empty() {
-        ctx.request_repaint_after(std::time::Duration::from_millis(50));
     }
 }
 
@@ -708,13 +768,10 @@ fn persist_write(dir: &Path, name: &str, bytes: &[u8]) {
 /// sidecar (`device_class`), so "first launch" means "the scale has not been set for this device
 /// yet" and a user who changes the scale by hand keeps it: the sidecar already says it was applied,
 /// so nothing is re-applied.
-fn device_scale_first_time(dir: &Path) -> bool {
-    let marker = dir.join("device_class");
-    if fs::read_to_string(&marker).ok().is_some_and(|saved| saved.trim() == "scaled") {
-        return false;
-    }
-    persist_write(dir, "device_class", b"scaled");
-    true
+fn device_scale_pending(dir: &Path) -> bool {
+    // Check only: the marker is written after persist_save, so a launch that dies in
+    // between retries the bootstrap instead of losing the scale forever.
+    !fs::read_to_string(dir.join("device_class")).ok().is_some_and(|saved| saved.trim() == "scaled")
 }
 
 /// Read a saved `ui.json` leniently: a docking layout or hidden-panel entry this version cannot
@@ -765,17 +822,21 @@ fn persist_load(app: &mut VectorcraftApp, dir: &Path) {
 }
 
 /// Save the UI state and engine preferences, as the desktop app does on exit.
-fn persist_save(app: &mut VectorcraftApp, dir: &Path) {
+fn persist_save_with_recovery(app: &mut VectorcraftApp, dir: &Path, flush_recovery: bool) {
     let mut ui = app.ui.clone();
     ui.engine_prefs = app.session.prefs.to_json();
     if let Ok(bytes) = serde_json::to_vec_pretty(&ui) {
         persist_write(dir, "ui.json", &bytes);
     }
-    if app.session.documents().iter().any(|doc| doc.is_dirty()) {
+    if flush_recovery && app.session.documents().iter().any(|doc| doc.is_dirty()) {
         vectorcraft_ui_egui::recovery::tick(app, 0.0);
         vectorcraft_ui_egui::recovery::tick(app, 1e9);
         vectorcraft_ui_egui::background::wait_all(app);
     }
+}
+
+fn persist_save(app: &mut VectorcraftApp, dir: &Path) {
+    persist_save_with_recovery(app, dir, true);
 }
 
 /// Reconstruct egui's modifier state on Android.
@@ -993,11 +1054,9 @@ fn android_clipboard_set(app: &AndroidApp, text: &str) {
     }
 }
 
-fn services(bridge: AndroidFileBridge, state: Arc<PickState>, inbox: Inbox) -> Services {
+fn services(bridge: AndroidFileBridge, inbox: Inbox) -> Services {
     let write_bridge = bridge.clone_for_services();
     let write_shared_bridge = bridge.clone_for_services();
-    let pick_bridge = bridge.clone_for_services();
-    let pick_state = state.clone();
     Services {
         // Files the system asked us to open (ACTION_VIEW/ACTION_SEND) are queued here and drained
         // by the app's own per-frame inbox, exactly like a document chosen in the picker.
@@ -1011,18 +1070,6 @@ fn services(bridge: AndroidFileBridge, state: Arc<PickState>, inbox: Inbox) -> S
         })),
         write_shared: Some(Arc::new(move |path: &str, bytes: &[u8]| {
             write_mobile(&write_shared_bridge, path, bytes)
-        })),
-        // Shown off the UI thread, so `ask` never calls these; they make the dialogs count as
-        // available (`picks::can`).
-        pick_open: Some(Box::new(|_pick: &FilePick| None)),
-        pick_save: Some(Box::new(|_pick: &FilePick| None)),
-        pick_open_multi: Some(Box::new(Vec::new)),
-        pick_folder: Some(Box::new(|| None)),
-        open_url: Some(Box::new(|url: &str| {
-            egui_winit::open_url::open_url(url);
-        })),
-        start_pick: Some(Box::new(move |request: PickRequest| {
-            start_pick(&pick_state, &pick_bridge, request)
         })),
         ..Services::default()
     }
@@ -1065,13 +1112,13 @@ fn ime_events(edit: &(usize, String, bool)) -> Vec<egui::Event> {
 struct VectorCraftAndroidApp {
     inner: VectorcraftApp,
     bridge: AndroidFileBridge,
-    picks: Arc<PickState>,
     ime_text: String,
     ime_stale: Option<String>,
     editing: bool,
     modifiers: egui::Modifiers,
     persist: Option<std::path::PathBuf>,
     persist_last: Option<std::time::Instant>,
+    persist_last_input: Option<std::time::Instant>,
     // Files the system asked us to open are staged by the Activity; this is the shared queue the
     // app's own inbox drains. `intent_warmup` skips the first couple of frames so the app has
     // finished its own start-up, and goes negative (stop polling) if the host has no intent bridge.
@@ -1081,6 +1128,7 @@ struct VectorCraftAndroidApp {
     // when the one-time orphan sweep of the directory is due.
     staged_seen: Vec<String>,
     staged_sweep_at: Option<std::time::Instant>,
+    staged_last: Option<std::time::Instant>,
     last_system_theme: Option<egui::Theme>,
     _mcp: Option<mcp_http::Endpoint>,
 }
@@ -1202,6 +1250,11 @@ impl VectorCraftAndroidApp {
     /// sweep of the whole directory clears out copies this diff never saw (an older session, or a
     /// crash); it runs once, half a minute after start, to let session restore finish first.
     fn staged_prune_tick(&mut self) {
+        let now = std::time::Instant::now();
+        if self.staged_last.is_some_and(|last| now.duration_since(last) < std::time::Duration::from_secs(2)) {
+            return;
+        }
+        self.staged_last = Some(now);
         let current: Vec<String> = self.inner.ui.recent_files.clone();
         let open: Vec<String> = self
             .inner
@@ -1229,17 +1282,25 @@ impl VectorCraftAndroidApp {
         self.staged_seen = current;
     }
 
-    /// Save settings, preferences and the recent-files list, at most every two seconds. Android
-    /// can kill a backgrounded app without a clean exit, so waiting for `on_exit` alone would lose
-    /// whatever changed since the last write.
+    /// Save settings, preferences and the recent-files list periodically, deferred while input is
+    /// active so synchronous JSON writes never stutter gestures/keystrokes. Never calls
+    /// `background::wait_all` on the UI thread during periodic ticks; `persist_now` flushes
+    /// recovery snapshots synchronously on focus loss and exit.
     fn persist_tick(&mut self) {
         let Some(dir) = self.persist.clone() else { return };
         let now = std::time::Instant::now();
-        if self.persist_last.is_some_and(|last| now.duration_since(last) < std::time::Duration::from_secs(2)) {
+        let since_last = self.persist_last.map(|last| now.duration_since(last));
+        if since_last.is_some_and(|elapsed| elapsed < std::time::Duration::from_secs(5)) {
+            return;
+        }
+        let active = self
+            .persist_last_input
+            .is_some_and(|last| now.duration_since(last) < std::time::Duration::from_secs(3));
+        if active && since_last.is_none_or(|elapsed| elapsed < std::time::Duration::from_secs(15)) {
             return;
         }
         self.persist_last = Some(now);
-        persist_save(&mut self.inner, &dir);
+        persist_save_with_recovery(&mut self.inner, &dir, false);
     }
 
     /// Save now: the window lost focus (the app is being backgrounded) or it is exiting.
@@ -1320,9 +1381,6 @@ impl eframe::App for VectorCraftAndroidApp {
         if let Ok(mut g) = EGUI_CTX.lock() {
             *g = Some(ctx.clone());
         }
-        // Deliver picker answers before the app's own logic runs, so `picks::poll` resumes the
-        // entry that asked in this same frame.
-        poll_answers(&self.picks, &self.bridge, ctx);
         // Wake the app when a file the system handed us is waiting, then deliver it through the
         // same inbox.
         watch_incoming(&self.bridge, ctx);
@@ -1354,13 +1412,14 @@ impl eframe::App for VectorCraftAndroidApp {
                 }
             }
         }
-        self.inner.logic(ctx);
+        self.inner.tick(ctx);
         self.persist_tick();
     }
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        virtual_trackpad::process_raw_input(ctx, raw);
         mobile_text_bar::process_raw_input(ctx, raw);
-        touch_gestures::process_raw_input(ctx, raw);
+        // VectorCraft handles native multi_touch & multi_tap via craft-libs.
         apply_android_modifiers(&mut self.modifiers, raw);
         vectorcraft_ui_egui::topbar_modifiers::apply_to_raw_input(&self.modifiers, raw);
         // The Shift/Ctrl/Alt buttons stand in for the soft keyboard: with a hardware
@@ -1368,10 +1427,27 @@ impl eframe::App for VectorCraftAndroidApp {
         vectorcraft_ui_egui::topbar_modifiers::set_hardware_keyboard_connected(
             android_activity::hardware_keyboard_connected(),
         );
+        if raw.events.iter().any(|event| {
+            matches!(
+                event,
+                egui::Event::Key { pressed: true, .. }
+                    | egui::Event::Text(_)
+                    | egui::Event::Ime(_)
+                    | egui::Event::PointerMoved(_)
+                    | egui::Event::Touch { .. }
+            )
+        }) {
+            self.persist_last_input = Some(std::time::Instant::now());
+        }
         if raw.events.iter().any(|event| matches!(event, egui::Event::WindowFocused(false))) {
             self.persist_now();
         }
-        self.inner.raw_input_hook(ctx, raw);
+        self.inner.raw_input(ctx, raw);
+        // The runtime's own input: the commands the last frame fired, the theme, the host and the
+        // interface language. The hosts call this once per frame before egui reads the input.
+        let out = craft::ui::runtime::frame::take_output(ctx);
+        let input = self.inner.frame_input(out);
+        craft::ui::runtime::frame::set_input(ctx, input);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -1379,6 +1455,7 @@ impl eframe::App for VectorCraftAndroidApp {
         system_fonts::install_system_fonts(ui.ctx());
         self.inner.ui(ui);
         mobile_text_bar::show_text_bar(ui.ctx());
+        virtual_trackpad::show(ui.ctx());
     }
 
     fn on_exit(&mut self) {
@@ -1419,7 +1496,6 @@ fn android_main(android_app: AndroidApp) {
     if let Ok(dir) = bridge.files_dir() {
         log::info!("VectorCraft app-private storage: {dir}");
     }
-    let picks = Arc::new(PickState::default());
     let intent_inbox: Inbox = Arc::new(Mutex::new(Vec::new()));
     let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -1429,8 +1505,8 @@ fn android_main(android_app: AndroidApp) {
         android_app: Some(android_app),
         ..Default::default()
     };
-    options.wgpu_options.surface.desired_maximum_frame_latency = Some(2);
-    let gpu_guard = gpu_fallback::configure_wgpu(&mut options, &gpu_state_dir);
+    options.wgpu_options.surface.desired_maximum_frame_latency = Some(1);
+    let gpu_guard = gpu_fallback::configure_wgpu_vulkan(&mut options, &gpu_state_dir);
     if let eframe::egui_wgpu::WgpuSetup::CreateNew(create) = &mut options.wgpu_options.wgpu_setup {
         create.instance_descriptor.flags = eframe::wgpu::InstanceFlags::empty();
         create.power_preference = eframe::wgpu::PowerPreference::HighPerformance;
@@ -1445,7 +1521,7 @@ fn android_main(android_app: AndroidApp) {
             eframe::wgpu::DeviceDescriptor {
                 label: Some("VectorCraft wgpu device"),
                 required_limits: eframe::wgpu::Limits {
-                    max_texture_dimension_2d: supported.max_texture_dimension_2d.min(8192),
+                    max_texture_dimension_2d: supported.max_texture_dimension_2d,
                     max_buffer_size: supported.max_buffer_size,
                     ..base
                 },
@@ -1454,7 +1530,6 @@ fn android_main(android_app: AndroidApp) {
         });
     }
     let app_bridge = bridge.clone_for_services();
-    let app_picks = picks.clone();
     let app_intent_inbox = intent_inbox.clone();
     let result = eframe::run_native(
         "VectorCraft",
@@ -1463,8 +1538,25 @@ fn android_main(android_app: AndroidApp) {
             if let Ok(mut g) = EGUI_CTX.lock() { *g = Some(cc.egui_ctx.clone()); }
             let mut app = VectorcraftApp::new(
                 Session::new(),
-                services(app_bridge.clone_for_services(), app_picks.clone(), app_intent_inbox.clone()),
+                services(app_bridge.clone_for_services(), app_intent_inbox.clone()),
             );
+            app.adopt_context(&cc.egui_ctx);
+            // The framework runtime must be installed before the first pass: without it the
+            // craft widgets never see the pointer, so most of the UI ignores taps. The Android
+            // window is single and fullscreen, so no desktop window system is needed.
+            let fonts = vectorcraft_ui_egui::configure_ui_fonts(&cc.egui_ctx, app.ui_language(), None);
+            let spec = craft::ui::InstallSpec::new(
+                craft::host::target::ShellInfo::current(),
+                Arc::new(craft::window::system::NoWindows),
+            )
+            .app_id(vectorcraft_ui_egui::os_window::app_id());
+            if let Err(error) = craft::ui::shell::embed::install(&cc.egui_ctx, spec, &fonts) {
+                log::error!("VectorCraft Android runtime install failed: {error}");
+            }
+            // The app's files flow through the Android SAF bridge; install that service on the
+            // app's host and on this window's context before the first pass.
+            app.host = Arc::new(app.host.with_files(Arc::new(SafFiles::new(app_bridge.clone_for_services()))));
+            craft::host::Host::clone(&app.host).install(&cc.egui_ctx);
             let (control_tx, control_rx) = std::sync::mpsc::channel();
             if let Ok(mut g) = CONTROL_TX.lock() { *g = Some(control_tx); }
             app = app.with_control(control_rx);
@@ -1483,15 +1575,19 @@ fn android_main(android_app: AndroidApp) {
                 // default, Auto. Applied once (`device_scale_first_time`), which covers a first
                 // launch and an upgrade from a build without this bootstrap; a user who sets the
                 // scale by hand keeps it, since the sidecar already says it was applied.
-                if device_is_high_density(&app_bridge.app) == Some(true) && device_scale_first_time(dir) {
+                if device_is_high_density(&app_bridge.app) == Some(true) && device_scale_pending(dir) {
                     let _ = app.session.execute("prefs.set", &serde_json::json!({"key": "uiScaling", "value": 0.75}));
                     persist_save(&mut app, dir);
+                    persist_write(dir, "device_class", b"scaled");
                 }
             }
+            let data_dir = app_data_dir(&app_bridge.app);
+            virtual_trackpad::init(data_dir.clone());
             let _mcp = mcp_http::start_mcp_service(
                 "VectorCraft".to_string(),
                 "0.22.0".to_string(),
                 Arc::new(|| ALIVE.load(Ordering::Relaxed)),
+                data_dir,
             );
             let app_clip = app_bridge.app.clone();
             mobile_text_bar::set_clipboard_getter(move || android_clipboard_get(&app_clip));
@@ -1500,17 +1596,18 @@ fn android_main(android_app: AndroidApp) {
             Ok(Box::new(VectorCraftAndroidApp {
                 inner: app,
                 bridge: app_bridge.clone_for_services(),
-                picks: app_picks.clone(),
                 ime_text: String::new(),
                 ime_stale: None,
                 editing: false,
                 modifiers: egui::Modifiers::default(),
                 persist,
                 persist_last: None,
+                persist_last_input: None,
                 intent_inbox: app_intent_inbox.clone(),
                 intent_warmup: 2,
                 staged_seen: Vec::new(),
                 staged_sweep_at: Some(std::time::Instant::now() + std::time::Duration::from_secs(30)),
+                staged_last: None,
                 last_system_theme: initial_system_theme,
                 _mcp,
             }))

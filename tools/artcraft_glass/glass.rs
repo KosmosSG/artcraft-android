@@ -12,7 +12,7 @@ pub fn ensure(ctx:&Context) {
     ctx.data_mut(|d| {
         let key=Id::new(PANEL);
         if d.get_temp::<u8>(key).is_none() {
-            let mode=path().and_then(|p|std::fs::read_to_string(p).ok()).map_or(2,|s|parse(&s));
+            let mode=path().and_then(|p|std::fs::read_to_string(p).ok()).map_or(0,|s|parse(&s));
             d.insert_temp(key,mode);
         }
     });
@@ -32,20 +32,15 @@ pub fn panel_menu(ui:&mut egui::Ui) {
     ensure(ui.ctx());
     let mut mode=panel_mode(ui.ctx());
     let before=mode;
-    let mut on=mode!=0;
-    if ui.checkbox(&mut on,"Liquid Glass menus").changed(){mode=if on {2} else {0};}
-    if on {
-        ui.menu_button("Glass material",|ui|{
-            ui.radio_value(&mut mode,1,"Regular");
-            ui.radio_value(&mut mode,2,"Clear");
-        });
+    for (value, label) in [(0u8,"Standard"),(1,"Liquid Glass – Regular"),(2,"Liquid Glass – Clear")] {
+        ui.radio_value(&mut mode,value,label);
     }
     ui.separator();
     if mode!=before {
         ui.ctx().data_mut(|d|d.insert_temp(Id::new(PANEL),mode));
         if let Some(p)=path() {
             if let Some(dir)=p.parent(){let _=std::fs::create_dir_all(dir);}
-            if let Err(e)=std::fs::write(p,mode.to_string()) { eprintln!("ArtCraft panel style persistence: {e}"); }
+            if let Err(e)={ let tmp=p.with_extension("tmp"); std::fs::write(&tmp,mode.to_string()).and_then(|_|std::fs::rename(tmp,p)) } { eprintln!("ArtCraft panel style persistence: {e}"); }
         }
         ui.ctx().request_repaint();
     }

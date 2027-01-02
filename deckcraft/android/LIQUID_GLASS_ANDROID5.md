@@ -1,0 +1,7 @@
+# DeckCraft Android.5 Liquid Glass — initial candidate
+
+Stable baseline: deckcraft-v0.20.0-android.4 (2aa41dc54bb836add1b1da9b3b24eb56341c699b); upstream 99f845c691382f9d6e38d224cd19b617ac49096d; egui b9770908e0f304896f9658d239a7b29cf8af1564 (wgpu 30); production com.artcraft.deckcraft, versionCode 100000041. Candidate com.artcraft.deckcraft.candidate_liquid_v0200a5, versionCode 100000042. No production signing/publication.
+
+GridCraft reference 2afb17f83b8b85901dad5971282ef176841731ed; optical reference QWEA0/Liquid-Glass-Android 09006632f03cd07eb5341a27b16175eee0fcd1ab. MIT notice retained. The port uses the exact renderer algorithms with DeckCraft names and neutral rim markers, keeps the protected Android.4 build staging and patches only after its reconstruction. The stable candidate's source-level assertions, regression tests and disposable signing are retained.
+
+Initial candidate scope: GPU backdrop shader, panel choice, wheel preference migration and independent effective style, selected save format, live filename preview. Not yet verified: actual shader compilation/appearance, all modal/context surfaces (especially Save Changes), independent slot popup focus behavior, rotation-aware sensor integration and lifecycle, embedded notice retention after stripping, dark/light hardware tests, input and native writer regression. Static directional fallback is retained; do not represent as completed sensor integration. No production release is authorised. Candidate is not the complete acceptance build until all remaining checks are resolved.

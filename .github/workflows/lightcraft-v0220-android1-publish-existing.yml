@@ -1,0 +1,81 @@
+name: LightCraft v0.22.0 Android.1 — Publish existing owner-authorized signed APK
+
+on:
+  push:
+    branches: [release/lightcraft-v0220-android1-optimized-20261207]
+    paths: ['.github/workflows/lightcraft-v0220-android1-publish-existing.yml']
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: lightcraft-v0220-android1-publish-existing
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'KosmosSG/artcraft-android' && github.ref_name == 'release/lightcraft-v0220-android1-optimized-20261207'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_ID: '472254168'
+      TAG: lightcraft-v0.22.0-android.1
+      APK: LightCraft-v0.22.0-android.1-arm64-v8a.apk
+      EXPECTED_SHA: dd59fc22b79440348c46dd7abd91a4ff8b581ea4b32043807c24f6c31968a945
+      ORIGINAL_CERT: b2c894be26afd541ed9915aa3861b82b040f938dfcd84d853feaed8ce29bf2f4
+    steps:
+      - name: Verify exact existing draft and successful production signing run
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/47815931299" | jq -e '.conclusion=="success" and .head_sha=="a0afa8cd4eec3b85c7b72214787dc625c78eac7d"'
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" > draft.json
+          jq -e --arg tag "$TAG" --arg apk "$APK" --arg digest "sha256:$EXPECTED_SHA" '
+            .draft==true and .tag_name==$tag and
+            .target_commitish=="a0afa8cd4eec3b85c7b72214787dc625c78eac7d" and
+            ([.assets[] | select(.name==$apk and .id==845423360 and .state=="uploaded" and .size==68762110 and .digest==$digest)] | length)==1 and
+            ([.assets[] | select(.name|endswith(".apk"))] | length)==1
+          ' draft.json
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo 'STOP: tag already exists'; exit 1
+          fi
+      - name: Independently verify draft APK bytes, original certificate and package
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/845423360" > "$APK"
+          printf '%s  %s\n' "$EXPECTED_SHA" "$APK" | sha256sum -c -
+          test "$(stat -c '%s' "$APK")" = '68762110'
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BUILD="$SDK/build-tools/35.0.0"
+          "$BUILD/apksigner" verify --verbose --print-certs "$APK" > cert.txt
+          grep -Fqi "certificate SHA-256 digest: $ORIGINAL_CERT" cert.txt
+          "$BUILD/aapt" dump badging "$APK" > package.txt
+          grep -Eq "^package: name='com.artcraft.lightcraft' versionCode='16782848' versionName='0.22.0-android.1'" package.txt
+          "$BUILD/zipalign" -c -P 16 4 "$APK"
+      - name: Publish exact existing draft without rebuild or resign
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'NOTES'
+          # LightCraft v0.22.0-android.1 — Optimized ARM64
+
+          Unofficial Android port of official Storytold LightCraft v0.22.0 (84fad67b66816941bd8b35adf86f60ec5155413c).
+
+          - Preserves the owner-tested Android integration from run 47760943349, including the approved Lc icon, stylus wheel, Android file access and updater.
+          - Lossless native-library compression; no Rust features removed. APK reduced from 122.73 MB to 68.76 MB (43.97%).
+          - Original production package com.artcraft.lightcraft, original permanent signing certificate, and increased versionCode 16782848 verified against v0.21.1-android.4.
+          - Exact published APK SHA-256: dd59fc22b79440348c46dd7abd91a4ff8b581ea4b32043807c24f6c31968a945.
+          - Owner explicitly authorized publication after being informed that the final optimized, permanently signed APK has not been separately physically device-tested. Earlier separate-package candidate was owner-tested. Exact final APK runtime and font/update parity remain unverified; no device verification is asserted.
+          - Back up your photo catalog before upgrading. The attached draft-era build notes are retained for provenance; these release notes supersede them.
+          NOTES
+          jq -n --rawfile body notes.md '{draft:false,prerelease:false,make_latest:"false",name:"LightCraft v0.22.0-android.1 — Optimized ARM64",body:$body}' > publish.json
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" --input publish.json > published.json
+          jq -e --arg tag "$TAG" --arg apk "$APK" --arg digest "sha256:$EXPECTED_SHA" '
+            .draft==false and .prerelease==false and .tag_name==$tag and .published_at!=null and
+            ([.assets[] | select(.name==$apk and .id==845423360 and .size==68762110 and .digest==$digest)] | length)==1
+          ' published.json
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" | jq -e '.id==472254168 and .draft==false'
+          echo "Published exact original-signed APK: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"

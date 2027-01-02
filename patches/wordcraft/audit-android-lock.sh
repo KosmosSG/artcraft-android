@@ -5,9 +5,10 @@ evidence="$GITHUB_WORKSPACE/wordcraft-dependency-evidence"
 mkdir -p "$evidence"
 manifest="$(cargo locate-project --workspace --message-format plain)"
 lock="$(dirname "$manifest")/Cargo.lock"
+# Align the UI's exact desktop dependency with the patched lock before resolving.
+sed -i '/zbus/s/=5\.19\.0/=5.19.3/g' "$(dirname "$manifest")/crates/ui-egui/Cargo.toml"
 cargo metadata --format-version 1 --filter-platform aarch64-linux-android > /dev/null
 cargo update -p serde_json --precise 1.0.157
-cargo update -p zbus@5.19.0 --precise 5.19.3
 cargo update -p url --precise 2.5.9
 cargo tree --locked --target aarch64-linux-android -e normal,features > "$evidence/android-tree.txt"
 rustc --print cfg --target aarch64-linux-android > "$evidence/android-cfg.txt"
@@ -25,7 +26,7 @@ from pathlib import Path
 
 evidence = Path(sys.argv[1])
 packages = tomllib.loads((evidence / "Cargo.lock").read_text())["package"]
-for name, expected in {"serde_json": "1.0.157", "url": "2.5.9", "zip": "9.10.1"}.items():
+for name, expected in {"serde_json": "1.0.157", "url": "2.5.9", "zip": "9.10.1", "zbus": "5.19.3"}.items():
     versions = {pkg["version"] for pkg in packages if pkg["name"] == name}
     if versions != {expected}:
         raise SystemExit(f"{name}: expected {expected}, found {versions}")

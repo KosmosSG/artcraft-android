@@ -75,16 +75,15 @@ pan = once(pan, "        for origin in [glass, pad] {", """        assert_eq!(vc
         for origin in [pad] {""")
 gain.write_text(pan)
 
-# Consume predictive Back on either edge and legacy Back on older devices.
+# Keep the published gesture callbacks and physical Escape isolation intact.
 activity = host.parent / "java/com/artcraft/vectorcraft/VectorCraftActivity.java"
-java = once(activity.read_text(), "moveTaskToBack(true);",
-            'Log.i(TAG, "VECTORCRAFT_BACK_CONSUMED");')
-java = java.replace("vcMoveTaskToBackground", "vcConsumeBack")
-java = once(java, "VECTORCRAFT_EDGE_BACK_CONFIRMED", "VECTORCRAFT_EDGE_BACK_CONSUMED")
-java = once(java, "OnBackInvokedDispatcher.PRIORITY_DEFAULT, vcBackCallback",
-            "OnBackInvokedDispatcher.PRIORITY_OVERLAY, vcBackCallback")
-assert "moveTaskToBack(" not in java and "vcConsumeBack();" in java
-activity.write_text(java)
+java = activity.read_text()
+for marker in ("BackEvent.EDGE_LEFT", "BackEvent.EDGE_RIGHT", "if (confirmed)",
+               "onBackCancelled() { edgeStarted = false; }", "vcLegacyBack",
+               "VECTORCRAFT_EDGE_BACK_CONFIRMED", "KeyEvent.KEYCODE_ESCAPE",
+               "vcMoveTaskToBackground();", "moveTaskToBack(true);"):
+    assert marker in java, marker
+assert java.count("moveTaskToBack(true);") == 1 and "VECTORCRAFT_BACK_CONSUMED" not in java
 
 entry.write_text(src)
 shutil.copy(root / "src/hybrid_shell.rs", host)

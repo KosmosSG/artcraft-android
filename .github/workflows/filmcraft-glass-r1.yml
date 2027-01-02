@@ -1,8 +1,8 @@
-name: filmcraft glass ARM64 isolated
+name: filmcraft 0.21.1-android.11 production payload
 'on':
   push:
     branches:
-    - candidate/filmcraft-glass-optics-r1
+    - promotion/filmcraft-glass-20270103
 permissions:
   contents: read
   actions: read
@@ -211,6 +211,8 @@ jobs:
         cp suite/tools/filmcraft/port_android_mouse_winit_v0210.py filmcraft-builder/tools/filmcraft/port_android_mouse_winit.py
         cp suite/tools/filmcraft/runtime_patch_v0210.py filmcraft-builder/tools/filmcraft/runtime_patch.py
         python3 filmcraft-builder/tools/filmcraft/runtime_patch.py --self-test
+        sed -i 's|release/filmcraft-v0211-android10-production-20261227|promotion/filmcraft-glass-20270103|g;s/2101010/2101011/g;s/0.21.1-android.10/0.21.1-android.11/g' suite/tools/filmcraft/stage_v0211_production_handoff.py
+        python3 suite/tools/filmcraft/stage_v0211_production_handoff.py suite
         cp suite/tools/filmcraft/runtime_patch_v0210.py filmcraft-builder/tools/filmcraft/runtime_patch.py
         cp suite/tools/filmcraft/filmcraft_features_v0210.rs filmcraft-builder/tools/filmcraft/filmcraft_features_v019_bottom_feedback.rs
         python3 suite/tools/filmcraft/native_menu_patch.py --self-test
@@ -288,7 +290,7 @@ jobs:
         path: glass-source
         sparse-checkout: tools/artcraft_glass
         persist-credentials: false
-    - name: Isolate application ID without changing JNI or Java namespaces
+    - name: Preserve original package and add attribution
       run: |
         set -eu
         mkdir -p "$HOME/.gradle/init.d" glass-notices
@@ -305,9 +307,9 @@ jobs:
     - name: Build FilmCraft ARM64 test variant with disposable signer
       shell: bash
       env:
-        FILMCRAFT_ANDROID_VERSION_NAME: 0.21.1-android.9-test
-        FILMCRAFT_TEST_PACKAGE: com.artcraft.filmcraft.candidate_v0211a9
-        FILMCRAFT_EPHEMERAL_VERSION_CODE: '2101009'
+        FILMCRAFT_ANDROID_VERSION_NAME: 0.21.1-android.11
+        FILMCRAFT_TEST_PACKAGE: com.artcraft.filmcraft
+        FILMCRAFT_EPHEMERAL_VERSION_CODE: '2101011'
         ARTCRAFT_TARGET_SDK: '35'
       run: |
         set -euo pipefail
@@ -319,13 +321,13 @@ jobs:
         bash -n filmcraft-builder/lib/build-common.sh
         cd filmcraft-builder
         python3 "$GITHUB_WORKSPACE/glass-source/tools/artcraft_glass/install.py" . filmcraft
-        bash build.sh -filmcraft -packagename=com.artcraft.filmcraft.candidate_v0211a9 -appicon="$GITHUB_WORKSPACE/suite/assets/filmcraft/fc-user-approved.png"
+        bash build.sh -filmcraft -packagename=com.artcraft.filmcraft -appicon="$GITHUB_WORKSPACE/suite/assets/filmcraft/fc-user-approved.png"
         test -s output/filmcraft-0.21.1.apk
-        mv -- output/filmcraft-0.21.1.apk output/filmcraft-0.21.1-android.9-test.apk
-        test -s output/filmcraft-0.21.1-android.9-test.apk
+        mv -- output/filmcraft-0.21.1.apk output/filmcraft-0.21.1-android.11.apk
+        test -s output/filmcraft-0.21.1-android.11.apk
         printf 'FilmCraft Android.3 APK bytes: '
-        stat -c %s output/filmcraft-0.21.1-android.9-test.apk
-        echo "FilmCraft Android.10 APK size: $(stat -c %s output/filmcraft-0.21.1-android.9-test.apk) bytes (strip=symbols, thin LTO)" >> "$GITHUB_STEP_SUMMARY"
+        stat -c %s output/filmcraft-0.21.1-android.11.apk
+        echo "FilmCraft Android.10 APK size: $(stat -c %s output/filmcraft-0.21.1-android.11.apk) bytes (strip=symbols, thin LTO)" >> "$GITHUB_STEP_SUMMARY"
     - name: Check final identity, ARM64, temporary signature and attribution
       run: |
         set -euo pipefail
@@ -334,13 +336,13 @@ jobs:
         cp filmcraft-builder/output/*.apk isolated/filmcraft-glass-r1.apk
         apk=$(echo isolated/*.apk)
         aapt dump badging "$apk" > isolated/info.txt
-        grep -F "package: name='com.artcraft.filmcraft.candidate_v0211a9'" isolated/info.txt
+        grep -F "package: name='com.artcraft.filmcraft'" isolated/info.txt
         grep -Fx "native-code: 'arm64-v8a'" isolated/info.txt
         apksigner verify --verbose --print-certs "$apk" > isolated/cert.txt
         unzip -p "$apk" assets/glass-license.txt | cmp - glass-notices/glass-license.txt
         sha256sum "$apk" > isolated/sha256.txt
     - uses: actions/upload-artifact@v4
       with:
-        name: filmcraft-glass-internal
+        name: filmcraft-presign
         path: isolated/
         retention-days: 7

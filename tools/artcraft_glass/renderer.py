@@ -160,9 +160,9 @@ fn clear_at(q:vec2f)->vec3f {
     let e = smoothstep(0.35,0.75,mix(lum,pane_lum,0.10));
     let tint = mix(vec3<f32>(0.12,0.155,0.19),vec3<f32>(0.075,0.09,0.12),e);
     let regular = mix(vivid/(1.0+1.20*lum),tint,0.29);
-    let transparent_ink = mix(vivid*(0.78-0.46*e),vec3f(0.08,0.09,0.11),0.12);
+    let transparent_ink = min(vivid*(0.76-0.35*e),vec3<f32>(0.42));
     let ink = select(regular,transparent_ink,clear_material);
-    let paper = mix(vivid,vec3f(0.968,0.974,0.988),select(0.86,0.72,clear_material)-0.16*lum);
+    let paper = max(mix(vivid,vec3f(0.968,0.974,0.988),select(0.86,0.72,clear_material)-0.16*lum),vec3<f32>(0.68));
     let falloff=clamp(0.5-local.y/max(2.0*halfsize.y,1.0),0.0,1.0);
     let sheen=0.045*falloff*falloff;
     let facing = dot(n,-safe_unit(p.motion.xy));
